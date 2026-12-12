@@ -1,4 +1,4 @@
-"""Read-only viewer. Its only input is a frame provider. No engine or storage imports."""
+"""Read-only player with a separate live controller. No storage access."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -140,13 +140,17 @@ class LiveHandler(WatchHandler):
 
     def do_POST(self):
         architect = self.server.atlas and self.path == "/live/architect"
-        if not architect and self.path not in ("/live/pause", "/live/resume"):
+        hold = self.server.atlas and self.path in ("/live/hold", "/live/auto")
+        if not architect and not hold and self.path not in ("/live/pause", "/live/resume"):
             self.send_error(404)
             return
         # A plain cross-origin form can't pause a local session.
         if (self.headers.get("X-Simulator") != "live" or
                 self.headers.get("Origin") != "http://" + self.headers.get("Host", "")):
             self.send_error(403)
+            return
+        if hold:
+            self.send_frame(self.server.live.status(pause_on_offer=self.path == "/live/hold"))
             return
         if architect:
             try:

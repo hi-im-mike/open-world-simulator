@@ -129,9 +129,10 @@ launcher. It reopens an existing Live instance even if you change `OWS_WORLD`.
 **Try it.** Open **Globe**, orbit the planet and select a marker, or use the region
 directory. Select an agent to follow them across regions and inspect their journal,
 inventory, bonds and surveys. **Region** shows hidden reserves, prices and exchange
-listings. **Gods** shows petitions, active offers and the chronicle. Pause while an
-offer is open, choose **Override offer**, set a quantity, unit price, color and message,
-then resume to see the agent respond. **Architect** also lets you seed materials, change
+listings. **Gods** shows petitions, active offers and the chronicle. Enable **Pause
+on offer** to stop the clock at a reply, choose **Override offer**, set a quantity,
+unit price, color and message, then resume to let the agent respond. Turn off the
+checkbox to return to automatic play. **Architect** also lets you seed materials, change
 weather or terrain, found a settlement, and build or remove blocks. Under **Sculpt
 blocks**, select a cell on the 3D pad or enter coordinates, then confirm the edit.
 Each region has a 9 × 7 editable pad, five blocks high. Choose **2D** for a lighter map.

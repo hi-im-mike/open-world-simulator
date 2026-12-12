@@ -211,6 +211,7 @@ class VillageLive:
         self.model = "waiting"
         self.drafts, self.notes = {}, {}
         self.intervention = None
+        self.pause_on_offer = False
         self.base_interval = interval
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
         self.refresh()
@@ -267,8 +268,12 @@ class VillageLive:
         self.next_at = monotonic() + self.interval
         result.set_result({"ok": True})
 
-    def status(self, paused=None):
+    def status(self, paused=None, *, pause_on_offer=None):
         with self.lock:
+            if pause_on_offer is not None:
+                self.pause_on_offer = pause_on_offer
+                if pause_on_offer and any(p["offer"] for p in self.data["shared"]["atlas"]["people"].values()):
+                    paused = True
             if paused is not None and paused != self.paused:
                 self.paused = paused
                 self.pending = None  # discard any late prediction, even across pause/resume
@@ -285,7 +290,8 @@ class VillageLive:
                     frame["agents"][agent]["note"] = note
             thinking = self.pending is not None and self.pending[3] is not None and not self.pending[3].done()
             designing = sorted(a for (a, _), job in self.drafts.items() if not job.done())
-            return {**frame, "paused": self.paused, "model": self.model, "thinking": thinking,
+            return {**frame, "paused": self.paused, "pauseOnOffer": self.pause_on_offer,
+                    "model": self.model, "thinking": thinking,
                     "designing": designing, "next": self.pending[0] if self.pending else None}
 
     def brief(self, agent, task):
@@ -427,6 +433,8 @@ class VillageLive:
                 self.notes[agent] = f"Couldn't {village.describe(self.pack, self.data['roster'], self.data['shared'], action)}: {exc}"
             else:
                 self.last = agent
+                if self.pause_on_offer and action["type"] in ("decree", "counter"):
+                    self.paused = True
                 if action.get("op") == "create":
                     self.drafts.pop((agent, action["task"]), None)
             self.refresh()
