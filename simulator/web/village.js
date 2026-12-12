@@ -16,7 +16,7 @@ const ACTIVITY = {
 $(".player").hidden = live;
 $(".live-bar").hidden = !live;
 $("#go-live").hidden = !integrated || live;
-let view, tab = "journal", mode = query.get("view") === "2d" ? "2d" : "3d", scene3d = null, drawn2d = null;
+let view, tab = "journal", mode = query.get("view") === "2d" ? "2d" : "3d", scene3d = null, drawn2d = null, noGL = false;
 let focus = /^[a-z][a-z0-9-]{0,63}$/.test(query.get("agent") ?? "") ? query.get("agent") : null;
 
 function el(tag, text = "", cls = "") {
@@ -178,11 +178,14 @@ async function setMode(next) {
       scene3d = createScene(host, {onSelect: select, spots, tint});
     } catch {
       mode = "2d";
-      $("#status").textContent = "3D isn't available in this browser; showing the map instead.";
+      noGL = true;
     }
   }
   if (mode === "2d") drawn2d = map2d(host);
-  $("#view-toggle").textContent = mode === "3d" ? "Map view" : "3D view";
+  const toggle = $("#view-toggle");
+  toggle.textContent = mode === "3d" ? "Map view" : "3D view";
+  toggle.hidden = noGL;
+  if (noGL && !$(".map-note")) $(".map").append(el("p", "3D isn't available in this browser, so this is the map view.", "map-note"));
   if (view) (scene3d ?? drawn2d).update(view, view.agent);
 }
 
