@@ -143,7 +143,7 @@ def main():
         with ExitStack() as stack:
             service = stack.enter_context(closing(Service(database, args.worlds, blobs=blobs,
                                                           allow_sites=not getattr(args, "no_sites", False))))
-            if args.command != "show":
+            if not blobs or args.command != "show":
                 join_personas(service, args.persona)
             world = getattr(args, "world", None)
             if world and world not in service._worlds:
@@ -172,13 +172,17 @@ def main():
                     else:
                         from .live import Live
                         live = Live(service, scope, interval=args.interval, desktop=desktop)
-                with (LocalServer(service, args.port, host=args.bind) as api,
+                origin = os.getenv("OWS_PUBLIC_ORIGIN")
+                with (LocalServer(service, args.port, host="127.0.0.1" if origin else args.bind) as api,
                       WatchServer(replay, args.viewer_port, host=args.bind, live=live, meshes=meshes,
-                                  api_port=published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
+                                  origin=origin, api_port=None if origin else
+                                  published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
                     viewer_port = published_port(args.bind, "OWS_PUBLIC_VIEWER_PORT", ui.server_port)
-                    print(f"API: http://127.0.0.1:{ui.api_port}/worlds")
-                    print(f"Guide: http://127.0.0.1:{viewer_port}/guide/")
-                    print(f"Viewer: http://127.0.0.1:{viewer_port}/", flush=True)
+                    if ui.api_port:
+                        print(f"API: http://127.0.0.1:{ui.api_port}/worlds")
+                    base = origin or f"http://127.0.0.1:{viewer_port}"
+                    print(f"Guide: {base}/guide/")
+                    print(f"Viewer: {base}/", flush=True)
                     worker = Thread(target=ui.serve_forever, daemon=True)
                     worker.start()
                     try:

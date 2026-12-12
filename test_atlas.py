@@ -198,6 +198,28 @@ class AtlasTests(unittest.TestCase):
         live.status(paused=False, pause_on_offer=False)
         self.assertFalse(live.read()["pauseOnOffer"])
 
+    def test_public_controller_only_accepts_the_configured_https_origin(self):
+        origin = "https://world.mikegulik.com"
+        live = VillageLive(self.s, WORLD, interval=12)
+        self.addCleanup(live.close)
+        replay = VillageReplay(self.s.db, WORLD)
+        with self.assertRaises(ValueError):
+            WatchServer(replay, 0, live=live, origin="http://world.mikegulik.com")
+        with WatchServer(replay, 0, live=live, origin=origin) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for source, expected in (("http://viewer", 403), ("https://other.example", 403), (origin, 200)):
+                    with closing(HTTPConnection(*server.server_address, timeout=5)) as client:
+                        client.request("POST", "/live/pause", headers={
+                            "Origin": source, "Host": "viewer", "X-Simulator": "live", "X-Forwarded-Proto": "https",
+                        })
+                        self.assertEqual(client.getresponse().status, expected)
+                self.assertTrue(live.paused)
+            finally:
+                server.shutdown()
+                worker.join()
+
     def test_live_controller_uses_owner_thread_and_honors_pause_and_version(self):
         live = VillageLive(self.s, WORLD, interval=12)
         self.addCleanup(live.close)

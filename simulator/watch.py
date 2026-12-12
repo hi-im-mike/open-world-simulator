@@ -41,7 +41,10 @@ FOCUS = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
 class WatchServer(ThreadingHTTPServer):
-    def __init__(self, replay, port, *, host="127.0.0.1", api_port=None, live=None, meshes=None):
+    def __init__(self, replay, port, *, host="127.0.0.1", api_port=None, live=None, meshes=None, origin=None):
+        if origin is not None and not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", origin):
+            raise ValueError("OWS_PUBLIC_ORIGIN must be an HTTPS origin without a path")
+        self.origin = origin
         self.replay = replay
         self.api_port = api_port
         self.live = live
@@ -144,9 +147,9 @@ class LiveHandler(WatchHandler):
         if not architect and not hold and self.path not in ("/live/pause", "/live/resume"):
             self.send_error(404)
             return
-        # A plain cross-origin form can't pause a local session.
-        if (self.headers.get("X-Simulator") != "live" or
-                self.headers.get("Origin") != "http://" + self.headers.get("Host", "")):
+        # Behind the Worker, trust the configured HTTPS origin, not forwarded headers.
+        expected = self.server.origin or "http://" + self.headers.get("Host", "")
+        if self.headers.get("X-Simulator") != "live" or self.headers.get("Origin") != expected:
             self.send_error(403)
             return
         if hold:
