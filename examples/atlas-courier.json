@@ -1,0 +1,13 @@
+{
+  "world": "millbrook-atlas",
+  "id": "rowan",
+  "name": "Rowan Birch",
+  "role": "Expedition courier",
+  "goal": "Scout routes to valuable minerals and tell the trading guild where to look.",
+  "start": "postbox",
+  "ambition": "discover",
+  "skills": [],
+  "actions": ["travel", "rest"],
+  "modify_world": ["place"],
+  "color": "#8961b2"
+}
