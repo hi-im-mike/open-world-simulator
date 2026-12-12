@@ -8,6 +8,7 @@ import {
 
 const PLACE_COLORS = ["#c54b36", "#2f5d8a", "#3f7f6a", "#b9852f", "#6d4c8f", "#8a5a3c"];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const SCREEN = 0.00062;  // sprite units per canvas pixel at a fixed on-screen size
 
 function label(text, {size = 44, color = "#153f33", background = "#fffaf0e8", border = "#85613d"} = {}) {
   const canvas = document.createElement("canvas");
@@ -29,11 +30,22 @@ function label(text, {size = 44, color = "#153f33", background = "#fffaf0e8", bo
   ctx.fillText(text, size / 2, canvas.height / 2 + 2);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const sprite = new Sprite(new SpriteMaterial({map: texture, depthWrite: false}));
-  const scale = 0.016;
-  sprite.scale.set(width * scale, canvas.height * scale, 1);
+  // Screen-sized: the same height on screen near or far, so a close-up never fills with a tag.
+  const sprite = new Sprite(new SpriteMaterial({map: texture, depthWrite: false, sizeAttenuation: false}));
+  sprite.scale.set(width * SCREEN, canvas.height * SCREEN, 1);
   sprite.renderOrder = 2;
   return sprite;
+}
+
+// Hide labels right at the camera, where they would sit in front of everything.
+const NEAR_LABEL = 2.5;
+const spot = new Vector3();
+function fadeLabels(scene, camera) {
+  scene.traverse(node => {
+    if (!node.isSprite) return;
+    const wanted = node.userData.wanted ?? true;
+    node.visible = wanted && camera.position.distanceTo(node.getWorldPosition(spot)) > NEAR_LABEL;
+  });
 }
 
 function material(color, extra = {}) {
@@ -82,7 +94,7 @@ function figure(agent, tintFor) {
   ring.visible = false;
   const name = label(agent.name, {size: 36, color: "#fff", background: "#184437ee", border: "#fffdf2"});
   name.position.y = 3.35;
-  name.visible = false;
+  name.userData.wanted = false;
   group.add(ring, name);
   if (!agent.avatar) {
     const badge = label(agent.name[0], {size: 40, color: "#fff", background: tint.getStyle(), border: "#fffdf2"});
@@ -264,9 +276,9 @@ export function createScene(container, {onSelect, spots, tint}) {
         if (agent.avatar) {
           portraits.load(`/${agent.avatar}.webp`, texture => {
             texture.colorSpace = SRGBColorSpace;
-            const badge = new Sprite(new SpriteMaterial({map: texture, depthWrite: false}));
+            const badge = new Sprite(new SpriteMaterial({map: texture, depthWrite: false, sizeAttenuation: false}));
             const ratio = texture.image.height / texture.image.width;
-            badge.scale.set(0.7, 0.7 * ratio, 1);
+            badge.scale.set(0.034, 0.034 * ratio, 1);
             badge.position.y = 2.35;
             model.add(badge);
             dirty = true;
@@ -280,7 +292,7 @@ export function createScene(container, {onSelect, spots, tint}) {
       }
       entry.target.set(positions[id][0], 0, positions[id][1]);
       if (reduced.matches) entry.model.position.copy(entry.target);
-      entry.model.userData.ring.visible = entry.model.userData.name.visible = id === focus;
+      entry.model.userData.ring.visible = entry.model.userData.name.userData.wanted = id === focus;
     }
     for (const [id, entry] of agents) {
       if (!frame.agents[id]) { scene.remove(entry.model); agents.delete(id); }
@@ -323,7 +335,7 @@ export function createScene(container, {onSelect, spots, tint}) {
     const box = new Box3().setFromObject(model);
     const centre = box.getCenter(new Vector3());
     controls.target.copy(centre);
-    camera.position.copy(centre).add(new Vector3(3, 4, 6));
+    camera.position.copy(centre).add(new Vector3(4, 5, 8));
     dirty = true;
   }
 
@@ -370,6 +382,7 @@ export function createScene(container, {onSelect, spots, tint}) {
       }
     }
     if (moving || dirty) {
+      fadeLabels(scene, camera);
       renderer.render(scene, camera);
       dirty = false;
     }
