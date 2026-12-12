@@ -7,7 +7,7 @@ import re
 
 DEFAULT_WORLDS = Path(__file__).resolve().parent.parent / "worlds"
 IDENTIFIER = re.compile(r"[a-z][a-z0-9-]{0,63}")
-ACTIONS = {"travel", "listen", "help", "report", "rest"}
+ACTIONS = {"travel", "listen", "help", "report", "rest", "publish"}
 
 
 def require(condition, message):

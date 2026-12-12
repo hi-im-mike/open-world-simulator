@@ -63,7 +63,9 @@ class SimulatorTest(unittest.TestCase):
         self.assertNotIn("helped", saved["memory"]["tasha"])
         self.restart()
         self.assertEqual(saved, self.service.snapshot(*ELF))
-        self.assertEqual(choose(saved), {"type": "travel", "target": "workshop"})
+        self.assertEqual(choose(saved)["type"], "publish")
+        self.advance(ELF, 1)
+        self.assertEqual(choose(self.service.snapshot(*ELF)), {"type": "travel", "target": "workshop"})
         helped = self.advance(ELF, 2)[-1]
         self.assertEqual(helped["action"], {"type": "help", "target": "tasha"})
         self.assertEqual(helped["sources"], [2])
@@ -82,7 +84,7 @@ class SimulatorTest(unittest.TestCase):
         letter = self.advance(ELF)[-1]
         self.assertIn("Dear Santa", letter["text"])
         self.assertNotIn("Harbor", letter["text"])
-        self.assertEqual(letter["minutes"], 420)
+        self.assertEqual(letter["minutes"], 630)
         self.assertEqual(len(set(letter["sources"])), 6)
         for heard, helped in zip(letter["sources"][::2], letter["sources"][1::2]):
             original = self.service.event(*ELF, heard)
@@ -96,7 +98,7 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(self.advance(ELF), [])
         self.assertEqual(self.advance(ISLAND), [])
         self.assertEqual(self.service.event(*ISLAND, 4), island[-1])
-        self.assertEqual(self.service.event(*ELF, 14), letter)
+        self.assertEqual(self.service.event(*ELF, 21), letter)
         with self.assertRaises(NotFound):
             self.service.event(*ISLAND, 14)
         with self.assertRaises(NotFound):
@@ -222,4 +224,4 @@ class SimulatorTest(unittest.TestCase):
         self.assertIn("Dear Santa", cli("demo"))
         self.assertEqual(json.loads(cli("show"))["version"], 2)
         self.assertIn("Dear Santa", cli("run"))
-        self.assertEqual(json.loads(cli("show"))["memory"]["tasha"]["reported"], 14)
+        self.assertEqual(json.loads(cli("show"))["memory"]["tasha"]["reported"], 21)

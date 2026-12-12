@@ -1,5 +1,7 @@
 """World rules. Proposals contain no free text, state patches or effects."""
 
+import json
+
 MAX_ENERGY = 5
 
 
@@ -9,6 +11,21 @@ class Refused(ValueError):
 
 def initial_state(agent):
     return {"location": agent["start"], "energy": MAX_ENERGY, "reportPressure": 0, "memory": {}}
+
+
+def page_choices(state):
+    """One site per agent. Only new, local work earns a revision (at most two per person)."""
+    memory = state["memory"]
+    sources = sorted(m[k] for m in memory.values() for k in ("heard", "helped") if k in m)
+    if not sources or sources == state.get("site", {}).get("sources"):
+        return []
+    board = ["open", "kept"] if any("helped" not in m for m in memory.values()) else ["kept"]
+    return [
+        {"type": "publish", "title": "Promises board", "theme": "pine",
+         "sections": board, "sources": sources},
+        {"type": "publish", "title": "Field notes", "theme": "berry",
+         "sections": ["lessons"], "sources": sources},
+    ]
 
 
 def available(world, agent, state):
@@ -28,6 +45,8 @@ def available(world, agent, state):
                 choices.append({"type": "help", "target": key})
         if here == world["post"] and any(pending(m) for m in memory.values()):
             choices.append({"type": "report"})
+        if "publish" in agent["actions"]:
+            choices.extend(page_choices(state))
     return [choice for choice in choices if choice["type"] in agent["actions"]]
 
 
@@ -37,7 +56,9 @@ def pending(entry):
 
 def resolve(world, agent, state, action, turn):
     """Apply one legal move to an isolated checkpoint; cite turns within this world."""
-    if action not in available(world, agent, state):
+    # JSON comparison also distinguishes true, 1 and 1.0 in evidence lists.
+    proposal = json.dumps(action, sort_keys=True)
+    if not any(proposal == json.dumps(a, sort_keys=True) for a in available(world, agent, state)):
         raise Refused("action not available")
 
     kind = action["type"]
@@ -65,6 +86,19 @@ def resolve(world, agent, state, action, turn):
         entry.update(helped=turn, outcome=person["outcome"])
         sources.append(entry["heard"])
         text = f"Kept my promise to {person['name']}: {entry['outcome']}"
+    elif kind == "publish":
+        sources = action["sources"]
+        revision = state.get("site", {}).get("revision", 0) + 1
+        # Freeze the evidence now; later conversations must not update an old page.
+        cards = [
+            {"name": world["people"][key]["name"], **entry}
+            for key, entry in memory.items()
+        ]
+        state["site"] = {**action, "revision": revision, "turn": turn, "cards": cards}
+        verb = "Created" if revision == 1 else "Updated"
+        text = f"{verb} my {action['title'].lower()} with {len(cards)} " + (
+            "entry." if len(cards) == 1 else "entries."
+        )
     elif kind == "report":
         lines = [f"Dear {world['recipient']},"]
         for key, entry in memory.items():
@@ -80,9 +114,12 @@ def resolve(world, agent, state, action, turn):
 
 
 def propose(view):
-    """Offline policy: keep promises first, meet people nearby, then write home."""
+    """Maintain a board of promises, keep them, meet people nearby, then write home."""
     here = view["location"]
     memory = view["memory"]
+    for option in view["available"]:
+        if option["type"] == "publish" and "kept" in option["sections"]:
+            return option
 
     def at(place, kind, target=None):
         if place != here:

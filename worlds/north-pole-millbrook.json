@@ -1,6 +1,6 @@
 {
   "id": "north-pole-millbrook",
-  "version": 1,
+  "version": 2,
   "name": "Millbrook",
   "minutesPerTurn": 30,
   "places": {
@@ -17,7 +17,7 @@
       "name": "Juniper Pinecone",
       "mission": "I'm Santa's workshop elf. Learn how people help one another and bring the best ideas home.",
       "start": "inn",
-      "actions": ["travel", "listen", "help", "report", "rest"]
+      "actions": ["travel", "listen", "help", "report", "rest", "publish"]
     }
   },
   "people": {
