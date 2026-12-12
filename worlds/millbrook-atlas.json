@@ -1,0 +1,44 @@
+{
+  "id": "millbrook-atlas",
+  "format": "village",
+  "version": 1,
+  "name": "Millbrook Atlas",
+  "atlasSeed": 731,
+  "minutesPerTurn": 30,
+  "recipient": "Millbrook",
+  "post": "postbox",
+  "places": {
+    "inn": {"name": "The Pinecone Inn", "at": [-9, -4], "size": [5, 4]},
+    "library": {"name": "Millbrook Library", "at": [3, -8], "size": [6, 4]},
+    "workshop": {"name": "Okafor's Hardware", "at": [10, 3], "size": [5, 5], "crafting": true},
+    "pantry": {"name": "Community Pantry", "at": [0, 8], "size": [6, 4]},
+    "postbox": {"name": "North Pole Post Box", "at": [-11, 7], "size": [3, 3]}
+  },
+  "needs": {},
+  "agents": {
+    "juniper": {
+      "name": "Juniper Pinecone", "role": "Cartographer", "start": "inn",
+      "goal": "Map new lands and tell the others where the rarest treasures lie.",
+      "ambition": "discover", "skills": [], "actions": ["travel", "rest"], "modify_world": [],
+      "avatar": "juniper", "color": "#c64e44"
+    },
+    "mei": {
+      "name": "Mei", "role": "Trading guild steward", "start": "pantry",
+      "goal": "Make a fortune by bringing scarce materials to the exchange.",
+      "ambition": "prosper", "skills": [], "actions": ["travel", "rest"], "modify_world": [],
+      "avatar": "mei", "color": "#366cc5"
+    },
+    "okafor": {
+      "name": "Mr. Okafor", "role": "Inventor", "start": "workshop",
+      "goal": "Build beacons with unusual minerals so every expedition can find its way home.",
+      "ambition": "invent", "skills": [], "actions": ["travel", "rest"], "modify_world": ["create", "place"],
+      "avatar": "okafor", "color": "#248163"
+    },
+    "tasha": {
+      "name": "Tasha", "role": "Pioneer", "start": "library",
+      "goal": "Find promising places for communities and establish colorful settlements.",
+      "ambition": "settle", "skills": [], "actions": ["travel", "rest"], "modify_world": ["place"],
+      "avatar": "tasha", "color": "#ed9938"
+    }
+  }
+}

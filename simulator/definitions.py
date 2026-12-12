@@ -53,6 +53,8 @@ def validate_persona(world, pid, persona):
     require(isinstance(persona, dict), f"{label} must be an object")
     required = {"name", "role", "goal", "start", "skills", "actions", "modify_world"}
     optional = {"requests", "avatar", "color"}
+    if "atlasSeed" in world:
+        required.add("ambition")
     missing, extra = required - persona.keys(), persona.keys() - required - optional
     require(not missing, f"{label} is missing {', '.join(sorted(missing))}")
     require(not extra, f"{label} has unknown fields: {', '.join(sorted(extra))}")
@@ -64,6 +66,16 @@ def validate_persona(world, pid, persona):
     distinct(persona["skills"], village.STEPS, f"{label} skills")
     distinct(persona["actions"], village.BASE_ACTIONS, f"{label} actions")
     distinct(persona["modify_world"], village.MODIFY_OPS, f"{label} modify_world operations")
+    if "atlasSeed" in world:
+        from .atlas import AMBITIONS
+        require(persona["ambition"] in AMBITIONS, f"{label} ambition must be one of {', '.join(AMBITIONS)}")
+        require(set(persona["actions"]) == {"travel", "rest"} and not persona["skills"],
+                f"{label} expeditions require travel, rest and no village task skills")
+        require(set(persona["modify_world"]) <= {"place", "create"}, f"{label} unknown expedition edit")
+        if persona["ambition"] in ("settle", "invent"):
+            require("place" in persona["modify_world"], f"{label} needs place")
+        if persona["ambition"] == "invent":
+            require("create" in persona["modify_world"], f"{label} needs create")
     for skill in persona["skills"]:
         actions, ops = village.requirements(skill)
         lacking = sorted(actions - set(persona["actions"])) + sorted(ops - set(persona["modify_world"]))
@@ -88,13 +100,20 @@ def validate_persona(world, pid, persona):
 def validate_village(world):
     from . import designs, village
 
-    fields(world, "format version minutesPerTurn places post agents needs", "id name recipient")
+    keys = "format version minutesPerTurn places post agents needs"
+    if "atlasSeed" in world:
+        keys += " atlasSeed"
+        require(type(world["atlasSeed"]) is int and 0 <= world["atlasSeed"] < 2**32, "invalid atlas seed")
+        require(world.get("needs") == {}, "atlas expeditions use ambitions instead of local needs")
+    fields(world, keys, "id name recipient")
     require(IDENTIFIER.fullmatch(world["id"]), "invalid world id")
     require(type(world["version"]) is int and world["version"] >= 1, "invalid version")
     minutes = world["minutesPerTurn"]
     require(type(minutes) is int and 1 <= minutes <= 1440, "invalid minutesPerTurn")
     for key in ("places", "agents", "needs"):
         items = world[key]
+        if key == "needs" and "atlasSeed" in world:
+            continue
         require(isinstance(items, dict) and 1 <= len(items) <= 64, f"expected 1–64 {key}")
         require(all(IDENTIFIER.fullmatch(k) for k in items), f"invalid id in {key}")
 
