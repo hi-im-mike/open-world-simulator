@@ -238,9 +238,12 @@ export function createGlobe(host, {onRegion}) {
   function update(frame, regionId, focusAgentId) {
     const atlas = frame.atlas;
     if (!atlas?.regions || !Object.keys(atlas.regions).length) return;
-    const key = JSON.stringify([atlas.seed, atlas.regions]);
+    // Stocks and local building edits can change every tick without changing the globe.
+    const entries = Object.entries(atlas.regions);
+    const key = JSON.stringify([atlas.seed, entries.map(([id, r]) =>
+      [id, r.lat, r.lon, r.biome, r.name, r.discovered != null, r.settlement])]);
     if (key !== terrainKey) {
-      regions = Object.entries(atlas.regions).map(([id, r]) => ({
+      regions = entries.map(([id, r]) => ({
         ...r, id, known: r.discovered != null,
         normal: new Vector3().setFromSphericalCoords(1, (90 - r.lat) * RAD, r.lon * RAD),
       }));
@@ -270,7 +273,8 @@ export function createGlobe(host, {onRegion}) {
     if (next !== selected) {
       target = regions.find(r => r.id === next) ?? regions[0];
       if (selected == null || reduced.matches) {
-        camera.position.copy(target.normal).multiplyScalar(controls.getDistance());
+        const distance = controls.getDistance();
+        camera.position.copy(target.normal).multiplyScalar(distance);
         target = null;
       }
       selected = next;
