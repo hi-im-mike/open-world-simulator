@@ -42,6 +42,7 @@
         <div class="byline">
           <p></p>
           <a href="/guide/"><svg aria-hidden="true"><use href="#i-book"/></svg>Guide</a>
+          <a id="go-live" href="/" hidden>Back to Live</a>
         </div>
       </div>
     </div>
@@ -74,6 +75,12 @@
         <button id="site-card" hidden><svg><use href="#i-globe"/></svg><span></span><svg><use href="#i-arrow"/></svg></button>
       </aside>
     </div>
+    <section class="live-bar" hidden aria-label="Live controls">
+      <div class="live-position"><strong id="live-state">Live</strong>Turn <b id="live-turn">0</b></div>
+      <button id="live-toggle" disabled>Pause world</button>
+      <div class="decision" aria-live="polite"><b id="decision"></b><small id="model"></small></div>
+      <a href="/?replay=1">Story replay <svg><use href="#i-arrow"/></svg></a>
+    </section>
     <section class="player" aria-label="Replay controls">
       <div class="transport">
         <button id="prev" aria-label="Previous turn"><svg><use href="#i-back"/></svg></button>

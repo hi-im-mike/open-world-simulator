@@ -2,7 +2,7 @@
 
 A small offline service for running separate, turn-based worlds. An agent can
 propose a move; the engine decides whether it is legal and what actually happened.
-There are no model downloads, accounts, external APIs or third-party packages.
+No accounts, model downloads, external APIs or third-party packages are required.
 
 ## Windows: download, extract, double-click
 
@@ -15,9 +15,17 @@ There are no model downloads, accounts, external APIs or third-party packages.
    administrator shell, Python packages or directory commands are needed.
    If Docker Desktop opens, finish any first-run prompts. The first Docker
    build may need internet; the Python fallback works offline.
-3. Wait for **Watch Millbrook** to open in your browser. Press **Play** or
-   click **Guide** under the title. The guide's **Running now** link opens
-   the actual API catalog. The replay is independent of the writable API save.
+3. **Watch Millbrook** opens in **Live** and advances automatically. Use
+   **Pause world** / **Resume world** to control Juniper, **Guide** for the
+   API catalog, or **Story replay** for the independent 21-turn story.
+
+**Upgrading from the previous ZIP?** Extract into a new folder. Run the new
+launcher, not the old shortcut. A running Live instance reopens as-is. For
+an older Compose instance the launcher checks its project, service, viewer,
+catalog and port mappings before rebuilding with the same volume. It leaves an
+older native server alone and uses another port pair (and the same native
+launcher save). Use only the new tab. If a container can't be verified,
+stop **only** the simulator project in Docker Desktop and retry.
 
 The launcher checks the guide, replay, viewer and API before opening the
 browser. Double-click again to reopen a healthy instance (including a native
@@ -45,6 +53,53 @@ alternative, open PowerShell in the extracted folder and run
 included Windows PowerShell script with a process-only execution policy;
 it doesn't change system settings. Follow your device policy if scripts are
 blocked. Only run code from a trusted download.
+
+## Live and optional local AI
+
+`start` now **writes to the API save automatically**, including an existing
+Millbrook save. One server clock advances Juniper, even with no tabs open.
+Expect a turn about every five seconds, slower during inference. Pause affects
+all tabs, not manual API moves. It discards pending choices; a full server
+restart resumes automatically. Stop the server when done: the SQLite event
+log grows over time. The Live journal shows 30 recent events and keeps links
+to the original promises and latest report. After the first letter Juniper
+checks in with everyone again, updates the site and writes further reports.
+These are repeat visits about existing requests, not newly invented stories.
+Breakwater is not auto-run.
+
+**No setup needed for built-in rules.** For optional local AI:
+
+1. Install and open [Ollama for Windows](https://ollama.com/download/windows)
+   version 0.30 or newer. Keep its default local-only settings.
+2. Double-click **`Optional - Download Qwen.cmd`**. Type **YES** if you
+   want to download about **3.3 GB** once. The manual equivalent is
+   `ollama pull qwen3.5:4b`. Neither is needed for ordinary startup.
+3. Run **Start Simulator** or return to Live if it's already open.
+
+At the next decision with multiple useful
+options, the simulator looks for an installed `qwen3.5:4b`, then `qwen3:1.7b`.
+Normal startup never pulls a model. The current turn and journal name the
+actual source. A required step like resting uses rules, even with a model.
+You can pin either supported tag or disable lookups with `OWS_MODEL`; for
+example, after stopping the simulator, run `$env:OWS_MODEL='qwen3:1.7b'` or
+`$env:OWS_MODEL='off'` in PowerShell followed by `& '.\Start Simulator.cmd'`
+in the extracted folder. Default is `auto`.
+
+The [adapter](simulator/ollama.py) uses `/api/tags` and `/api/chat` at
+`127.0.0.1:11434` natively or `host.docker.internal:11434` in Compose. If
+Docker Desktop can't reach host Ollama, use native Python or keep the
+automatic fallback. Don't bind Ollama to the LAN. Only the current
+agent's mission, location, energy, visit counts and short menu are sent
+locally (`think: false`, 2,048-token context). An integer index is validated, then the engine rechecks
+the selected proposal against the saved version. Missing, busy, invalid or
+slow responses use rules. Inference runs off the server thread with a
+20-second cold deadline and 12 seconds after success; pause stays available.
+
+Native options: `start --interval 10` sets minimum spacing (1–60 seconds);
+`start --replay-only` disables automation and Live controls. Integrated viewer
+routes: `GET /live` (current frame), `GET /live/status` (launcher readiness),
+and same-origin `POST /live/pause` or `/live/resume` with `X-Simulator: live`.
+Standalone `watch` has no Live routes, model or scheduler.
 
 ## Manual Docker Desktop on Windows
 
@@ -74,7 +129,7 @@ to pull `python:3-slim`; the running simulator needs no external services.
    do not use `--bind 0.0.0.0` for native runs.
 3. The writable API uses `/data/worlds.sqlite3` in the named Compose volume
    `saves`. It starts independently of your native `worlds.sqlite3`: neither
-   save is copied or overwritten. The viewer still uses a separate replay.
+   save is copied or overwritten. Live uses the volume; Story replay is separate.
    Inspect the API save or diagnose startup from the same folder:
 
    ```powershell
@@ -98,15 +153,15 @@ python3 -m simulator start
 
 Open **[Watch Millbrook](http://127.0.0.1:8081/)** or follow the
 [illustrated field guide](http://127.0.0.1:8081/guide/) linked under the
-viewer title. Press play, step through
+viewer title. Select **Story replay** to press play, step through
 turns, change speed or scrub. Select villagers to revisit a conversation. In
 Promises and Lessons, follow a turn link to the moment behind an entry. Open
 [Juniper's first site](http://127.0.0.1:8081/?turn=3&site=1), compare revisions
 at turns 7 and 19, and read [the letter to Santa](http://127.0.0.1:8081/?turn=21&letter=1).
 
-Native `start` also runs the [writable JSON API](http://127.0.0.1:8080/worlds) on a
-**separate** SQLite save. The viewer plays a complete in-memory engine run,
-not live API changes. Use `--port` and `--viewer-port` after `start` to change
+Native `start` runs the [writable JSON API](http://127.0.0.1:8080/worlds) on the
+**same** SQLite save as Live. Only `/?replay=1` and `/?turn=…` play a separate
+in-memory engine run. Use `--port` and `--viewer-port` after `start` to change
 ports. Stop both with Ctrl-C. If you have a pinned v1 save from before site
 support, use `python3 -m simulator --db v2.sqlite3 start` to preserve it.
 
@@ -267,7 +322,8 @@ permissions, inject a memory or supply a letter's contents.
 ### Where configuration ends
 
 - JSON controls the above data and which of six verbs each agent can use.
-  `travel` goes to any other place; `listen` learns once from a local person;
+  `travel` goes to any other place; `listen` learns once from a local person
+  and allows one follow-up per round after all first promises are reported;
   `help` fulfills that promise at `helpAt`; `report` cites all unreported
   completed work at `post`; `rest` restores energy; optional `publish`
   creates or revises the agent's local page. Removing required verbs
@@ -278,9 +334,10 @@ permissions, inject a memory or supply a letter's contents.
   per turn up to 100 and resets on reporting. New verbs, costs, routes,
   scheduling, needs or strategies need code. Update [validation](simulator/definitions.py)
   for new configuration fields or verbs.
-- This is scripted learning from stored observations, not model training or
-  free-form reasoning. Mission text doesn't program the policy. New memory
+- Live policy and scheduling are in [live.py](simulator/live.py). A model can
+  choose a useful destination or site format but cannot rewrite rules, author
+  arbitrary content or train itself. New memory
   models, shared resources or cross-world communication require changes to
   the engine and [storage service](simulator/service.py). There is no
-  real-time scheduler, authentication or hosted component. Loopback is
+  authentication or hosted component. Loopback is
   for trusted local use; world scoping is not an access-control system.

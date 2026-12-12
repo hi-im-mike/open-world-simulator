@@ -54,6 +54,15 @@ function Get-RunningApi([int]$Viewer) {
     }
 }
 
+function Test-Live([int]$Viewer) {
+    try {
+        $status = Read-Local "$Viewer/live/status" | ConvertFrom-Json
+        return ($status.protocol -eq 'millbrook-live-1' -and $status.paused -is [bool])
+    } catch {
+        return $false
+    }
+}
+
 function Open-Viewer([int]$Viewer, [int]$Api) {
     Write-Host "Viewer  ${loopback}:$Viewer/"
     Write-Host "Guide   ${loopback}:$Viewer/guide/"
@@ -120,38 +129,53 @@ function Test-Docker {
 
 function Start-Simulator {
     Set-Location -LiteralPath $root
-    foreach ($file in 'compose.yaml', 'simulator\__main__.py', 'guide\index.html', 'worlds\north-pole-millbrook.json') {
+    foreach ($file in 'compose.yaml', 'simulator\__main__.py', 'simulator\live.py', 'guide\index.html', 'worlds\north-pole-millbrook.json') {
         if (!(Test-Path -LiteralPath $file)) { throw "Missing $file. Extract the entire ZIP first." }
     }
     $viewer = 0
+    $legacy = @{}
     foreach ($candidate in 8081, 18081, 28081, 38081) {
         if (!(Test-FreePort $candidate)) {
             $existing = Get-RunningApi $candidate
-            if ($existing) {
-                Write-Host 'The simulator is already running. Reopening it without changing its save.'
+            if ($existing -and (Test-Live $candidate)) {
+                Write-Host 'Live is already running. Reopening it without changing its state.'
                 Open-Viewer $candidate $existing
                 return
             }
+            if ($existing) { $legacy[$candidate] = $existing }
         } elseif (!$viewer -and (Test-FreePort ($candidate + 3))) {
             $viewer = $candidate
+        }
+    }
+    $native = $null
+    $dockerReady = Test-Docker
+    if ($dockerReady) {
+        $compose = @('compose', '-p', 'open-world-simulator', '-f', 'compose.yaml')
+        $running = docker.exe @compose ps --status running -q simulator
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot read Compose status. Check Docker Desktop and update Compose.' }
+        if ($running) {
+            # Only upgrade a verified old simulator in this exact Compose project.
+            $published = docker.exe @compose port simulator 8081
+            $catalog = docker.exe @compose port simulator 8084
+            if ($published -notmatch '^127\.0\.0\.1:(\d+)$' -or
+                !$legacy.ContainsKey([int]$Matches[1]) -or
+                $catalog -ne "127.0.0.1:$($legacy[[int]$Matches[1]])") {
+                throw 'A simulator container is running but could not be verified. Retry shortly or check docker compose logs simulator.'
+            }
+            $viewer = [int]$Matches[1]
+            Write-Host 'Upgrading the old simulator container to Live. Keeping its ports and save volume.'
+        } elseif ($legacy.Count -and (Find-Python)) {
+            $dockerReady = $false
         }
     }
     if (!$viewer) {
         throw 'No free pair of ports. Close a simulator or release a forward on 8081 and 8084, then retry.'
     }
     $api = $viewer + 3
-    if ($viewer -ne 8081) { Write-Host "Default ports are busy. Using $viewer and $api instead." }
-
-    $native = $null
-    if (Test-Docker) {
+    if ($viewer -ne 8081) { Write-Host "Using ports $viewer and $api." }
+    if ($dockerReady) {
         $env:OWS_VIEWER_PORT = "$viewer"
         $env:OWS_API_PORT = "$api"
-        $compose = @('compose', '-p', 'open-world-simulator', '-f', 'compose.yaml')
-        $running = docker.exe @compose ps --status running -q simulator
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot read Compose status. Check Docker Desktop and update Compose.' }
-        if ($running) {
-            throw 'A simulator container is running but not ready. Retry shortly or check docker compose logs simulator.'
-        }
         Write-Host 'Starting Docker. The first build may download Python. Saves: Compose volume open-world-simulator_saves.'
         docker.exe @compose up --build -d --wait --wait-timeout 90
         if ($LASTEXITCODE -ne 0) {
@@ -166,7 +190,8 @@ function Start-Simulator {
         $data = Join-Path $env:LOCALAPPDATA 'OpenWorldSimulator'
         [IO.Directory]::CreateDirectory($data) | Out-Null
         $db = Join-Path $data 'worlds.sqlite3'
-        Write-Host "Docker unavailable. Using native Python with a separate save: $db"
+        if ($legacy.Count) { Write-Host 'Leaving the old viewer running. Use the new Live URL below.' }
+        Write-Host "Using native Python with its own save: $db"
         Write-Host 'Keep this window open. Press Ctrl+C here to stop.'
         $arguments = $python.Prefix + @('-m', 'simulator', '--db', "`"$db`"", 'start',
                                        '--port', $api, '--viewer-port', $viewer)
@@ -182,7 +207,7 @@ function Start-Simulator {
         if ($native -and $native.HasExited) {
             throw 'Python exited. Check its message above for a port, permissions or saved-world version error. Your existing save was not reset.'
         }
-        if ((Get-RunningApi $viewer) -eq $api) {
+        if ((Get-RunningApi $viewer) -eq $api -and (Test-Live $viewer)) {
             Open-Viewer $viewer $api
             if ($native) { $native.WaitForExit() }
             return

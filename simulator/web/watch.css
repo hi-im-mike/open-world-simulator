@@ -180,6 +180,33 @@ h2 { font-size:clamp(25px,2.15vw,33px); letter-spacing:-.9px }
 #site-card span { flex:1; font-weight:650 }
 #site-card small { display:block; color:#476553; font-size:12px; font-weight:500 }
 .player { grid-column:1/-1; gap:25px; padding:13px 22px; background:#fffaf0 }
+.live-bar {
+  display:flex; align-items:center; gap:20px; grid-column:1/-1; padding:13px 22px;
+  background:var(--pine); color:var(--paper); border-radius:18px; box-shadow:0 5px 15px #153f3320;
+}
+.live-position,.live-bar a,#live-toggle { display:flex; align-items:center; gap:6px; white-space:nowrap }
+.live-position { font-variant-numeric:tabular-nums }
+#live-state { display:flex; align-items:center; gap:7px; margin-right:10px; color:#c7efa9; text-transform:uppercase; letter-spacing:1px; font-size:13px }
+#live-state::before { content:""; width:9px; height:9px; background:currentColor; border-radius:50%; box-shadow:0 0 0 4px #ffffff18 }
+.live-bar[data-paused=true] #live-state { color:#ffd890 }
+#live-toggle { justify-content:center; color:var(--pine); background:var(--paper); border-radius:25px; min-height:44px; min-width:156px; font-weight:650 }
+#live-toggle:hover { background:#ffdfa3 }
+.decision { display:grid; border-left:1px solid #ffffff45; padding-left:20px; font-size:14px }
+.decision small { font-size:13px; color:#c7dacd }
+.live-bar a { margin-left:auto; color:var(--paper); text-underline-offset:4px; font-weight:600; min-height:44px }
+.live-bar a svg { width:16px }
+@media(max-width:900px) {
+  .live-bar { grid-row:2; display:grid; grid-template-columns:1fr auto; gap:7px; padding:12px 16px; font-size:14px }
+  .decision { padding:0; border:none; font-size:13px }
+  .decision small { font-size:12px }
+  #live-toggle { min-width:0; padding:0 10px; font-size:13px }
+  .live-bar a { font-size:13px }
+  #live-state { margin-right:3px; font-size:11px }
+}
+@media(max-width:370px) {
+  .live-bar { padding:8px; font-size:12px }
+  .live-bar svg { display:none }
+}
 .transport { gap:10px }
 .transport button, #close, #speed {
   display:grid; place-items:center; height:44px; min-width:44px; border-radius:50%;

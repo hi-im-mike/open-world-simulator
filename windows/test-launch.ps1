@@ -12,6 +12,10 @@ function Read-Local($Path) {
         "$readyViewer/guide/" { return "Open World Simulator guide href=`"http://127.0.0.1:$readyApi/worlds`"" }
         "$readyViewer/replay/0" { return '{"world":"north-pole-millbrook","agent":"juniper"}' }
         "$readyViewer/" { return 'id="scrub"' }
+        "$readyViewer/live/status" {
+            if (!$legacyOnly) { return '{"protocol":"millbrook-live-1","paused":false}' }
+            return 'Not found'
+        }
         "$readyApi/worlds" { return '[{"id":"breakwater"},{"id":"north-pole-millbrook"}]' }
         default { return 'Another app' }
     }
@@ -22,7 +26,9 @@ function docker.exe {
     $global:LASTEXITCODE = 0
     $script:commands += ($args -join ' ')
     if ($args -contains 'ps' -and $running) { return 'already-running' }
+    if ($args -contains 'port' -and $verified) { return "127.0.0.1:$($args[-1])" }
     if ($args -contains 'up') {
+        $script:legacyOnly = $false
         $script:readyViewer = $env:OWS_VIEWER_PORT
         $script:readyApi = $env:OWS_API_PORT
     }
@@ -61,7 +67,13 @@ Expect-Error 'No free pair'
 $busy = @()
 $running = $true
 Expect-Error 'container is running'
-Assert ($commands.Count -eq 3) 'Tried to replace a running container'
+Assert (@($commands -match 'up --build').Count -eq 1 -and $commands[-1] -match 'port simulator 8084') 'Tried to replace an unknown container'
+$verified = $legacyOnly = $true
+$busy = @(8081, 8084)
+$readyApi = 8084
+Start-Simulator
+Assert ($opened -eq 'http://127.0.0.1:8081/' -and !$legacyOnly -and $commands[-1] -match 'up --build') 'Old Compose upgrade failed'
+$busy = @()
 $docker = $false
 Expect-Error 'install Python'
 Write-Host 'Launcher scenarios passed.'

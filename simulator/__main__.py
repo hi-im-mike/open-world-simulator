@@ -41,9 +41,11 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     server = commands.add_parser("serve", help="serve JSON on loopback")
     server.add_argument("--port", type=int, default=8080)
-    start = commands.add_parser("start", help="run the local API and an independent story replay")
+    start = commands.add_parser("start", help="run the live API, viewer and independent story replay")
     start.add_argument("--port", type=int, default=8080, help="API port")
     start.add_argument("--viewer-port", type=int, default=8081)
+    start.add_argument("--interval", type=int, default=5, help="seconds per live turn (1–60)")
+    start.add_argument("--replay-only", action="store_true", help="disable live decisions and controls")
     start.add_argument("--bind", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1",
                        help="use 0.0.0.0 only inside a container published to loopback")
     for name, help_text in (("demo", "run in memory"), ("run", "advance saved state"),
@@ -60,6 +62,8 @@ def main():
     args = parser.parse_args()
     if getattr(args, "steps", 1) < 1:
         parser.error("steps must be positive")
+    if not 1 <= getattr(args, "interval", 5) <= 60:
+        parser.error("interval must be 1–60 seconds")
     database = ":memory:" if args.command == "demo" else args.db or "worlds.sqlite3"
     try:
         if args.command == "watch":
@@ -75,9 +79,15 @@ def main():
             if args.command == "start":
                 from .replay import recording
                 from .watch import WatchServer
-                replay = recording("north-pole-millbrook", "juniper", directory=args.worlds)
+                scope = ("north-pole-millbrook", "juniper")
+                replay = recording(*scope, directory=args.worlds)
+                live = None
+                if not args.replay_only:
+                    from .live import Live
+                    live = Live(service, scope, interval=args.interval,
+                                desktop=os.getenv("OWS_DOCKER_DESKTOP") == "1")
                 with (LocalServer(service, args.port, host=args.bind) as api,
-                      WatchServer(replay, args.viewer_port, host=args.bind,
+                      WatchServer(replay, args.viewer_port, host=args.bind, live=live,
                                   api_port=published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
                     viewer_port = published_port(args.bind, "OWS_PUBLIC_VIEWER_PORT", ui.server_port)
                     print(f"API: http://127.0.0.1:{ui.api_port}/worlds")
@@ -86,7 +96,8 @@ def main():
                     worker = Thread(target=ui.serve_forever, daemon=True)
                     worker.start()
                     try:
-                        api.serve_forever()
+                        api.on_tick = live.tick if live else None
+                        api.serve_forever(poll_interval=.1)
                     finally:
                         ui.shutdown()
                         worker.join()

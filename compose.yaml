@@ -3,6 +3,8 @@ services:
   simulator:
     build: .
     environment:
+      OWS_DOCKER_DESKTOP: "1"
+      OWS_MODEL: "${OWS_MODEL:-auto}"
       OWS_PUBLIC_VIEWER_PORT: "${OWS_VIEWER_PORT:-8081}"
       OWS_PUBLIC_API_PORT: "${OWS_API_PORT:-8084}"
     ports:
@@ -17,7 +19,7 @@ services:
         - -c
         - |
           from urllib.request import urlopen
-          for endpoint in ("8084/worlds", "8081/", "8081/guide/"):
+          for endpoint in ("8084/worlds", "8081/", "8081/guide/", "8081/live/status"):
               urlopen("http://127.0.0.1:" + endpoint, timeout=2).close()
       interval: 30s
       timeout: 8s

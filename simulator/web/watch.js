@@ -3,6 +3,12 @@ import {millbrook} from "./millbrook.js";
 
 const $ = selector => document.querySelector(selector);
 const entries = $("#entries"), dialog = $("dialog"), scrub = $("#scrub");
+const query = new URLSearchParams(location.search);
+const integrated = document.body.hasAttribute("data-live");
+const live = integrated && !query.has("turn") && !query.has("replay");
+$(".player").hidden = live;
+$(".live-bar").hidden = !live;
+$("#go-live").hidden = !integrated || live;
 let view, theme, tab = "journal";
 
 function el(tag, text = "", cls = "") {
@@ -72,6 +78,12 @@ function modal(title, ...nodes) {
 
 function jump(turn, label = `Turn ${turn}`) {
   const button = el("button", label, "jump");
+  if (live) {
+    const moment = view.moments[turn] ?? view.journal.find(e => e.turn === turn);
+    button.disabled = !moment;
+    button.onclick = () => modal(`Turn ${turn}`, note(view.places[moment.location], moment.text));
+    return button;
+  }
   button.onclick = () => {
     dialog.close();
     tab = "journal";
@@ -102,6 +114,7 @@ function memory(key, topic) {
     if (topic === "lessons") article.append(el("p", item.outcome));
   }
   if (item.reported) row.append(jump(item.reported, `Reported · ${item.reported}`));
+  if (item.checked) row.append(jump(item.checked, `Check-in ${item.checks} · ${item.checked}`));
   article.append(row);
   return article;
 }
@@ -139,12 +152,14 @@ function showSite() {
   const details = `Revision ${site.revision} · Turn ${site.turn} · Local sandbox`;
   const revisions = view.journal.filter(entry => entry.action.type === "publish");
   const history = el("div", "", "revisions");
-  history.append(...revisions.map((e, i) => jump(e.turn, `Go to turn ${e.turn} (v${i + 1})`)));
+  history.append(...revisions.map((e, i) =>
+    jump(e.turn, live ? `Turn ${e.turn} · v${site.revision - revisions.length + i + 1}` :
+      `Go to turn ${e.turn} (v${i + 1})`)));
   modal($("#website span").textContent, el("p", details, "caption"), iframe, history);
 }
 
 function report() {
-  return view.journal.findLast(e => e.action.type === "report");
+  return view.letter ?? view.journal.findLast(e => e.action.type === "report");
 }
 
 function showLetter(event = report()) {
@@ -160,7 +175,7 @@ function showLetter(event = report()) {
 function journalEvent(event) {
   const {turn, action, location, text} = event;
   const title = {
-    travel:"On the move", listen:"A new promise", help:"A promise kept",
+    travel:"On the move", listen:action.followUp ? "A follow-up visit" : "A new promise", help:"A promise kept",
     rest:"A little rest", report:`Letter to ${view.recipient}`,
     publish:action.title
   }[action.type] ?? action.type;
@@ -168,9 +183,10 @@ function journalEvent(event) {
   const meta = el("div", "", "meta");
   meta.append(el("span", `Turn ${turn}`, "number"), icon("pin"), view.places[location]);
   article.prepend(meta);
+  if (live) article.append(el("small", event.decision ?? "Manual action", "caption"));
   if (turn === view.turn) article.classList.add("current");
   const row = links();
-  if (turn !== view.turn) row.append(jump(turn, "Return to this moment"));
+  if (!live && turn !== view.turn) row.append(jump(turn, "Return to this moment"));
   if (action.type === "report") {
     const open = el("button", "Read the letter", "jump");
     open.onclick = () => showLetter(event);
@@ -191,10 +207,14 @@ function journal() {
     const meta = el("div", "", "meta");
     meta.append(el("span", "Turn 0", "number"), icon("pin"), view.places[view.start]);
     start.prepend(meta);
-    if (view.turn) start.append(jump(0, "Back to the beginning"));
+    if (live && view.turn) {
+      entries.append(note("Saved in this world", "Showing the latest 30 entries. Earlier turns stay in the local save."));
+      return;
+    } else if (view.turn) start.append(jump(0, "Back to the beginning"));
     else {
       start.classList.add("current");
-      start.append(el("p", "Press play to follow along, or select someone on the map.", "hint"));
+      start.append(el("p", live ? "The world advances automatically. Select someone on the map." :
+        "Press play to follow along, or select someone on the map.", "hint"));
     }
     entries.append(start);
   } else {
@@ -215,12 +235,15 @@ function init() {
   $("#website span").textContent = `${first}’s site`;
   $("#letter span").textContent = `Letter to ${view.recipient}`;
   $("#website").hidden = !view.canPublish;
-  $("#total").textContent = scrub.max = view.total;
-  $("#play").disabled = scrub.disabled = view.total === 0;
+  if (!live) {
+    $("#total").textContent = scrub.max = view.total;
+    $("#play").disabled = scrub.disabled = view.total === 0;
+  }
   const mobile = matchMedia("(max-width: 900px)");
   function orderControls() {
-    if (mobile.matches) $("aside").before($(".player"));
-    else $(".spread").after($(".player"));
+    const bar = $(live ? ".live-bar" : ".player");
+    if (mobile.matches) $("aside").before(bar);
+    else $(".spread").after(bar);
   }
   orderControls();
   mobile.addEventListener("change", orderControls);
@@ -234,12 +257,21 @@ function draw(frame, playing, speed) {
   theme.draw(view, speed);
   $("#clock").textContent = `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   $("#clock").parentElement.title = "Elapsed simulation time";
-  $("#turn").textContent = scrub.value = turn;
-  scrub.style.setProperty("--fraction", `${total ? 100 * turn / total : 0}%`);
-  $("#prev").disabled = turn === 0;
-  $("#next").disabled = turn === total;
-  $("#speed").textContent = `${speed}×`;
-  playButton(playing);
+  if (live) {
+    $(".live-bar").dataset.paused = view.paused;
+    $("#live-state").textContent = view.paused ? "Paused" : "Live";
+    $("#live-turn").textContent = turn;
+    $("#live-toggle").replaceChildren(icon(view.paused ? "play" : "pause"),
+                                      view.paused ? "Resume world" : "Pause world");
+    $("#decision").textContent = view.journal.at(-1)?.decision ?? (turn ? "Saved action" : "Waiting for first turn");
+  } else {
+    $("#turn").textContent = scrub.value = turn;
+    scrub.style.setProperty("--fraction", `${total ? 100 * turn / total : 0}%`);
+    $("#prev").disabled = turn === 0;
+    $("#next").disabled = turn === total;
+    $("#speed").textContent = `${speed}×`;
+    playButton(playing);
+  }
   $("#hearts").replaceChildren();
   $("#hearts").setAttribute("aria-label", `${energy} of ${maxEnergy} energy`);
   for (let i = 0; i < maxEnergy; i++) {
@@ -274,11 +306,44 @@ document.querySelectorAll("[data-tab]").forEach(button => {
     journal();
   };
 });
-const query = new URLSearchParams(location.search);
-await replay.seek(0);
-const requested = Number(query.get("turn"));
-if (view && Number.isInteger(requested) && requested > 0 && requested <= view.total) {
-  await replay.seek(requested);
+async function follow() {
+  const toggle = $("#live-toggle");
+  let timer, generation = 0;
+  async function refresh(command) {
+    const id = ++generation;
+    clearTimeout(timer);
+    try {
+      if (command) {
+        toggle.disabled = true;
+        const result = await fetch(`/live/${command}`, {method:"POST", headers:{"X-Simulator":"live"}});
+        if (!result.ok) throw new Error();
+      }
+      const response = await fetch("/live", {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const next = await response.json();
+      if (id !== generation) return;
+      if (view?.turn !== next.turn || view?.paused !== next.paused) draw(next, false, 1);
+      $("#model").textContent = `Local Ollama: ${next.thinking ? "deciding…" : next.model} · Saved automatically`;
+      $("#status").textContent = "";
+      toggle.disabled = false;
+    } catch {
+      if (id === generation) $("#status").textContent = "Live world unavailable. Retrying…";
+    } finally {
+      if (id === generation) timer = setTimeout(refresh, 900);
+    }
+  }
+  toggle.onclick = () => refresh(view.paused ? "resume" : "pause");
+  await refresh();
 }
-if (view?.site && query.get("site") === "1") showSite();
-if (view && report() && query.get("letter") === "1") showLetter();
+
+if (live) {
+  await follow();
+} else {
+  await replay.seek(0);
+  const requested = Number(query.get("turn"));
+  if (view && Number.isInteger(requested) && requested > 0 && requested <= view.total) {
+    await replay.seek(requested);
+  }
+  if (view?.site && query.get("site") === "1") showSite();
+  if (view && report() && query.get("letter") === "1") showLetter();
+}

@@ -71,6 +71,9 @@ class Service:
         return [{"id": key, "name": world["name"], "version": world["version"],
                  "agents": list(world["agents"])} for key, world in self._worlds.items()]
 
+    def turn(self, world):
+        return self.db.execute("SELECT turn FROM worlds WHERE world=?", (world,)).fetchone()[0]
+
     def _checkpoint(self, world, agent):
         if world not in self._worlds or agent not in self._worlds[world]["agents"]:
             raise NotFound("unknown world or agent")
@@ -80,18 +83,20 @@ class Service:
         ).fetchone()
         return turn, json.loads(state)
 
-    def snapshot(self, world, agent):
+    def snapshot(self, world, agent, *, history=5):
         with self.db:
             self.db.execute("BEGIN")
             turn, state = self._checkpoint(world, agent)
             recent = self.db.execute(
-                "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT 5",
-                (world, agent),
+                "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT ?",
+                (world, agent, history),
             ).fetchall()
         pack = self._worlds[world]
         profile = pack["agents"][agent]
         return {
             "world": world, "agent": agent, "version": turn, "minutes": turn * pack["minutesPerTurn"],
+            "worldName": pack["name"], "start": profile["start"], "maxEnergy": engine.MAX_ENERGY,
+            "canPublish": "publish" in profile["actions"],
             "name": profile["name"], "mission": profile["mission"], **state,
             "places": pack["places"].copy(), "post": pack["post"], "recipient": pack["recipient"],
             "people": {k: {"name": p["name"], "meetAt": p["meetAt"]}
@@ -109,7 +114,7 @@ class Service:
             raise NotFound("unknown event")
         return json.loads(row[0])
 
-    def act(self, world, agent, command):
+    def act(self, world, agent, command, *, decision=None):
         if (not isinstance(command, dict) or command.keys() != {"id", "version", "action"}
                 or not isinstance(command["id"], str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", command["id"])
@@ -140,6 +145,8 @@ class Service:
                 "world": world, "agent": agent, "id": command["id"], "version": turn,
                 "minutes": turn * pack["minutesPerTurn"], "location": state["location"], **outcome,
             }
+            if decision is not None:
+                receipt["decision"] = decision
             self.db.execute("UPDATE worlds SET turn=? WHERE world=?", (turn, world))
             self.db.execute("UPDATE agents SET state=? WHERE world=? AND agent=?",
                             (json.dumps(state), world, agent))

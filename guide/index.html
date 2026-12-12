@@ -26,7 +26,7 @@
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
           Guide
         </a>
-        <a href="/">
+        <a href="/?replay=1">
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path fill="currentColor" d="m10 8 6 4-6 4z"/></svg>
           Replay
         </a>
@@ -72,7 +72,8 @@
           </div>
         </div>
         <!-- active-catalog -->
-        <p>Already here from the launcher? Go straight to the <a href="/">replay viewer</a>. The catalog above lists Millbrook and Breakwater Island as JSON when the API is running.</p>
+        <p>Already here from the launcher? <a href="/">Watch Live</a>. The world runs automatically, even with no tabs open. Use <strong>Pause world</strong> and <strong>Resume world</strong> for all viewers. Stop the server when done. Live saves to the same database as the API, including follow-up visits and new letters after the first report.</p>
+        <p>Each journal entry names its decision source. Rules handle required steps. For choices, Live checks for an installed local <code>qwen3.5:4b</code>, then <code>qwen3:1.7b</code>. Missing, slow or invalid replies use built-in rules. No model is required. To opt in on Windows, install and open Ollama 0.30+, double-click <strong>Optional - Download Qwen.cmd</strong> and type <strong>YES</strong> to download about 3.3 GB. Leave Ollama on its local-only settings.</p>
         <h3>Windows: double-click to start</h3>
         <p>Choose <strong>Extract All</strong> on the downloaded ZIP and double-click <strong>Start Simulator.cmd</strong> in the extracted folder. It reopens a running simulator or starts Docker Desktop with Linux containers. If Docker is unavailable, it looks for Python 3.11+ with SQLite.</p>
         <p>The launcher checks both servers, then opens the viewer. It chooses other ports if 8081 or 8084 is busy. Docker keeps a separate volume. In Python mode, keep the window open; the launcher saves in <code>%LOCALAPPDATA%\OpenWorldSimulator\worlds.sqlite3</code>. The manual alternatives below use default ports.</p>
@@ -104,9 +105,9 @@ python3 -m simulator start</code></pre>
       </section>
       <section id="replay">
         <h2>Replay viewer</h2>
-        <p>With <code>start</code>, the map replays an <strong>isolated 21-turn run</strong> of the engine in memory. It doesn’t read your SQLite save. Changes made through the API or the command line won’t appear on this map.</p>
+        <p>Choose <strong>Story replay</strong> for an isolated, read-only 21-turn story. It doesn’t read your Live save. The world keeps running in the background unless you pause it first.</p>
         <ol class="steps">
-          <li><a href="/">Open the replay</a> and press <strong>Play</strong>. Switch between 1×, 2× and 4×. Pause, step forward or back one turn, or drag the turn scrubber.</li>
+          <li><a href="/?replay=1">Open the replay</a> and press <strong>Play</strong>. Switch between 1×, 2× and 4×. Pause, step forward or back one turn, or drag the turn scrubber.</li>
           <li>Select a villager and compare the <strong>Journal</strong>, <strong>Promises</strong> and <strong>Lessons</strong> as the story unfolds.</li>
           <li>Open the <a href="/?turn=21&amp;letter=1">Letter to Santa at turn 21</a>. Match one of Juniper’s observations to the earlier encounter that inspired it.</li>
         </ol>
@@ -219,7 +220,7 @@ Invoke-RestMethod "$agent/actions" -Method Post -ContentType 'application/json' 
           <p><strong>400:</strong> check the JSON and content type. <strong>404:</strong> check the world, agent and event number. <strong>409:</strong> read the latest snapshot, choose an available move and send its current version with a fresh ID.</p>
         </details>
         <h3>What the simulator doesn’t do</h3>
-        <p>Agents follow scripted rules. They remember events but don’t train a model. Time moves only on accepted turns; reports never leave the simulator. The services have no sign-in and are meant for trusted local use only.</p>
+        <p>Agents remember events but don’t train a model. The engine validates every move. Reports stay local. The services have no sign-in and are meant for trusted local use only.</p>
       </section>
       <footer><a href="#top">Back to top <span aria-hidden="true">↑</span></a></footer>
     </main>

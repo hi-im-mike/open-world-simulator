@@ -14,12 +14,20 @@ ROUTE = re.compile(r"/worlds/([^/]+)/agents/([^/]+)(?:/(actions|events/([0-9]{1,
 
 
 class LocalServer(HTTPServer):
+    on_tick = None
+
     def __init__(self, service, port, *, host="127.0.0.1"):
         self.service = service
         super().__init__((host, port), Handler)
 
+    def service_actions(self):
+        if self.on_tick:
+            self.on_tick()
+
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 2  # Idle browser preconnections must not hold the scheduler indefinitely.
+
     def reply(self, status, obj):
         body = json.dumps(obj).encode()
         self.send_response(status)
