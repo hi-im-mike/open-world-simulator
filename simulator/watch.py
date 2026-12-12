@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 import re
 
+from .definitions import unique_fields
+from .engine import Refused
+
 
 STATIC = Path(__file__).with_name("web")
 GUIDE = STATIC.parents[1] / "guide"
@@ -25,6 +28,10 @@ ASSETS = {
     "/village.js": ("village.js", "text/javascript"),
     "/village3d.js": ("village3d.js", "text/javascript"),
     "/village.css": ("village.css", "text/css"),
+    "/atlas.css": ("atlas.css", "text/css"),
+    "/atlas.js": ("atlas.js", "text/javascript"),
+    "/terrain.js": ("terrain.js", "text/javascript"),
+    "/globe.js": ("globe.js", "text/javascript"),
     "/vendor/three.js": ("vendor/three.js", "text/javascript"),
     **{f"/{name}.webp": (f"{name}.webp", "image/webp")
        for name in ("juniper", "tasha", "okafor", "mei")},
@@ -40,6 +47,7 @@ class WatchServer(ThreadingHTTPServer):
         self.live = live
         self.meshes = meshes
         self.village = getattr(replay, "village", False)
+        self.atlas = getattr(replay, "atlas", False)
         super().__init__((host, port), LiveHandler if live else WatchHandler)
 
 
@@ -52,18 +60,20 @@ def focus(query):
 class WatchHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        match = re.fullmatch(r"/replay/([0-9]{1,3})", path)
+        match = re.fullmatch(r"/replay/([0-9]{1,9})", path)
         mesh = MESH.fullmatch(path)
         if path in ASSETS or path in GUIDE_ASSETS:
             root, files = (GUIDE, GUIDE_ASSETS) if path in GUIDE_ASSETS else (STATIC, ASSETS)
             filename, mime = files[path]
+            if path == "/" and self.server.atlas:
+                filename = "atlas.html"
             if not (root / filename).is_file():
                 self.send_error(404)
                 return
             data = (root / filename).read_bytes()
             if path == "/" and self.server.live:
                 data = data.replace(b"<body>", b"<body data-live>")
-            if path == "/" and self.server.village:
+            if path == "/" and self.server.village and not self.server.atlas:
                 # Same page and controls; the village script and styles replace the single-agent ones.
                 data = data.replace(b"<body", b"<body data-village", 1)
                 data = data.replace(b'src="/watch.js"', b'src="/village.js"')
@@ -101,8 +111,8 @@ class WatchHandler(BaseHTTPRequestHandler):
             }
         self.send_data("application/json", json.dumps(frame).encode())
 
-    def send_data(self, mime, data, cache="no-store"):
-        self.send_response(200)
+    def send_data(self, mime, data, cache="no-store", status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
@@ -129,12 +139,25 @@ class LiveHandler(WatchHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/live/pause", "/live/resume"):
+        architect = self.server.atlas and self.path == "/live/architect"
+        if not architect and self.path not in ("/live/pause", "/live/resume"):
             self.send_error(404)
             return
         # A plain cross-origin form can't pause a local session.
         if (self.headers.get("X-Simulator") != "live" or
                 self.headers.get("Origin") != "http://" + self.headers.get("Host", "")):
             self.send_error(403)
+            return
+        if architect:
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get_content_type() != "application/json" or not 0 < size <= 4096:
+                    raise ValueError
+                command = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
+                self.send_frame(self.server.live.intervene(command))
+            except Refused as exc:
+                self.send_data("application/json", json.dumps({"error": str(exc)}).encode(), status=409)
+            except (ValueError, RecursionError):
+                self.send_data("application/json", b'{"error":"Invalid command"}', status=400)
             return
         self.send_frame(self.server.live.status(paused=self.path == "/live/pause"))

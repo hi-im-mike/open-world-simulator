@@ -80,11 +80,18 @@ def initial(world):
 
 
 def join(a, agent, profile):
+    # Surveyors and pioneers leave with a local map; merchants and makers first
+    # provision themselves at home. A new expedition needn't move in lockstep.
+    local = profile["ambition"] in ("discover", "settle")
     a["people"][agent] = {
         "region": "home", "gold": 120, "inventory": {}, "colors": {}, "ambition": profile["ambition"],
         "known": {}, "friends": {}, "offer": None, "petition": None, "reports": {},
-        "completed": [], "visited": ["home"], "bought": [], "projects": [], "listed": [],
+        "completed": ["home"] if local else [], "visited": ["home"], "bought": [], "projects": [], "listed": [],
     }
+    if local:
+        a["people"][agent]["known"]["home"] = {"survey": a["turn"], "biome": a["regions"]["home"]["biome"],
+                                                "routes": [k for pair in a["routes"] if "home" in pair
+                                                           for k in pair if k != "home"]}
 
 
 def record(a, turn, agent, speaker, text, region=None):
@@ -128,7 +135,7 @@ def discover(a, region, agent, turn):
     # Fortuna creates a new mineral when the first survey party reaches a lucky region.
     if r["seed"] % 5 == 0:
         s = r["seed"]
-        name = r["name"].split()[0] + ("ite", " bloom", " opal")[s % 3]
+        name = r["name"] + ("ite", " bloom", " opal")[s % 3]
         key = f"ore-{region}"
         color = f"#{s % 0x1000000 | 0x505050:06x}"
         a["materials"][key] = material(name, "Unique", 50 + s % 150,
@@ -238,4 +245,6 @@ def intervene(a, action, turn):
         if region in p["completed"]:
             p["completed"].remove(region)
             p["known"].pop(region, None)
+        elif region in p["known"]:
+            p["known"][region].get("seams", {})[key] = action["quantity"]
     return f"Seeded {action['quantity']} units of {action['name']} in {r['name']}."

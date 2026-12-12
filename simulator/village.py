@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import designs
+from . import atlas, designs, expeditions
 from .engine import Refused
 
 
@@ -55,8 +55,17 @@ def initial_state(profile):
     return {"location": profile["start"], "energy": MAX_ENERGY, "claim": None, "carrying": None}
 
 
-def initial_shared():
-    return {"tasks": {}, "objects": {}, "messages": [], "next": {"task": 1, "object": 1}}
+def initial_shared(world=None):
+    shared = {"tasks": {}, "objects": {}, "messages": [], "next": {"task": 1, "object": 1}}
+    if world and "atlasSeed" in world:
+        shared["atlas"] = atlas.initial(world)
+    return shared
+
+
+def joined(shared, agent, profile, turn):
+    if "atlas" in shared:
+        atlas.join(shared["atlas"], agent, profile)
+        atlas.tick(shared["atlas"], turn, agent)
 
 
 def requests(profile):
@@ -297,8 +306,11 @@ def _finish(world, roster, shared, states, turn, agent, task, did):
         _announce(world, roster, shared, turn, agent, task)
 
 
-def resolve(world, roster, shared, states, agent, action, turn):
+def resolve(world, roster, shared, states, agent, action, turn, *, architect=False):
     """Apply one legal move to isolated copies of the shared and agent states."""
+    if "atlas" in shared:
+        return expeditions.resolve(roster, shared, states, agent, action, turn, architect=architect)
+    _require(not architect, "Architect controls require an atlas")
     state = states[agent]
     check(world, roster, shared, agent, state, action)
     kind = action["type"]
@@ -445,6 +457,9 @@ def board(world, roster, shared, author, action):
 
 def menu(world, roster, shared, agent, state):
     """(choices, reason). Choices are concrete legal proposals; a create choice has no design yet."""
+    if "atlas" in shared:
+        options = expeditions.choices(shared["atlas"], agent, roster[agent], state["energy"])
+        return options, "" if options else "Atlas complete · watching for new discoveries"
     if state["energy"] == 0:
         return [{"type": "rest"}], ""
     here = state["location"]
@@ -509,6 +524,8 @@ def menu(world, roster, shared, agent, state):
 
 def describe(world, roster, shared, action):
     """Short label for a proposal, for status panels and local model menus."""
+    if "atlas" in shared:
+        return expeditions.describe(shared["atlas"], action)
     kind = action["type"]
     if kind == "travel":
         return f"walk to {place_name(world, action['target'])}"
@@ -591,6 +608,7 @@ def view(world, data, focus=None, pub=None):
         "needs": {k: {"title": n["title"], "place": n["place"], "function": n["function"]}
                   for k, n in world["needs"].items()},
         **pub,
+        **({"atlas": shared["atlas"], "speed": shared["atlas"]["speed"]} if "atlas" in shared else {}),
         "agent": focus, "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
         "canPublish": "publish" in profile["actions"], "energy": state["energy"], "location": state["location"],
         "site": state.get("site"), "journal": journal,

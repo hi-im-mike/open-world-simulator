@@ -74,7 +74,7 @@ class Service:
         self.db.execute("INSERT INTO worlds(world, definition) VALUES (?, ?)", (key, definition))
         if self.is_village(key):
             from . import village
-            self.db.execute("INSERT INTO shared VALUES (?, ?)", (key, json.dumps(village.initial_shared())))
+            self.db.execute("INSERT INTO shared VALUES (?, ?)", (key, json.dumps(village.initial_shared(world))))
             for agent, profile in world["agents"].items():
                 self.db.execute("INSERT INTO agents VALUES (?, ?, ?)",
                                 (key, agent, json.dumps(village.initial_state(profile))))
@@ -149,7 +149,8 @@ class Service:
             self.db.execute("BEGIN")
             turn, roster, joined, shared, states = self._village(world)
             journals = {agent: [json.loads(r[0]) for r in self.db.execute(
-                "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT ?",
+                "SELECT receipt FROM events WHERE world=? AND agent=? AND action_id NOT LIKE 'architect:%' "
+                "ORDER BY turn DESC LIMIT ?",
                 (world, agent, history))][::-1] for agent in roster}
             wanted = {n for journal in journals.values() for e in journal for n in e["sources"]}
             letters = {s["lastReport"] for s in states.values() if s.get("lastReport")}
@@ -200,6 +201,10 @@ class Service:
             self.db.execute("INSERT INTO agents VALUES (?, ?, ?)",
                             (world, agent, json.dumps(village.initial_state(profile))))
             self.db.execute("INSERT INTO roster VALUES (?, ?, ?, ?)", (world, agent, json.dumps(profile), turn))
+            if "atlasSeed" in pack:
+                _, _, _, shared, _ = self._village(world)
+                village.joined(shared, agent, profile, turn)
+                self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
             self.db.execute("UPDATE worlds SET turn=? WHERE world=?", (turn, world))
             self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
                             (world, agent, turn, command["id"], json.dumps(command, sort_keys=True), json.dumps(receipt)))
@@ -220,17 +225,23 @@ class Service:
             self.db.execute("BEGIN")
             turn, state = self._checkpoint(world, agent)
             recent = self.db.execute(
-                "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT ?",
+                "SELECT receipt FROM events WHERE world=? AND agent=? AND action_id NOT LIKE 'architect:%' "
+                "ORDER BY turn DESC LIMIT ?",
                 (world, agent, history),
             ).fetchall()
             if self.is_village(world):
                 village_state = self._village(world)
         pack = self._worlds[world]
         if self.is_village(world):
-            from . import village
+            from . import expeditions, village
             _, roster, joined, shared, states = village_state
             profile = roster[agent]
             choices, reason = village.menu(pack, roster, shared, agent, state)
+            public = village.public(pack, roster, joined, shared, states, turn)
+            if "atlas" in shared:
+                state["expedition"] = expeditions.insight(shared["atlas"], agent)
+                # The observer's omniscient activity, objects and messages aren't agent knowledge.
+                public = {"format": "village", "order": list(roster)}
             return {
                 "world": world, "agent": agent, "format": "village", "version": turn,
                 "minutes": turn * pack["minutesPerTurn"], "worldName": pack["name"], "maxEnergy": village.MAX_ENERGY,
@@ -238,7 +249,7 @@ class Service:
                 "start": profile["start"], "canPublish": "publish" in profile["actions"], **state,
                 "places": pack["places"], "post": pack["post"], "recipient": pack["recipient"],
                 "inbox": [m for m in shared["messages"] if m["to"] == agent][-history:],
-                "village": village.public(pack, roster, joined, shared, states, turn),
+                "village": public,
                 "available": choices, "waiting": reason or None,
                 "recent": [json.loads(row[0]) for row in recent],
             }
@@ -264,7 +275,7 @@ class Service:
             raise NotFound("unknown event")
         return json.loads(row[0])
 
-    def act(self, world, agent, command, *, decision=None):
+    def act(self, world, agent, command, *, decision=None, architect=False):
         if (not isinstance(command, dict) or command.keys() != {"id", "version", "action"}
                 or not isinstance(command["id"], str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", command["id"])
@@ -272,6 +283,10 @@ class Service:
                 or not isinstance(command["action"], dict)):
             raise ValueError("expected id, non-negative integer version and action object")
 
+        if architect:
+            if "atlasSeed" not in self.pack(world):
+                raise engine.Refused("Not an atlas")
+            command = {**command, "architect": True, "id": "architect:" + command["id"]}
         request = json.dumps(command, sort_keys=True)
         created = None
         with self.db:
@@ -295,7 +310,8 @@ class Service:
                 from . import village
                 _, roster, _, shared, states = self._village(world)
                 before = {a: json.dumps(s, sort_keys=True) for a, s in states.items()}
-                outcome = village.resolve(pack, roster, shared, states, agent, command["action"], turn)
+                outcome = village.resolve(pack, roster, shared, states, agent, command["action"], turn,
+                                          architect=architect)
                 state = states[agent]
                 self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
                 for other, other_state in states.items():
@@ -304,6 +320,8 @@ class Service:
                                         (json.dumps(other_state), world, other))
                 if command["action"].get("op") == "create":
                     created = shared["objects"][shared["tasks"][command["action"]["task"]]["object"]]["design"]
+                elif command["action"].get("type") == "craft":
+                    created = shared["objects"][f"o{shared['next']['object'] - 1}"]["design"]
             else:
                 outcome = engine.resolve(pack, pack["agents"][agent], state, command["action"], turn)
             receipt = {
