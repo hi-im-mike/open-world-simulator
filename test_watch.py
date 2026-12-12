@@ -199,3 +199,45 @@ assert not any("simulator." + m in sys.modules for m in ("sites","preview","watc
             for route, (name, expected) in GUIDE_ASSETS.items():
                 self.assertEqual(request(route), (expected, (Path("guide") / name).read_bytes()))
             request("/guide/unlisted", 404)
+            classic = request("/")[1]
+            self.assertNotIn(b"data-village", classic)
+            self.assertIn(b'src="/watch.js"', classic)
+
+    def test_village_viewer_routes_focus_and_meshes(self):
+        from simulator import designs
+        from simulator.live import VillageLive
+        from simulator.meshes import Meshes
+        with TemporaryDirectory() as directory, closing(Service(":memory:")) as service:
+            meshes = Meshes(directory, None)
+            shelf = designs.propose("shelf", "viewer")
+            digest = designs.digest(shelf)
+            meshes.path(digest).write_bytes(b"glTF\x02\x00\x00\x00fake")
+            live = VillageLive(service, "living-millbrook", interval=0, select=lambda *a, **k: (None, "off"),
+                               design=lambda *a, **k: (None, "off"))
+            self.addCleanup(live.close)
+            with WatchServer(recording("living-millbrook", "juniper"), 0, live=live, meshes=meshes) as server:
+                def request(path, status=200):
+                    with closing(HTTPConnection(*server.server_address, timeout=3)) as client:
+                        client.request("GET", path)
+                        server.handle_request()
+                        response = client.getresponse()
+                        self.assertEqual(response.status, status)
+                        return response.getheader("Content-Type"), response.read()
+
+                kind, page = request("/")
+                self.assertLessEqual(len(page), 65536)
+                for marker in (b'id="scrub"', b"data-village", b'src="/village.js"', b'href="/village.css"'):
+                    self.assertIn(marker, page)
+                self.assertNotIn(b'src="/watch.js"', page)
+                for path in ("/village.js", "/village3d.js", "/vendor/three.js"):
+                    self.assertEqual(request(path)[0], "text/javascript")
+                self.assertEqual(request(f"/meshes/{digest}.glb"), ("model/gltf-binary", meshes.path(digest).read_bytes()))
+                request(f"/meshes/{'0' * 64}.glb", 404)
+                request("/meshes/../worlds.sqlite3", 404)
+                frame = json.loads(request("/replay/5?agent=okafor")[1])
+                self.assertEqual((frame["agent"], frame["objects"]["o1"]["place"]), ("okafor", "library"))
+                self.assertEqual(frame["objects"]["o1"]["meshStatus"], "unavailable")
+                self.assertEqual(json.loads(request("/replay/3?agent=../x")[1])["agent"], "juniper")
+                self.assertNotIn("o1", json.loads(request("/replay/2")[1])["objects"])
+                self.assertEqual(json.loads(request("/live?agent=tasha")[1])["agent"], "tasha")
+                self.assertEqual(json.loads(request("/live/status")[1])["world"], "living-millbrook")

@@ -204,7 +204,7 @@ class SimulatorTest(unittest.TestCase):
                     return json.load(response)
 
             base = "/worlds/breakwater/agents/pip"
-            self.assertEqual(len(request("/worlds", 200)), 2)
+            self.assertEqual(len(request("/worlds", 200)), 3)
             view = request(base, 200)
             self.assertIn(view["suggested"], view["available"])
             request(base + "/actions", 400, "{bad")

@@ -10,13 +10,13 @@ function Start-Process($FilePath) { $script:opened = $FilePath }
 function Read-Local($Path) {
     switch ($Path) {
         "$readyViewer/guide/" { return "Open World Simulator guide href=`"http://127.0.0.1:$readyApi/worlds`"" }
-        "$readyViewer/replay/0" { return '{"world":"north-pole-millbrook","agent":"juniper"}' }
+        "$readyViewer/replay/0" { return "{`"world`":`"$world`",`"agent`":`"juniper`"}" }
         "$readyViewer/" { return 'id="scrub"' }
         "$readyViewer/live/status" {
             if (!$legacyOnly) { return '{"protocol":"millbrook-live-1","paused":false}' }
             return 'Not found'
         }
-        "$readyApi/worlds" { return '[{"id":"breakwater"},{"id":"north-pole-millbrook"}]' }
+        "$readyApi/worlds" { return '[{"id":"breakwater"},{"id":"living-millbrook"},{"id":"north-pole-millbrook"}]' }
         default { return 'Another app' }
     }
 }
@@ -43,6 +43,7 @@ function Expect-Error($Pattern) {
     throw "Expected error matching $Pattern"
 }
 
+$world = 'north-pole-millbrook'
 $busy = @(8081, 18084)
 $readyViewer = $readyApi = $null
 $docker = $true
@@ -61,6 +62,12 @@ $readyViewer = 8081
 $readyApi = 8080
 Start-Simulator
 Assert ($opened -eq 'http://127.0.0.1:8081/' -and $commands.Count -eq 2) 'Did not reuse native instance'
+
+$world = 'living-millbrook'
+$opened = $null
+Start-Simulator
+Assert ($opened -eq 'http://127.0.0.1:8081/' -and $commands.Count -eq 2) 'Did not reuse a Living Millbrook instance'
+$world = 'north-pole-millbrook'
 
 $busy = @(8084, 18084, 28084, 38084)
 Expect-Error 'No free pair'

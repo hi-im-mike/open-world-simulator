@@ -5,6 +5,8 @@ services:
     environment:
       OWS_DOCKER_DESKTOP: "1"
       OWS_MODEL: "${OWS_MODEL:-auto}"
+      OWS_WORLD: "${OWS_WORLD:-north-pole-millbrook}"
+      OWS_PERSONAS: "${OWS_PERSONAS:-}"
       OWS_PUBLIC_VIEWER_PORT: "${OWS_VIEWER_PORT:-8081}"
       OWS_PUBLIC_API_PORT: "${OWS_API_PORT:-8084}"
     ports:

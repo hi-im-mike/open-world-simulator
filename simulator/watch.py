@@ -22,23 +22,38 @@ ASSETS = {
     "/millbrook.js": ("millbrook.js", "text/javascript"),
     "/watch.css": ("watch.css", "text/css"),
     "/millbrook.jpg": ("millbrook.jpg", "image/jpeg"),
+    "/village.js": ("village.js", "text/javascript"),
+    "/village3d.js": ("village3d.js", "text/javascript"),
+    "/village.css": ("village.css", "text/css"),
+    "/vendor/three.js": ("vendor/three.js", "text/javascript"),
     **{f"/{name}.webp": (f"{name}.webp", "image/webp")
        for name in ("juniper", "tasha", "okafor", "mei")},
 }
+MESH = re.compile(r"/meshes/([0-9a-f]{64})\.glb")
+FOCUS = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
 class WatchServer(ThreadingHTTPServer):
-    def __init__(self, replay, port, *, host="127.0.0.1", api_port=None, live=None):
+    def __init__(self, replay, port, *, host="127.0.0.1", api_port=None, live=None, meshes=None):
         self.replay = replay
         self.api_port = api_port
         self.live = live
+        self.meshes = meshes
+        self.village = getattr(replay, "village", False)
         super().__init__((host, port), LiveHandler if live else WatchHandler)
+
+
+def focus(query):
+    """The ?agent= a village viewer follows, if it is a well-formed id."""
+    match = re.search(r"(?:^|&)agent=([^&]*)", query)
+    return match[1] if match and FOCUS.fullmatch(match[1]) else None
 
 
 class WatchHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        path = self.path.partition("?")[0]
+        path, _, query = self.path.partition("?")
         match = re.fullmatch(r"/replay/([0-9]{1,3})", path)
+        mesh = MESH.fullmatch(path)
         if path in ASSETS or path in GUIDE_ASSETS:
             root, files = (GUIDE, GUIDE_ASSETS) if path in GUIDE_ASSETS else (STATIC, ASSETS)
             filename, mime = files[path]
@@ -48,13 +63,24 @@ class WatchHandler(BaseHTTPRequestHandler):
             data = (root / filename).read_bytes()
             if path == "/" and self.server.live:
                 data = data.replace(b"<body>", b"<body data-live>")
+            if path == "/" and self.server.village:
+                # Same page and controls; the village script and styles replace the single-agent ones.
+                data = data.replace(b"<body", b"<body data-village", 1)
+                data = data.replace(b'src="/watch.js"', b'src="/village.js"')
+                data = data.replace(b'href="/watch.css">', b'href="/watch.css">\n  <link rel="stylesheet" href="/village.css">')
             if root == GUIDE and filename == "index.html" and self.server.api_port:
                 port = int(self.server.api_port)
                 link = (f'<p>Running now: <a href="http://127.0.0.1:{port}/worlds">'
                         f'world catalog on port {port}</a>.</p>')
                 data = data.replace(b"<!-- active-catalog -->", link.encode())
         elif match and int(match[1]) <= self.server.replay.total:
-            self.send_frame(self.server.replay.frame(int(match[1])))
+            frame = (self.server.replay.frame(int(match[1]), focus(query)) if self.server.village
+                     else self.server.replay.frame(int(match[1])))
+            self.send_frame(frame)
+            return
+        elif mesh and self.server.meshes and self.server.meshes.path(mesh[1]).is_file():
+            self.send_data("model/gltf-binary", self.server.meshes.path(mesh[1]).read_bytes(),
+                           cache="public, max-age=31536000, immutable")
             return
         else:
             self.send_error(404)
@@ -64,20 +90,26 @@ class WatchHandler(BaseHTTPRequestHandler):
     def send_frame(self, original):
         frame = dict(original)
         frame.pop("preview", None)  # only our renderer may supply srcdoc
-        if "site" in frame:
+        if frame.get("site"):
             from .preview import render
             frame["preview"] = render(frame["site"]["page"])
+        if frame.get("format") == "village":
+            meshes = self.server.meshes
+            frame["objects"] = {
+                key: {**obj, "meshStatus": meshes.status(obj["mesh"]) if meshes else "unavailable"}
+                for key, obj in frame["objects"].items()
+            }
         self.send_data("application/json", json.dumps(frame).encode())
 
-    def send_data(self, mime, data):
+    def send_data(self, mime, data, cache="no-store"):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "img-src 'self' data:; connect-src 'self'; frame-src 'self'; "
+                         "img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; "
                          "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(data)
@@ -87,9 +119,11 @@ class LiveHandler(WatchHandler):
     """Optional controller, never installed by the standalone read-only player."""
 
     def do_GET(self):
-        if self.path == "/live":
-            self.send_frame(self.server.live.read())
-        elif self.path == "/live/status":
+        path, _, query = self.path.partition("?")
+        if path == "/live":
+            live = self.server.live
+            self.send_frame(live.read(focus(query)) if self.server.village else live.read())
+        elif path == "/live/status":
             self.send_frame(self.server.live.status())
         else:
             super().do_GET()

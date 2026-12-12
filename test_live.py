@@ -36,10 +36,11 @@ class LiveTests(unittest.TestCase):
             commit(self.service, n, engine.choose(self.service.snapshot(*ELF)))
         original = self.service.event(*ELF, 21)
         # Simulate the old checkpoint, which didn't have a lastReport pointer.
-        state = json.loads(self.service.db.execute("SELECT state FROM agents WHERE agent='juniper'").fetchone()[0])
+        scope = "world='north-pole-millbrook' AND agent='juniper'"
+        state = json.loads(self.service.db.execute(f"SELECT state FROM agents WHERE {scope}").fetchone()[0])
         del state["lastReport"]
         with self.service.db:
-            self.service.db.execute("UPDATE agents SET state=? WHERE agent='juniper'", (json.dumps(state),))
+            self.service.db.execute(f"UPDATE agents SET state=? WHERE {scope}", (json.dumps(state),))
         with closing(Service(self.db)) as reopened:
             self.assertEqual(Live(reopened, ELF).read()["letter"], original)
             for turn in range(21, 540):

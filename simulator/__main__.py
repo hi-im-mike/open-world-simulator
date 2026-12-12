@@ -8,12 +8,25 @@ from threading import Thread
 from uuid import uuid4
 
 from .api import LocalServer
-from .definitions import DEFAULT_WORLDS
-from .engine import choose
+from .definitions import DEFAULT_WORLDS, load_persona
+from .engine import Refused, choose
 from .service import NotFound, Service
 
 
 def run(service, world, agent, steps):
+    if service.is_village(world):
+        from .live import village_turn
+        print(f"{service.pack(world)['name']} · {world} · starting at turn {service.turn(world)}")
+        last = None
+        for _ in range(steps):
+            event = village_turn(service, world, last)
+            if event is None:
+                print("Everyone is waiting for news.")
+                break
+            last = event["agent"]
+            name = service.roster(world)[0][last]["name"]
+            print(f"#{event['version']:02} · {event['minutes']:4}m · {name:<16} · {event['text']}")
+        return
     view = service.snapshot(world, agent)
     print(f"{view['name']} · {world} · starting at turn {view['version']}")
     print(view["mission"])
@@ -34,17 +47,42 @@ def published_port(bind, name, actual):
     return int(os.getenv(name, actual)) if bind == "0.0.0.0" else actual
 
 
+def join_personas(service, paths):
+    """Add persona files to their villages. Rejoining with an unchanged file does nothing."""
+    for path in paths:
+        world, pid, profile = load_persona(path, service._worlds)
+        receipt = service.join(world, pid, profile)
+        if receipt:
+            print(f"#{receipt['version']:02} · {world} · {receipt['text']}", flush=True)
+
+
+def mesh_cache(args, database):
+    from .meshes import Meshes
+    if args.meshes:
+        return Meshes(args.meshes)
+    if database == ":memory:":
+        return None
+    return Meshes(Path(database).resolve().parent / "meshes")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Offline world simulator")
     parser.add_argument("--worlds", type=Path, default=DEFAULT_WORLDS, help="JSON pack directory")
     parser.add_argument("--db", help="SQLite file (watch reads only; demo ignores)")
+    personas = [Path(p) for p in os.getenv("OWS_PERSONAS", "").replace(";", ",").split(",") if p.strip()]
+    parser.add_argument("--persona", action="append", default=personas, type=Path,
+                        help="persona JSON to add to its village at startup (repeatable; or OWS_PERSONAS)")
+    parser.add_argument("--meshes", type=Path, help="GLB cache directory (default: meshes next to the save)")
     commands = parser.add_subparsers(dest="command", required=True)
     server = commands.add_parser("serve", help="serve JSON on loopback")
     server.add_argument("--port", type=int, default=8080)
     start = commands.add_parser("start", help="run the live API, viewer and independent story replay")
+    start.add_argument("--world", default=os.getenv("OWS_WORLD", "north-pole-millbrook"),
+                       help="world to run live (default north-pole-millbrook, or OWS_WORLD)")
     start.add_argument("--port", type=int, default=8080, help="API port")
     start.add_argument("--viewer-port", type=int, default=8081)
     start.add_argument("--interval", type=int, default=5, help="seconds per live turn (1–60)")
+    start.add_argument("--benches", type=int, default=1, help="design jobs that may run at once (1–4)")
     start.add_argument("--replay-only", action="store_true", help="disable live decisions and controls")
     start.add_argument("--bind", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1",
                        help="use 0.0.0.0 only inside a container published to loopback")
@@ -64,6 +102,8 @@ def main():
         parser.error("steps must be positive")
     if not 1 <= getattr(args, "interval", 5) <= 60:
         parser.error("interval must be 1–60 seconds")
+    if not 1 <= getattr(args, "benches", 1) <= 4:
+        parser.error("benches must be 1–4")
     database = ":memory:" if args.command == "demo" else args.db or "worlds.sqlite3"
     try:
         if args.command == "watch":
@@ -71,23 +111,37 @@ def main():
             from .watch import WatchServer
             replay = recording(args.world, args.agent, database=args.db,
                                directory=args.worlds, allow_sites=not args.no_sites)
-            with WatchServer(replay, args.port) as http:
+            meshes = mesh_cache(args, args.db) if args.db and getattr(replay, "village", False) else None
+            with WatchServer(replay, args.port, meshes=meshes) as http:
                 print(f"Watch: http://127.0.0.1:{http.server_port}/", flush=True)
                 http.serve_forever()
             return
         with closing(Service(database, args.worlds, allow_sites=not getattr(args, "no_sites", False))) as service:
+            join_personas(service, args.persona)
+            world = getattr(args, "world", None)
+            if world and world not in service._worlds:
+                raise NotFound(f"unknown world {world}")
+            village_world = world and service.is_village(world)
+            meshes = mesh_cache(args, database) if village_world or args.command == "serve" else None
+            service.meshes = meshes
             if args.command == "start":
                 from .replay import recording
                 from .watch import WatchServer
-                scope = ("north-pole-millbrook", "juniper")
+                agent = next(iter(service.pack(world)["agents"])) if village_world else "juniper"
+                scope = (world, agent)
                 replay = recording(*scope, directory=args.worlds)
                 live = None
                 if not args.replay_only:
-                    from .live import Live
-                    live = Live(service, scope, interval=args.interval,
-                                desktop=os.getenv("OWS_DOCKER_DESKTOP") == "1")
+                    desktop = os.getenv("OWS_DOCKER_DESKTOP") == "1"
+                    if village_world:
+                        from .live import VillageLive
+                        live = VillageLive(service, world, interval=args.interval, desktop=desktop,
+                                           meshes=meshes, benches=args.benches)
+                    else:
+                        from .live import Live
+                        live = Live(service, scope, interval=args.interval, desktop=desktop)
                 with (LocalServer(service, args.port, host=args.bind) as api,
-                      WatchServer(replay, args.viewer_port, host=args.bind, live=live,
+                      WatchServer(replay, args.viewer_port, host=args.bind, live=live, meshes=meshes,
                                   api_port=published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
                     viewer_port = published_port(args.bind, "OWS_PUBLIC_VIEWER_PORT", ui.server_port)
                     print(f"API: http://127.0.0.1:{ui.api_port}/worlds")
@@ -106,12 +160,15 @@ def main():
                     print(f"http://127.0.0.1:{http.server_port}/worlds", flush=True)
                     http.serve_forever()
             elif args.command == "show":
-                print(json.dumps(service.snapshot(args.world, args.agent), indent=2))
+                if village_world:
+                    print(json.dumps(service.frame(world, args.agent), indent=2))
+                else:
+                    print(json.dumps(service.snapshot(args.world, args.agent), indent=2))
             else:
                 run(service, args.world, args.agent, args.steps)
     except KeyboardInterrupt:
         pass
-    except (OSError, ValueError, NotFound, sqlite3.Error) as exc:
+    except (OSError, ValueError, NotFound, Refused, sqlite3.Error) as exc:
         parser.error(str(exc))
 
 
