@@ -1,10 +1,13 @@
 """SQLite-backed simulator shared by the CLI and loopback HTTP service."""
 
+from contextlib import closing, contextmanager
 import json
+from pathlib import Path
 import re
 import sqlite3
 
 from . import engine
+from .blob import Journal, StorageError
 from .definitions import DEFAULT_WORLDS, load_worlds, validate_persona
 
 
@@ -41,7 +44,10 @@ class NotFound(LookupError):
 class Service:
     meshes = None  # optional Meshes; new designs are queued for a GLB after their commit
 
-    def __init__(self, database, directory=DEFAULT_WORLDS, *, allow_sites=True):
+    def __init__(self, database, directory=DEFAULT_WORLDS, *, allow_sites=True, blobs=None, import_db=None):
+        if (blobs or import_db) and database != ":memory:":
+            raise ValueError("Cloud saves use in-memory SQLite only")
+        self.journal = None
         self._worlds = load_worlds(directory)
         if not allow_sites:
             for pack in self._worlds.values():
@@ -52,17 +58,65 @@ class Service:
                             raise ValueError("cannot disable an agent's only action")
         self.db = sqlite3.connect(database)
         try:
+            if import_db:
+                uri = Path(import_db).resolve().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as source:
+                    if not source.execute("SELECT 1 FROM worlds LIMIT 1").fetchone():
+                        raise ValueError("Not a simulator save")
+                    source.backup(self.db)
+            if blobs:
+                journal = Journal(blobs)
+                rows = journal.restore(self.db)
             self.db.executescript(SCHEMA)
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 for key, world in self._worlds.items():
                     self._seed(key, world)
+            if blobs:
+                for row in rows:
+                    self._restore_event(row)
+                self.journal = journal
         except Exception:
             self.close()
             raise
 
     def close(self):
         self.db.close()
+
+    def _restore_event(self, row):
+        try:
+            command, expected = json.loads(row)
+            world, agent = expected["world"], expected["agent"]
+            if expected["version"] != self.turn(world) + 1:
+                raise ValueError
+            if command["action"].get("type") == "join":
+                actual = self.join(world, agent, command["action"]["profile"])
+            else:
+                architect = command.pop("architect", False)
+                if architect:
+                    command["id"] = command["id"].removeprefix("architect:")
+                actual = self.act(world, agent, command, decision=expected.get("decision"), architect=architect)
+            if actual != expected:
+                raise ValueError
+        except (ValueError, LookupError, TypeError, AttributeError, engine.Refused) as exc:
+            raise StorageError("Azure event journal does not match this simulator") from exc
+
+    @contextmanager
+    def _write(self):
+        if self.journal:
+            self.journal.prepare(self.db)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            yield
+        if self.journal:
+            self.journal.failed = False  # both the append and the SQLite commit succeeded
+
+    def _record(self, command, receipt):
+        self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
+                        (receipt["world"], receipt["agent"], receipt["version"], command["id"],
+                         json.dumps(command, sort_keys=True), json.dumps(receipt)))
+        if self.journal:
+            self.journal.append(self.db, command, receipt)
 
     def _seed(self, key, world):
         definition = json.dumps(world, sort_keys=True)
@@ -183,8 +237,7 @@ class Service:
         from . import village
         validate_persona(self._worlds[world], agent, profile)
         pack = self._worlds[world]
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write():
             row = self.db.execute("SELECT profile FROM roster WHERE world=? AND agent=?", (world, agent)).fetchone()
             if row:
                 if json.loads(row[0]) != profile:
@@ -206,8 +259,7 @@ class Service:
                 village.joined(shared, agent, profile, turn)
                 self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
             self.db.execute("UPDATE worlds SET turn=? WHERE world=?", (turn, world))
-            self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
-                            (world, agent, turn, command["id"], json.dumps(command, sort_keys=True), json.dumps(receipt)))
+            self._record(command, receipt)
             return receipt
 
     def menu(self, world, agent):
@@ -289,9 +341,7 @@ class Service:
             command = {**command, "architect": True, "id": "architect:" + command["id"]}
         request = json.dumps(command, sort_keys=True)
         created = None
-        with self.db:
-            # Take the write lock before reading the version or checking retries.
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write():
             turn, state = self._checkpoint(world, agent)
             prior = self.db.execute(
                 "SELECT request, receipt FROM events WHERE world=? AND agent=? AND action_id=?",
@@ -333,8 +383,7 @@ class Service:
             self.db.execute("UPDATE worlds SET turn=? WHERE world=?", (turn, world))
             self.db.execute("UPDATE agents SET state=? WHERE world=? AND agent=?",
                             (json.dumps(state), world, agent))
-            self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
-                            (world, agent, turn, command["id"], request, json.dumps(receipt)))
+            self._record(command, receipt)
         if created and self.meshes:
             self.meshes.request(created)
         return receipt

@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 
+from .blob import StorageError
 from .definitions import unique_fields
 from .engine import Refused, choose
 from .service import NotFound
@@ -22,6 +23,8 @@ class LocalServer(HTTPServer):
         super().__init__((host, port), Handler)
 
     def service_actions(self):
+        if self.service.journal and self.service.journal.failed:
+            raise StorageError("Azure save unavailable; restart to recover")
         if self.on_tick:
             self.on_tick()
 
@@ -76,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(409, {"error": str(exc)})
         except (ValueError, RecursionError):
             self.reply(400, {"error": "invalid JSON command, content type or size"})
-        except sqlite3.Error:
+        except (StorageError, sqlite3.Error):
             self.reply(503, {"error": "database unavailable"})
 
     do_POST = do_GET

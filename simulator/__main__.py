@@ -1,5 +1,5 @@
 import argparse
-from contextlib import closing
+from contextlib import closing, ExitStack
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ from threading import Thread
 from uuid import uuid4
 
 from .api import LocalServer
+from .blob import configured, Journal
 from .definitions import DEFAULT_WORLDS, load_persona
 from .engine import Refused, choose
 from .service import NotFound, Service
@@ -56,8 +57,10 @@ def join_personas(service, paths):
             print(f"#{receipt['version']:02} · {world} · {receipt['text']}", flush=True)
 
 
-def mesh_cache(args, database):
+def mesh_cache(args, database, blobs=None):
     from .meshes import Meshes
+    if blobs:
+        return Meshes(blobs=blobs)
     if args.meshes:
         return Meshes(args.meshes)
     if database == ":memory:":
@@ -74,6 +77,8 @@ def main():
                         help="persona JSON to add to its village at startup (repeatable; or OWS_PERSONAS)")
     parser.add_argument("--meshes", type=Path, help="GLB cache directory (default: meshes next to the save)")
     commands = parser.add_subparsers(dest="command", required=True)
+    init = commands.add_parser("init-azure", help="create an Azure save; never replace an existing one")
+    init.add_argument("--from-db", type=Path, help="import a trusted, stopped simulator save read-only")
     server = commands.add_parser("serve", help="serve JSON on loopback")
     server.add_argument("--port", type=int, default=8080)
     start = commands.add_parser("start", help="run the live API, viewer and independent story replay")
@@ -104,25 +109,51 @@ def main():
         parser.error("interval must be 1–60 seconds")
     if not 1 <= getattr(args, "benches", 1) <= 4:
         parser.error("benches must be 1–4")
-    database = ":memory:" if args.command == "demo" else args.db or "worlds.sqlite3"
     try:
+        blobs = configured() if args.command != "demo" else None
+        if blobs and (args.db or args.meshes):
+            parser.error("Azure storage cannot be combined with --db or --meshes")
+        if args.command == "init-azure":
+            if not blobs:
+                parser.error("init-azure requires OWS_STORAGE=azure")
+            with closing(Service(":memory:", args.worlds, import_db=args.from_db)) as service:
+                Journal(blobs).checkpoint(service.db)
+            print("Azure save initialized.")
+            return
+        database = ":memory:" if blobs or args.command == "demo" else args.db or os.getenv("OWS_DB", "worlds.sqlite3")
         if args.command == "watch":
-            from .replay import recording
+            from .replay import recording, Replay, VillageReplay
             from .watch import WatchServer
-            replay = recording(args.world, args.agent, database=args.db,
-                               directory=args.worlds, allow_sites=not args.no_sites)
-            meshes = mesh_cache(args, args.db) if args.db and getattr(replay, "village", False) else None
+            meshes = None
+            if blobs:
+                if args.no_sites:
+                    parser.error("a saved recording uses its original permissions")
+                with closing(Service(database, args.worlds, blobs=blobs)) as service:
+                    player = VillageReplay if service.is_village(args.world) else Replay
+                    replay = player(service.db, args.world, args.agent)
+            else:
+                replay = recording(args.world, args.agent, database=args.db,
+                                   directory=args.worlds, allow_sites=not args.no_sites)
+                if args.db and getattr(replay, "village", False):
+                    meshes = mesh_cache(args, args.db)
             with WatchServer(replay, args.port, meshes=meshes) as http:
                 print(f"Watch: http://127.0.0.1:{http.server_port}/", flush=True)
                 http.serve_forever()
             return
-        with closing(Service(database, args.worlds, allow_sites=not getattr(args, "no_sites", False))) as service:
-            join_personas(service, args.persona)
+        with ExitStack() as stack:
+            service = stack.enter_context(closing(Service(database, args.worlds, blobs=blobs,
+                                                          allow_sites=not getattr(args, "no_sites", False))))
+            if args.command != "show":
+                join_personas(service, args.persona)
             world = getattr(args, "world", None)
             if world and world not in service._worlds:
                 raise NotFound(f"unknown world {world}")
             village_world = world and service.is_village(world)
-            meshes = mesh_cache(args, database) if village_world or args.command == "serve" else None
+            meshes = None
+            if args.command == "serve" or (village_world and args.command != "show"):
+                meshes = mesh_cache(args, database, blobs)
+                if meshes:
+                    stack.callback(meshes.close)
             service.meshes = meshes
             if args.command == "start":
                 from .replay import recording
@@ -137,6 +168,7 @@ def main():
                         from .live import VillageLive
                         live = VillageLive(service, world, interval=args.interval, desktop=desktop,
                                            meshes=meshes, benches=args.benches)
+                        stack.callback(live.close)
                     else:
                         from .live import Live
                         live = Live(service, scope, interval=args.interval, desktop=desktop)
