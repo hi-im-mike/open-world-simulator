@@ -156,8 +156,9 @@ class Service:
             moments = self._moments(world, wanted | letters)
             cited = {n for t in letters if t in moments for n in moments[t]["sources"]}
             moments.update(self._moments(world, cited - moments.keys()))
+            latest = self._moments(world, {turn}).get(turn)
         return {"turn": turn, "roster": roster, "joined": joined, "shared": shared, "states": states,
-                "journals": journals, "moments": moments}
+                "journals": journals, "moments": moments, "latest": latest}
 
     def public(self, world):
         """What every viewer may see: no journals, inboxes or sites."""

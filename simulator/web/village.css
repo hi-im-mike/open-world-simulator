@@ -1,0 +1,63 @@
+/* Village additions to watch.css: the roster, the 3D canvas and the 2D map fallback. */
+[data-village] #scene { position:absolute; inset:0 }
+.village-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab }
+.village-canvas:active { cursor:grabbing }
+.view-toggle {
+  position:absolute; top:12px; left:12px; z-index:2; padding:7px 13px; min-height:36px; font-size:13px; font-weight:650;
+  background:#fffbedf2; border:1px solid #b99a66; border-radius:18px; box-shadow:0 2px 4px #47301930;
+}
+.view-toggle:hover { background:#ebe4cf }
+.village-map {
+  position:absolute; inset:0; width:100%; height:100%; display:block; font-family:var(--display);
+  stroke:none; stroke-width:0; fill:#153f33;
+}
+.village-map .ground { fill:#eef0e6 }
+.village-map .plot { fill:#fffaf0; stroke:#85613d; stroke-width:.08 }
+.village-map .plot.crafting { fill:#f6ead3 }
+.village-map .plot-name { font-size:.8px; font-weight:700; fill:#513923; text-anchor:middle }
+.village-map .made rect { stroke:#493e2d; stroke-width:.05 }
+.village-map .walker { cursor:pointer }
+.village-map .walker circle { stroke:#fffdf2; stroke-width:.08 }
+.village-map .walker.focus circle { stroke:#ffd15a; stroke-width:.18 }
+.village-map .walker:focus-visible { outline:none }
+.village-map .walker:focus-visible circle { stroke:#ba542f; stroke-width:.2 }
+.village-map .initial { font:bold .5px Inter, system-ui, sans-serif; fill:#fff; text-anchor:middle; pointer-events:none }
+.village-map .walker-name { font-size:.5px; font-weight:700; fill:#184437; text-anchor:middle; pointer-events:none }
+.roster {
+  grid-column:1/-1; padding:14px 18px 16px; background:var(--paper); border:1px solid #d0bea1;
+  border-radius:19px; box-shadow:0 8px 20px #56390210;
+}
+.roster-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:10px }
+.roster-head h2 { font-size:22px; letter-spacing:-.5px }
+.roster-state { color:var(--muted); font-size:13px; font-weight:600 }
+.roster-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px }
+.villager-card {
+  display:flex; gap:11px; align-items:flex-start; text-align:left; padding:10px 11px; min-height:44px;
+  border:1px solid var(--rule); border-radius:13px; background:#fffdf6;
+}
+.villager-card:hover { background:#f3ecd8 }
+.villager-card[aria-pressed=true] { border-color:var(--green); box-shadow:0 0 0 2px #27634f40; background:#eef5ec }
+.villager-card .portrait { width:46px; height:46px; box-shadow:0 0 0 2px #f6ead3 }
+.villager-text { display:grid; gap:2px; min-width:0 }
+.villager-text strong { font:bold 17px var(--display) }
+.villager-text .where { font-size:12px; color:var(--muted); font-weight:550 }
+.villager-text .doing { font-size:13px; color:var(--pine); font-weight:600; overflow-wrap:anywhere }
+.villager-text .doing.idle { color:var(--muted); font-weight:500; font-style:italic }
+.portrait > strong { border-radius:50% }
+.steps { margin:9px 0 4px; padding-left:20px; display:grid; gap:4px; font-size:14px }
+.steps li { padding-left:2px }
+.steps li b { text-transform:capitalize; margin-right:7px; color:var(--pine) }
+.steps li span { color:var(--muted) }
+.steps li.done { color:#4a7a5f }
+.steps li.done::marker { content:"✓  " }
+.steps li.claimed span { color:var(--berry); font-weight:600 }
+.steps li.open span { font-style:italic }
+.design .parts { list-style:none; padding:0; margin:8px 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:4px 12px; font-size:14px }
+.design .swatch { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:7px; vertical-align:-1px; border:1px solid #0002 }
+@media(max-width:900px) {
+  .roster { padding:12px }
+  .roster-list { grid-template-columns:1fr 1fr }
+}
+@media(max-width:540px) {
+  .roster-list { grid-template-columns:1fr }
+}

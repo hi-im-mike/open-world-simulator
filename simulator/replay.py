@@ -116,7 +116,7 @@ class VillageReplay:
             journals[agent].append(event)
             moments[number] = event
         data = {"turn": turn, "roster": roster, "joined": joined, "shared": shared, "states": states,
-                "journals": journals, "moments": moments}
+                "journals": journals, "moments": moments, "latest": moments.get(turn)}
         frame = village.view(pack, data, focus or self.agent)
         return {**frame, "total": self.total, "start": roster[frame["agent"]]["start"]}
 

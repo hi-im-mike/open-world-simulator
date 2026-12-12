@@ -596,7 +596,16 @@ def view(world, data, focus=None, pub=None):
         "site": state.get("site"), "journal": journal,
         "inbox": [m for m in shared["messages"] if m["to"] == focus][-30:],
         "letter": letter, "moments": {n: data["moments"][n] for n in sorted(wanted) if n in data["moments"]},
+        "latest": _public_event(data.get("latest")),
     }
+
+
+def _public_event(event):
+    """The newest world event for status bars: who acted and how it was decided, not what they wrote."""
+    if not event:
+        return None
+    return {k: event[k] for k in ("version", "agent", "location", "decision") if k in event} | \
+        {"action": {k: v for k, v in event["action"].items() if k != "design"}}
 
 
 def arrival(world, profile):
