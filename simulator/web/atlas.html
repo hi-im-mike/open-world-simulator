@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Millbrook Atlas</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/atlas.css">
+  <script type="module" src="/atlas.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 5a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/></symbol>
+    <symbol id="i-region" viewBox="0 0 24 24"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></symbol>
+    <symbol id="i-gods" viewBox="0 0 24 24"><path d="M10 3c1.5 7 2 8 8 10-6 1-7 3-8 9-1-6-2-8-8-9 6-2 7-3 8-10zM19 2v6m-3-3h6m-2 12v4m-2-2h4"/></symbol>
+    <symbol id="i-architect" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="m11 7-7 15M13 7l7 15M3 11q9 10 18 0M12 14v4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12m0-12L6 18"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10q0 4-8 12-8-8-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></symbol>
+    <symbol id="i-local" viewBox="0 0 24 24"><path d="m2 19 8-15 5 9 3-5 5 11zM7 10l3 2 3-2m2 3 1 2"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4" stroke-linecap="butt"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14L9 12l10 7z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7z" fill="currentColor"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7M12 7v5l3 2"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 24 24"><path d="M18 14H6a4 4 0 1 1 0-8 6 6 0 0 1 11 1 4 4 0 1 1 1 7M7 17l-1 3m7-3-1 3m7-3-1 3"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 1v22M2.5 6.5l19 11m-19 0 19-11M9 3l3 3 3-3m-6 18 3-3 3 3M3 10l4-1-1-4m12 14-1-4 4-1M3 14l4 1-1 4m12-14-1 4 4 1"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><path d="m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5m-10 5v10"/></symbol>
+    <symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 4h12l4 6-10 11L2 10zM2 10h20M9 4l-2 6 5 11 5-11-2-6"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 22V3c6-4 9 5 16 0v11c-7 5-10-4-16 0"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="15" rx="2"/><path d="m2 6 10 7L22 6"/></symbol>
+    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 20 20">
+      <circle cx="10" cy="10" r="9" fill="#c88633" stroke="none"/>
+      <circle cx="10" cy="9" r="8" fill="#edae47" stroke="#ffe099" stroke-width="1.6"/>
+      <path fill="#b2722c" stroke="none" d="m10 4 4 5-4 5-4-5z"/><path fill="#ffdf8c" stroke="none" d="m10 5 3.3 4L10 13z"/>
+    </symbol>
+  </svg>
+  <header>
+    <h1>
+      <svg class="crest" viewBox="0 0 60 60" aria-hidden="true">
+        <path fill="#ffda8b" d="m30 0 3 7-3 7-3-7zM6 11l1 4 4 1-4 1-1 4-1-4-4-1 4-1zm46-4 1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+        <path fill="#655444" d="m3 30 27-13 27 13v10L30 55 3 40z"/>
+        <path fill="#b58a57" d="m3 30 27 13v12L3 40z"/>
+        <path fill="#4da790" d="m3 30 27-13 27 13v5L30 49 3 35z"/>
+        <path fill="#a3deb2" d="m3 30 27-13 27 13-27 14z"/>
+        <path fill="#fff1bb" d="m10 30 14-7 4 2-10 5 8 4-6 3-5-2 2-1z"/>
+        <path fill="#327968" d="m33 32 10-18 10 18-10 5z"/>
+        <path fill="#7ac5a2" d="M43 14v23l-10-5z"/>
+        <path fill="#214e49" d="m16 32 14-23 14 23-14 8z"/>
+        <path fill="#47917a" d="M30 9v31l-14-8z"/>
+        <path fill="#ffedbc" d="m23 21 7-12 7 12-4-2-3 4-3-4z"/>
+      </svg>
+      <span>Millbrook <em>Atlas</em></span>
+    </h1>
+    <div class="transport" aria-label="Time controls">
+      <span id="state">Loading</span>
+      <span class="turn">Turn <b id="turn">—</b><span id="total"></span></span>
+      <button id="prev" hidden aria-label="Previous turn"><svg><use href="#i-prev"/></svg></button>
+      <button id="play" disabled aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+      <button id="next" hidden aria-label="Next turn"><svg><use href="#i-next"/></svg></button>
+      <div id="speed" aria-label="Simulation speed"></div>
+    </div>
+    <div class="utilities">
+      <span id="treasury" title="World treasury"><svg><use href="#i-coin"/></svg><b>—</b> <span>Treasury</span></span>
+      <a id="mode" href="/?replay=1" hidden><svg><use href="#i-replay"/></svg><span>Replay</span></a>
+    </div>
+    <input type="range" aria-label="Replay turn" id="scrub" hidden min="0" value="0">
+  </header>
+  <main>
+    <section class="viewport" aria-label="World viewer">
+      <div id="scene"></div>
+      <div class="map-top">
+        <button id="directory" class="glass" aria-haspopup="dialog" aria-label="Region directory" disabled>
+          <span><strong id="region-name">Millbrook</strong><svg><use href="#i-down"/></svg></span>
+          <span id="climate"></span>
+        </button>
+        <div class="map-tools">
+          <div class="switch glass">
+            <button id="local" aria-pressed="true"><svg><use href="#i-local"/></svg>Local</button>
+            <button id="globe" aria-pressed="false"><svg><use href="#i-globe"/></svg>Globe</button>
+          </div>
+          <button id="expand" class="glass" aria-label="Expand map"><svg><use href="#i-expand"/></svg></button>
+        </div>
+      </div>
+      <button id="tracking" class="glass" hidden></button>
+      <div class="map-bottom">
+        <button class="glass" id="recent" hidden>
+          <span class="eyebrow"><svg><use href="#i-book"/></svg>World chronicle <small id="when"></small><svg><use href="#i-right"/></svg></span>
+          <span id="event"></span>
+        </button>
+        <div class="legend">
+          <span id="hint"><svg><use href="#i-mouse"/></svg>Drag to orbit · Scroll to zoom</span>
+          <button id="flat" class="glass" aria-pressed="false">2D</button>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <nav aria-label="Inspector">
+        <button data-tab="agents" aria-pressed="true"><svg><use href="#i-agents"/></svg>Agents</button>
+        <button data-tab="region" aria-pressed="false"><svg><use href="#i-region"/></svg>Region</button>
+        <button data-tab="gods" aria-pressed="false"><svg><use href="#i-gods"/></svg>Gods</button>
+        <button data-tab="architect" aria-pressed="false" hidden><svg><use href="#i-architect"/></svg>Architect</button>
+      </nav>
+      <div id="panel" tabindex="0" aria-label="Inspector details">
+        <section id="details"></section>
+        <section id="architect" hidden>
+          <h2>Architect</h2>
+          <button class="link" id="target"></button>
+          <p class="muted">World changes are saved. Pause to hold the current turn while you make a choice.</p>
+          <details id="answer">
+            <summary><svg><use href="#i-mail"/></svg>Answer an offer</summary>
+            <form data-action="answer">
+              <label>Agent<select name="agent" required></select></label>
+              <p id="offer-description"></p>
+              <div class="fields">
+                <label>Quantity<input name="quantity" type="number" min="1" max="8" value="1" required></label>
+                <label>Gold / unit<input name="cost" type="number" min="0" max="999" value="0" required></label>
+                <label>Color<input name="color" type="color" value="#efb95e"></label>
+              </div>
+              <label>Divine message<textarea name="message" required maxlength="180" rows="3" placeholder="Write your advice…"></textarea></label>
+              <button class="primary">Override offer</button>
+            </form>
+          </details>
+          <details>
+            <summary><svg><use href="#i-sun"/></svg>Change weather</summary>
+            <form data-action="weather">
+              <label>World weather<select name="value"><option>Clear</option><option>Snow</option><option>Rain</option><option>Aurora</option></select></label>
+              <button class="primary">Set weather</button>
+            </form>
+          </details>
+          <details>
+            <summary><svg><use href="#i-gem"/></svg>Seed material</summary>
+            <form data-action="seed_material">
+              <label>Material name<input name="name" required maxlength="30" placeholder="e.g. Moonstone"></label>
+              <div class="fields">
+                <label>Quantity<input name="quantity" type="number" min="1" max="100" value="10" required></label>
+                <label>Gold / unit<input name="price" type="number" min="1" max="999" value="5" required></label>
+                <label>Color<input name="color" type="color" value="#8edaca"></label>
+              </div>
+              <button class="primary">Seed material</button>
+            </form>
+          </details>
+          <details>
+            <summary><svg><use href="#i-local"/></svg>Terraform</summary>
+            <form data-action="terraform">
+              <label>Biome<select name="biome"><option>meadow</option><option>alpine</option><option>forest</option><option>desert</option><option>islands</option><option>tundra</option></select></label>
+              <button class="primary">Terraform region</button>
+            </form>
+          </details>
+          <details>
+            <summary><svg><use href="#i-block"/></svg>Sculpt blocks</summary>
+            <form data-action="block">
+              <div class="fields">
+                <label>X<input type="number" name="x" min="-4" max="4" value="0" required></label>
+                <label>Z<input type="number" name="z" min="-3" max="3" value="0" required></label>
+                <label>Color<input name="color" type="color" value="#ec9965"></label>
+              </div>
+              <p id="stack"></p>
+              <div class="fields"><button class="primary">Add block</button><button class="secondary" value="remove">Remove top</button></div>
+            </form>
+          </details>
+          <details>
+            <summary><svg><use href="#i-flag"/></svg>Found settlement</summary>
+            <form data-action="found">
+              <div class="fields">
+                <label>Settlement name<input name="name" required maxlength="30" placeholder="Name your settlement"></label>
+                <label>Banner<input name="color" type="color" value="#df755a"></label>
+              </div>
+              <button class="primary">Found settlement</button>
+            </form>
+          </details>
+        </section>
+      </div>
+    </aside>
+  </main>
+  <dialog aria-labelledby="directory-title">
+    <div class="line"><h2 id="directory-title">Region directory</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <p id="discovery" class="muted"></p>
+    <div id="regions"></div>
+  </dialog>
+  <div class="feedback" role="status"><p id="status">Opening atlas…</p><p id="notice" hidden></p></div>
+</body>
+</html>
