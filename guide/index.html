@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your first world · Open World Simulator guide</title>
+  <link rel="icon" href="millbrook.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="guide.css">
+  <script defer src="guide.js"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#quick-start">Skip to quick start</a>
+  <header>
+    <div class="wrap masthead">
+      <a class="brand" href="#top">
+        <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#19493c"/>
+          <circle cx="26" cy="12" r="4" fill="#ffb366"/>
+          <path d="M5 25 16 9l7 11 4-5 8 10-8-6-5 6-6-10-7 10Z" fill="#fffbea"/>
+          <path d="M8 28q8-4 15-1t10 0m-21 4q5-2 10 0t6 0" fill="none" stroke="#fffbea" stroke-width="1.6"/>
+        </svg>
+        Open World Simulator
+      </a>
+      <nav aria-label="Simulator">
+        <a href="#top" aria-current="page">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+          Guide
+        </a>
+        <a href="/">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path fill="currentColor" d="m10 8 6 4-6 4z"/></svg>
+          Replay
+        </a>
+        <a href="/?turn=3&amp;site=1">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg>
+          Sandbox
+        </a>
+      </nav>
+    </div>
+  </header>
+  <div class="hero">
+    <div class="wrap">
+      <p class="eyebrow">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m17 7-3 7-7 3 3-7z"/></svg>
+        Offline field guide
+      </p>
+      <h1>Your first world<span>.</span></h1>
+      <p class="intro">Follow Juniper through Millbrook, then run your own simulation one turn at a time.</p>
+      <a class="button" href="#quick-start">Get started <span aria-hidden="true">↓</span></a>
+    </div>
+  </div>
+  <div class="wrap layout">
+    <nav class="contents" aria-label="On this page">
+      <p class="eyebrow">On this page</p>
+      <ol>
+        <li><a href="#quick-start"><span>01</span>Quick start</a></li>
+        <li><a href="#replay"><span>02</span>Replay viewer</a></li>
+        <li><a href="#sandbox"><span>03</span>Sandbox</a></li>
+        <li><a href="#persistence"><span>04</span>Save &amp; resume</a></li>
+        <li><a href="#api"><span>05</span>Local API</a></li>
+        <li><a href="#tests"><span>06</span>Run tests</a></li>
+        <li><a href="#help"><span>07</span>Troubleshooting</a></li>
+      </ol>
+    </nav>
+    <main>
+      <section id="quick-start">
+        <div class="section-title">
+          <h2>Quick start</h2>
+          <div class="platform" role="group" aria-label="Command format for this guide" hidden>
+            <button type="button" aria-pressed="true">macOS</button>
+            <button type="button" aria-pressed="false">Linux</button>
+            <button type="button" aria-pressed="false">Windows</button>
+          </div>
+        </div>
+        <p>All you need is <strong>Python 3.11+</strong> with SQLite. No package installs, accounts or internet connection required.</p>
+        <p>Open <strong class="shell">Terminal</strong> in the project folder (the one containing <code>simulator</code> and <code>worlds</code>). Check your Python version, then start both local servers.</p>
+        <noscript><p>For Windows PowerShell, replace <code>python3</code> with <code>py -3</code> throughout.</p></noscript>
+        <pre><code>python3 --version
+python3 -m simulator start</code></pre>
+        <div class="expected">
+          <strong>What to expect</strong>
+          <p>Leave this terminal running. Open the <a href="http://127.0.0.1:8081/">replay viewer</a> on port 8081 and the <a href="http://127.0.0.1:8080/worlds">world catalog</a> on port 8080. The catalog lists Millbrook and Breakwater Island as JSON.</p>
+        </div>
+        <p>Already running <code>serve</code> or <code>watch</code>? Stop it with <kbd>Ctrl</kbd> + <kbd>C</kbd> before using <code>start</code>. Use the same keys to shut down both servers.</p>
+        <details>
+          <summary>Run only one server</summary>
+          <p>For just the viewer and this guide at <a href="http://127.0.0.1:8081/guide/">http://127.0.0.1:8081/guide/</a>:</p>
+          <pre><code>python3 -m simulator watch</code></pre>
+          <p>For just the saved-world API at <a href="http://127.0.0.1:8080/worlds">http://127.0.0.1:8080/worlds</a>:</p>
+          <pre><code>python3 -m simulator serve</code></pre>
+        </details>
+      </section>
+      <section id="replay">
+        <h2>Replay viewer</h2>
+        <p>With <code>start</code>, the map replays an <strong>isolated 21-turn run</strong> of the engine in memory. It doesn’t read your SQLite save. Changes made through the API or the command line won’t appear on this map.</p>
+        <ol class="steps">
+          <li><a href="/">Open the replay</a> and press <strong>Play</strong>. Switch between 1×, 2× and 4×. Pause, step forward or back one turn, or drag the turn scrubber.</li>
+          <li>Select a villager and compare the <strong>Journal</strong>, <strong>Promises</strong> and <strong>Lessons</strong> as the story unfolds.</li>
+          <li>Open the <a href="/?turn=21&amp;letter=1">Letter to Santa at turn 21</a>. Match one of Juniper’s observations to the earlier encounter that inspired it.</li>
+        </ol>
+      </section>
+      <section id="sandbox">
+        <h2>Sandbox</h2>
+        <p><a href="/?turn=3&amp;site=1">Open Juniper’s first site at turn 3</a>. See Tasha’s open promise? Close the preview, scrub to turn 9 and select <strong>Juniper’s site</strong>. Repeat at turn 19.</p>
+        <p>The board grows from one entry to two, then three. Each revision reflects what Juniper knew when she published it. The sandbox shows a local page with no scripts or network access. Nothing is posted online.</p>
+        <details>
+          <summary>Preview a page without a server</summary>
+          <p>From the project folder, render Pip’s sample page. This writes or replaces <code>harbor.html</code>; choose a different name if needed.</p>
+          <div class="unix">
+            <pre><code>python3 -m simulator.preview &lt; examples/harbor-page.json &gt; harbor.html</code></pre>
+          </div>
+          <div class="windows">
+            <noscript><p>Windows PowerShell:</p></noscript>
+            <pre><code>cmd /c "py -3 -m simulator.preview &lt; examples\harbor-page.json &gt; harbor.html"</code></pre>
+          </div>
+          <p>Open the file in a browser. You should see <strong>Harbor notebook</strong> and two notes about ferry access.</p>
+        </details>
+      </section>
+      <section id="persistence">
+        <h2>Save &amp; resume</h2>
+        <p>Open a second terminal in the same folder. Try the command-line demos first. Each starts in memory, leaving your saves untouched.</p>
+        <pre><code>python3 -m simulator demo
+python3 -m simulator demo --no-sites
+python3 -m simulator demo --world breakwater --agent pip</code></pre>
+        <p>The first demo plays the same 21-turn story in text. With <code>--no-sites</code>, Juniper skips publishing and finishes in <strong>14 turns</strong>. On Breakwater Island, Pip reports to the Harbor Council after four turns.</p>
+        <h3>Keep a promise across restarts</h3>
+        <p>Use a new filename for this exercise. Take two turns, then inspect the save from a separate process.</p>
+        <pre><code>python3 -m simulator --db trail.sqlite3 run --steps 2
+python3 -m simulator --db trail.sqlite3 show</code></pre>
+        <p>Look for <code>version: 2</code> and <code>memory.tasha.heard: 2</code>. Juniper has heard Tasha’s request for a wooden bird. Close the terminal, reopen it in the project folder and finish the run.</p>
+        <pre><code>python3 -m simulator --db trail.sqlite3 run
+python3 -m simulator --db trail.sqlite3 show</code></pre>
+        <div class="expected">
+          <strong>What to expect</strong>
+          <p>The run resumes at turn 2. At turn 21 the letter cites turns #2 and #5 for Tasha. Her memory now includes <code>helped: 5</code> and <code>reported: 21</code>.</p>
+        </div>
+        <p>By default, <code>run</code>, <code>show</code> and <code>serve</code> share <code>worlds.sqlite3</code> in the current folder. Put <code>--db</code> before the command to choose a different save. Worlds keep independent clocks.</p>
+        <details>
+          <summary>Replay this save on a separate map</summary>
+          <pre><code>python3 -m simulator --db trail.sqlite3 watch --port 8091</code></pre>
+          <p>Visit <a href="http://127.0.0.1:8091/">http://127.0.0.1:8091/</a>. This read-only snapshot loads once. Restart this viewer to see later changes.</p>
+        </details>
+      </section>
+      <section id="api">
+        <h2>Local API</h2>
+        <p>Submit a real move without changing your usual save. In a new terminal, run a separate API on port 8090 with a fresh database. Leave it running.</p>
+        <pre><code>python3 -m simulator --db api-trip.sqlite3 serve --port 8090</code></pre>
+        <h3>1. Read the snapshot</h3>
+        <p>Use another <span class="shell">Terminal</span> window for all three steps. Keep it open so the <code>agent</code> variable stays set.</p>
+        <div class="unix">
+          <pre><code>agent=http://127.0.0.1:8090/worlds/north-pole-millbrook/agents/juniper
+curl -s "$agent" | python3 -m json.tool</code></pre>
+        </div>
+        <div class="windows">
+          <noscript><p>Windows PowerShell:</p></noscript>
+          <pre><code>$agent = 'http://127.0.0.1:8090/worlds/north-pole-millbrook/agents/juniper'
+Invoke-RestMethod $agent | ConvertTo-Json -Depth 10</code></pre>
+        </div>
+        <p>Check that <code>version</code> is 0 and <code>suggested</code> is a trip to the library. Choose only moves listed in <code>available</code>. The version here is the world turn, not the catalog’s pack version.</p>
+        <h3>2. Send a move</h3>
+        <div class="unix">
+          <pre><code>curl -s "$agent/actions" -H 'Content-Type: application/json' \
+  -d '{"id":"trip-1","version":0,"action":{"type":"travel","target":"library"}}'</code></pre>
+        </div>
+        <div class="windows">
+          <noscript><p>Windows PowerShell:</p></noscript>
+          <pre><code>$move = '{"id":"trip-1","version":0,"action":{"type":"travel","target":"library"}}'
+Invoke-RestMethod "$agent/actions" -Method Post -ContentType 'application/json' -Body $move</code></pre>
+        </div>
+        <h3>3. Verify the event</h3>
+        <div class="unix">
+          <pre><code>curl -s "$agent/events/1" | python3 -m json.tool</code></pre>
+        </div>
+        <div class="windows">
+          <noscript><p>Windows PowerShell:</p></noscript>
+          <pre><code>Invoke-RestMethod "$agent/events/1"</code></pre>
+        </div>
+        <div class="expected">
+          <strong>What to expect</strong>
+          <p>Both responses show turn 1, 30 simulated minutes and location <code>library</code>. Repeat the same POST: you get the same receipt, not a second turn. For a new move, read the latest snapshot and use a new ID.</p>
+        </div>
+        <p>Stop the 8090 server with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Confirm that the CLI can read Juniper’s saved move:</p>
+        <pre><code>python3 -m simulator --db api-trip.sqlite3 show</code></pre>
+      </section>
+      <section id="tests">
+        <h2>Run tests</h2>
+        <p>Run the standard-library suite from the project folder. It checks world isolation, legal moves, persistence, API responses and more.</p>
+        <pre><code>python3 -m unittest -v</code></pre>
+        <p>Look for <strong>OK</strong> at the end. The suite deliberately sends invalid requests, so you may see HTTP 400, 404 and 409 in the logs.</p>
+      </section>
+      <section id="help">
+        <h2>Troubleshooting</h2>
+        <details>
+          <summary>Python, SQLite or simulator not found</summary>
+          <p>Check that you’re in the folder containing <code>simulator</code>. Use a Python 3.11+ installation that includes <code>sqlite3</code>. On Windows, if <code>py -3</code> is unavailable, try <code>python --version</code> and use <code>python</code> if it meets the requirement.</p>
+        </details>
+        <details>
+          <summary>Address already in use or page won’t load</summary>
+          <p>Check the server terminal for errors. Stop any earlier simulator process with <kbd>Ctrl</kbd> + <kbd>C</kbd> and restart. Open the printed HTTP addresses on the same computer, not an HTML file. The viewer uses 8081; the default API uses 8080.</p>
+        </details>
+        <details>
+          <summary>No further move suggested or wrong starting turn</summary>
+          <p>Finished stories stay finished. Check your folder and database name. For a clean run, use an unused <code>--db</code> filename consistently. If you edited a saved world’s JSON, use a fresh database or a new world ID.</p>
+        </details>
+        <details>
+          <summary>API returns 400, 404 or 409</summary>
+          <p><strong>400:</strong> check the JSON and content type. <strong>404:</strong> check the world, agent and event number. <strong>409:</strong> read the latest snapshot, choose an available move and send its current version with a fresh ID.</p>
+        </details>
+        <h3>What the simulator doesn’t do</h3>
+        <p>Agents follow scripted rules. They remember events but don’t train a model. Time moves only on accepted turns; reports never leave the simulator. The services have no sign-in and are meant for trusted local use only.</p>
+      </section>
+      <footer><a href="#top">Back to top <span aria-hidden="true">↑</span></a></footer>
+    </main>
+  </div>
+</body>
+</html>
