@@ -28,9 +28,10 @@ ASSETS = {
 
 
 class WatchServer(ThreadingHTTPServer):
-    def __init__(self, replay, port):
+    def __init__(self, replay, port, *, host="127.0.0.1", api_port=None):
         self.replay = replay
-        super().__init__(("127.0.0.1", port), WatchHandler)
+        self.api_port = api_port
+        super().__init__((host, port), WatchHandler)
 
 
 class WatchHandler(BaseHTTPRequestHandler):
@@ -44,6 +45,11 @@ class WatchHandler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             data = (root / filename).read_bytes()
+            if root == GUIDE and filename == "index.html" and self.server.api_port:
+                port = int(self.server.api_port)
+                link = (f'<p>Running now: <a href="http://127.0.0.1:{port}/worlds">'
+                        f'world catalog on port {port}</a>.</p>')
+                data = data.replace(b"<!-- active-catalog -->", link.encode())
         elif match and int(match[1]) <= self.server.replay.total:
             mime = "application/json"
             frame = dict(self.server.replay.frame(int(match[1])))

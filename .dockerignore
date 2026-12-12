@@ -1,0 +1,8 @@
+*
+!simulator/
+!worlds/
+!guide/
+!examples/
+**/__pycache__/
+**/*.pyc
+**/*.sqlite3*

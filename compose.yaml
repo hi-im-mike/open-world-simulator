@@ -1,0 +1,25 @@
+name: open-world-simulator
+services:
+  simulator:
+    build: .
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8084:8084"
+    volumes:
+      - saves:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          for endpoint in ("8084/worlds", "8081/", "8081/guide/"):
+              urlopen("http://127.0.0.1:" + endpoint, timeout=2).close()
+      interval: 30s
+      timeout: 8s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  saves:

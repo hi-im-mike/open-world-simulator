@@ -14,9 +14,9 @@ ROUTE = re.compile(r"/worlds/([^/]+)/agents/([^/]+)(?:/(actions|events/([0-9]{1,
 
 
 class LocalServer(HTTPServer):
-    def __init__(self, service, port):
+    def __init__(self, service, port, *, host="127.0.0.1"):
         self.service = service
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__((host, port), Handler)
 
 
 class Handler(BaseHTTPRequestHandler):

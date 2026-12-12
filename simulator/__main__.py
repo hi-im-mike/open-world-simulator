@@ -38,6 +38,8 @@ def main():
     start = commands.add_parser("start", help="run the local API and an independent story replay")
     start.add_argument("--port", type=int, default=8080, help="API port")
     start.add_argument("--viewer-port", type=int, default=8081)
+    start.add_argument("--bind", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1",
+                       help="use 0.0.0.0 only inside a container published to loopback")
     for name, help_text in (("demo", "run in memory"), ("run", "advance saved state"),
                             ("show", "read saved state"), ("watch", "watch read-only replay")):
         cmd = commands.add_parser(name, help=help_text)
@@ -68,8 +70,10 @@ def main():
                 from .replay import recording
                 from .watch import WatchServer
                 replay = recording("north-pole-millbrook", "juniper", directory=args.worlds)
-                with LocalServer(service, args.port) as api, WatchServer(replay, args.viewer_port) as ui:
+                with (LocalServer(service, args.port, host=args.bind) as api,
+                      WatchServer(replay, args.viewer_port, host=args.bind, api_port=api.server_port) as ui):
                     print(f"API: http://127.0.0.1:{api.server_port}/worlds")
+                    print(f"Guide: http://127.0.0.1:{ui.server_port}/guide/")
                     print(f"Viewer: http://127.0.0.1:{ui.server_port}/", flush=True)
                     worker = Thread(target=ui.serve_forever, daemon=True)
                     worker.start()

@@ -71,21 +71,31 @@
             <button type="button" aria-pressed="false">Windows</button>
           </div>
         </div>
-        <p>All you need is <strong>Python 3.11+</strong> with SQLite. No package installs, accounts or internet connection required.</p>
+        <!-- active-catalog -->
+        <p>Choose one setup. Both serve the <a href="/">replay viewer</a> and <a href="/guide/">this guide</a> on port 8081. The API lists Millbrook and Breakwater Island as JSON.</p>
+        <h3>Docker Compose</h3>
+        <p>Start Docker Desktop with Linux containers. Stop your native simulator with <kbd>Ctrl</kbd> + <kbd>C</kbd> first. Free ports 8081 and 8084, including any local port forwards. In the project folder run:</p>
+        <pre><code>docker compose up --build -d --wait</code></pre>
+        <p>Open <code>http://127.0.0.1:8084/worlds</code> for the Docker API. The first build needs the Python base image. After that the simulator runs offline. No host Python installation is needed.</p>
+        <p>The volume keeps a separate save; your native database is not imported. To inspect Juniper’s saved state:</p>
+        <pre><code>docker compose exec simulator python -m simulator --db /data/worlds.sqlite3 show</code></pre>
+        <p>Stop with <code>docker compose down</code> (without <code>-v</code>) before switching back to native. The Python exercises below are for the native setup.</p>
+        <h3>Native Python</h3>
+        <p>Use <strong>Python 3.11+</strong> with SQLite. No package installs, accounts or internet connection required.</p>
         <p>Open <strong class="shell">Terminal</strong> in the project folder (the one containing <code>simulator</code> and <code>worlds</code>). Check your Python version, then start both local servers.</p>
         <noscript><p>For Windows PowerShell, replace <code>python3</code> with <code>py -3</code> throughout.</p></noscript>
         <pre><code>python3 --version
 python3 -m simulator start</code></pre>
         <div class="expected">
           <strong>What to expect</strong>
-          <p>Leave this terminal running. Open the <a href="http://127.0.0.1:8081/">replay viewer</a> on port 8081 and the <a href="http://127.0.0.1:8080/worlds">world catalog</a> on port 8080. The catalog lists Millbrook and Breakwater Island as JSON.</p>
+          <p>Leave this terminal running. The native API defaults to <code>http://127.0.0.1:8080/worlds</code>. If that port is taken, use <code>start --port 8084</code> instead.</p>
         </div>
         <p>Already running <code>serve</code> or <code>watch</code>? Stop it with <kbd>Ctrl</kbd> + <kbd>C</kbd> before using <code>start</code>. Use the same keys to shut down both servers.</p>
         <details>
           <summary>Run only one server</summary>
-          <p>For just the viewer and this guide at <a href="http://127.0.0.1:8081/guide/">http://127.0.0.1:8081/guide/</a>:</p>
+          <p>For just the viewer and <a href="/guide/">this guide</a>:</p>
           <pre><code>python3 -m simulator watch</code></pre>
-          <p>For just the saved-world API at <a href="http://127.0.0.1:8080/worlds">http://127.0.0.1:8080/worlds</a>:</p>
+          <p>For just the native saved-world API at <code>http://127.0.0.1:8080/worlds</code>:</p>
           <pre><code>python3 -m simulator serve</code></pre>
         </details>
       </section>
@@ -142,17 +152,17 @@ python3 -m simulator --db trail.sqlite3 show</code></pre>
       </section>
       <section id="api">
         <h2>Local API</h2>
-        <p>Submit a real move without changing your usual save. In a new terminal, run a separate API on port 8090 with a fresh database. Leave it running.</p>
-        <pre><code>python3 -m simulator --db api-trip.sqlite3 serve --port 8090</code></pre>
+        <p>Submit a real move without changing your usual save. In a new terminal, run a separate native API on port 8092 with a fresh database. Leave it running.</p>
+        <pre><code>python3 -m simulator --db api-trip.sqlite3 serve --port 8092</code></pre>
         <h3>1. Read the snapshot</h3>
         <p>Use another <span class="shell">Terminal</span> window for all three steps. Keep it open so the <code>agent</code> variable stays set.</p>
         <div class="unix">
-          <pre><code>agent=http://127.0.0.1:8090/worlds/north-pole-millbrook/agents/juniper
+          <pre><code>agent=http://127.0.0.1:8092/worlds/north-pole-millbrook/agents/juniper
 curl -s "$agent" | python3 -m json.tool</code></pre>
         </div>
         <div class="windows">
           <noscript><p>Windows PowerShell:</p></noscript>
-          <pre><code>$agent = 'http://127.0.0.1:8090/worlds/north-pole-millbrook/agents/juniper'
+          <pre><code>$agent = 'http://127.0.0.1:8092/worlds/north-pole-millbrook/agents/juniper'
 Invoke-RestMethod $agent | ConvertTo-Json -Depth 10</code></pre>
         </div>
         <p>Check that <code>version</code> is 0 and <code>suggested</code> is a trip to the library. Choose only moves listed in <code>available</code>. The version here is the world turn, not the catalog’s pack version.</p>
@@ -178,7 +188,7 @@ Invoke-RestMethod "$agent/actions" -Method Post -ContentType 'application/json' 
           <strong>What to expect</strong>
           <p>Both responses show turn 1, 30 simulated minutes and location <code>library</code>. Repeat the same POST: you get the same receipt, not a second turn. For a new move, read the latest snapshot and use a new ID.</p>
         </div>
-        <p>Stop the 8090 server with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Confirm that the CLI can read Juniper’s saved move:</p>
+        <p>Stop the 8092 server with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Confirm that the CLI can read Juniper’s saved move:</p>
         <pre><code>python3 -m simulator --db api-trip.sqlite3 show</code></pre>
       </section>
       <section id="tests">
@@ -195,7 +205,7 @@ Invoke-RestMethod "$agent/actions" -Method Post -ContentType 'application/json' 
         </details>
         <details>
           <summary>Address already in use or page won’t load</summary>
-          <p>Check the server terminal for errors. Stop any earlier simulator process with <kbd>Ctrl</kbd> + <kbd>C</kbd> and restart. Open the printed HTTP addresses on the same computer, not an HTML file. The viewer uses 8081; the default API uses 8080.</p>
+          <p>Check the terminal or <code>docker compose logs simulator</code>. Stop an earlier native simulator with <kbd>Ctrl</kbd> + <kbd>C</kbd> or Compose with <code>docker compose down</code>. Open the HTTP addresses on the same computer, not an HTML file. The viewer uses 8081; the API uses 8084 with Docker or 8080 by default with Python.</p>
         </details>
         <details>
           <summary>No further move suggested or wrong starting turn</summary>

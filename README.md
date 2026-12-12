@@ -4,7 +4,49 @@ A small offline service for running separate, turn-based worlds. An agent can
 propose a move; the engine decides whether it is legal and what actually happened.
 There are no model downloads, accounts, external APIs or third-party packages.
 
-## Try it
+## Docker Desktop on Windows
+
+Use Docker Desktop with Linux containers and a current Compose v2 or newer.
+No Windows Python installation is needed. The first build may need internet
+to pull `python:3-slim`; the running simulator needs no external services.
+
+1. If a native `start` or `watch` is running, press **Ctrl+C** in its terminal
+   to free 8081. Stop a separate native `serve` too if switching over. In the
+   Cursor Ports panel, release any forwards on **8081** and **8084**. Leave
+   unrelated forwards alone. Docker does not use host ports 8080, 8180 or 8090.
+2. Start Docker Desktop. In **PowerShell** in this checkout (the directory
+   containing `compose.yaml`), run:
+
+   ```powershell
+   docker compose up --build -d --wait
+   docker compose ps
+   Start-Process 'http://127.0.0.1:8081/guide/'
+   Start-Process 'http://127.0.0.1:8081/'
+   Invoke-RestMethod 'http://127.0.0.1:8084/worlds'
+   ```
+
+   The [API catalog](http://127.0.0.1:8084/worlds) lists both worlds. The
+   [viewer](http://127.0.0.1:8081/) and [guide](http://127.0.0.1:8081/guide/)
+   share port 8081. Only `127.0.0.1` is published on the host. The image
+   listens on all interfaces **inside** its container for Docker forwarding;
+   do not use `--bind 0.0.0.0` for native runs.
+3. The writable API uses `/data/worlds.sqlite3` in the named Compose volume
+   `saves`. It starts independently of your native `worlds.sqlite3`: neither
+   save is copied or overwritten. The viewer still uses a separate replay.
+   Inspect the API save or diagnose startup from the same folder:
+
+   ```powershell
+   docker compose exec simulator python -m simulator --db /data/worlds.sqlite3 show
+   docker compose logs simulator
+   ```
+
+4. `docker compose down` stops both servers **without removing the save**.
+   Do not add `-v` unless you intend to delete it. Resume with
+   `docker compose up -d --wait`, or rebuild after code or pack changes.
+   To switch back to native Python on Windows, run `docker compose down`,
+   then `py -3 -m simulator start` (add `--port 8084` if 8080 is taken).
+
+## Try it with native Python
 
 From the repository root with Python 3.11+ and its standard `sqlite3` module:
 
@@ -20,7 +62,7 @@ Promises and Lessons, follow a turn link to the moment behind an entry. Open
 [Juniper's first site](http://127.0.0.1:8081/?turn=3&site=1), compare revisions
 at turns 7 and 19, and read [the letter to Santa](http://127.0.0.1:8081/?turn=21&letter=1).
 
-`start` also runs the [writable JSON API](http://127.0.0.1:8080/worlds) on a
+Native `start` also runs the [writable JSON API](http://127.0.0.1:8080/worlds) on a
 **separate** SQLite save. The viewer plays a complete in-memory engine run,
 not live API changes. Use `--port` and `--viewer-port` after `start` to change
 ports. Stop both with Ctrl-C. If you have a pinned v1 save from before site
@@ -132,11 +174,12 @@ opens a promise, `helped` records its outcome and `reported` links to the letter
 
 ## Local JSON service
 
-Start with a fresh file: `python3 -m simulator --db api.sqlite3 serve --port 8080`.
+For a separate native exercise with a fresh file:
+`python3 -m simulator --db api.sqlite3 serve --port 8092`.
 In a second terminal:
 
 ```sh
-base=http://127.0.0.1:8080/worlds
+base=http://127.0.0.1:8092/worlds
 agent=$base/north-pole-millbrook/agents/juniper
 curl -s "$base"
 curl -s "$agent" | python3 -m json.tool

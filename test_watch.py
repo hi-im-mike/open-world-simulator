@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from simulator import engine, preview
+from simulator.api import LocalServer
 from simulator.definitions import load_worlds
 from simulator.replay import recording
 from simulator.service import Service
@@ -145,6 +146,23 @@ assert s.event(*scope, 14)["action"]["type"] == "report"
 assert not any("simulator." + m in sys.modules for m in ("sites","preview","watch","replay"))
 """
         subprocess.run([sys.executable, "-c", core], check=True)
+
+    def test_native_bind_and_paired_catalog_link(self):
+        replay = recording(*ELF)
+        with closing(Service(":memory:")) as service, LocalServer(service, 0) as api:
+            self.assertEqual(api.server_address[0], "127.0.0.1")
+        for port in (8080, 8084, api.server_port):
+            with self.subTest(port=port), WatchServer(replay, 0, api_port=port) as viewer:
+                self.assertEqual(viewer.server_address[0], "127.0.0.1")
+                for path in ("/guide/", "/guide/index.html"):
+                    with closing(HTTPConnection(*viewer.server_address, timeout=3)) as client:
+                        client.request("GET", path)
+                        viewer.handle_request()
+                        response = client.getresponse()
+                        self.assertEqual(response.status, 200)
+                        page = response.read().decode()
+                        self.assertIn(f'href="http://127.0.0.1:{port}/worlds"', page)
+                        self.assertEqual(page.count('/worlds"'), 1)
 
     def test_viewer_routes_are_separate_from_api(self):
         with WatchServer(recording(*ELF), 0) as server:
