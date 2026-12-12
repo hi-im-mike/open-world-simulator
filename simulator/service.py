@@ -32,8 +32,15 @@ class NotFound(LookupError):
 
 
 class Service:
-    def __init__(self, database, directory=DEFAULT_WORLDS):
+    def __init__(self, database, directory=DEFAULT_WORLDS, *, allow_sites=True):
         self._worlds = load_worlds(directory)
+        if not allow_sites:
+            for pack in self._worlds.values():
+                for profile in pack["agents"].values():
+                    if "publish" in profile["actions"]:
+                        profile["actions"].remove("publish")
+                        if not profile["actions"]:
+                            raise ValueError("cannot disable an agent's only action")
         self.db = sqlite3.connect(database)
         try:
             self.db.executescript(SCHEMA)

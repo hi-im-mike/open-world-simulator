@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+from threading import Thread
 from uuid import uuid4
 
 from .api import LocalServer
@@ -30,24 +31,54 @@ def run(service, world, agent, steps):
 def main():
     parser = argparse.ArgumentParser(description="Offline world simulator")
     parser.add_argument("--worlds", type=Path, default=DEFAULT_WORLDS, help="JSON pack directory")
-    parser.add_argument("--db", default="worlds.sqlite3", help="SQLite file (ignored by demo)")
+    parser.add_argument("--db", help="SQLite file (watch reads only; demo ignores)")
     commands = parser.add_subparsers(dest="command", required=True)
     server = commands.add_parser("serve", help="serve JSON on loopback")
     server.add_argument("--port", type=int, default=8080)
+    start = commands.add_parser("start", help="run the local API and an independent story replay")
+    start.add_argument("--port", type=int, default=8080, help="API port")
+    start.add_argument("--viewer-port", type=int, default=8081)
     for name, help_text in (("demo", "run in memory"), ("run", "advance saved state"),
-                            ("show", "read saved state")):
+                            ("show", "read saved state"), ("watch", "watch read-only replay")):
         cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("--world", default="north-pole-millbrook")
         cmd.add_argument("--agent", default="juniper")
-        if name != "show":
+        if name == "watch":
+            cmd.add_argument("--port", type=int, default=8081)
+        if name in ("demo", "watch"):
+            cmd.add_argument("--no-sites", action="store_true", help="disable site creation in memory")
+        if name in ("demo", "run"):
             cmd.add_argument("--steps", type=int, default=64, help="maximum turns")
     args = parser.parse_args()
     if getattr(args, "steps", 1) < 1:
         parser.error("steps must be positive")
-    database = ":memory:" if args.command == "demo" else args.db
+    database = ":memory:" if args.command == "demo" else args.db or "worlds.sqlite3"
     try:
-        with closing(Service(database, args.worlds)) as service:
-            if args.command == "serve":
+        if args.command == "watch":
+            from .replay import recording
+            from .watch import WatchServer
+            replay = recording(args.world, args.agent, database=args.db,
+                               directory=args.worlds, allow_sites=not args.no_sites)
+            with WatchServer(replay, args.port) as http:
+                print(f"Watch: http://127.0.0.1:{http.server_port}/", flush=True)
+                http.serve_forever()
+            return
+        with closing(Service(database, args.worlds, allow_sites=not getattr(args, "no_sites", False))) as service:
+            if args.command == "start":
+                from .replay import recording
+                from .watch import WatchServer
+                replay = recording("north-pole-millbrook", "juniper", directory=args.worlds)
+                with LocalServer(service, args.port) as api, WatchServer(replay, args.viewer_port) as ui:
+                    print(f"API: http://127.0.0.1:{api.server_port}/worlds")
+                    print(f"Viewer: http://127.0.0.1:{ui.server_port}/", flush=True)
+                    worker = Thread(target=ui.serve_forever, daemon=True)
+                    worker.start()
+                    try:
+                        api.serve_forever()
+                    finally:
+                        ui.shutdown()
+                        worker.join()
+            elif args.command == "serve":
                 with LocalServer(service, args.port) as http:
                     print(f"http://127.0.0.1:{http.server_port}/worlds", flush=True)
                     http.serve_forever()

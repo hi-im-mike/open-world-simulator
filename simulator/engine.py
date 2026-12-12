@@ -13,21 +13,6 @@ def initial_state(agent):
     return {"location": agent["start"], "energy": MAX_ENERGY, "reportPressure": 0, "memory": {}}
 
 
-def page_choices(state):
-    """One site per agent. Only new, local work earns a revision (at most two per person)."""
-    memory = state["memory"]
-    sources = sorted(m[k] for m in memory.values() for k in ("heard", "helped") if k in m)
-    if not sources or sources == state.get("site", {}).get("sources"):
-        return []
-    board = ["open", "kept"] if any("helped" not in m for m in memory.values()) else ["kept"]
-    return [
-        {"type": "publish", "title": "Promises board", "theme": "pine",
-         "sections": board, "sources": sources},
-        {"type": "publish", "title": "Field notes", "theme": "berry",
-         "sections": ["lessons"], "sources": sources},
-    ]
-
-
 def available(world, agent, state):
     here = state["location"]
     memory = state["memory"]
@@ -46,7 +31,8 @@ def available(world, agent, state):
         if here == world["post"] and any(pending(m) for m in memory.values()):
             choices.append({"type": "report"})
         if "publish" in agent["actions"]:
-            choices.extend(page_choices(state))
+            from . import sites
+            choices.extend(sites.choices(memory, state.get("site")))
     return [choice for choice in choices if choice["type"] in agent["actions"]]
 
 
@@ -87,17 +73,14 @@ def resolve(world, agent, state, action, turn):
         sources.append(entry["heard"])
         text = f"Kept my promise to {person['name']}: {entry['outcome']}"
     elif kind == "publish":
+        from . import sites
         sources = action["sources"]
         revision = state.get("site", {}).get("revision", 0) + 1
-        # Freeze the evidence now; later conversations must not update an old page.
-        cards = [
-            {"name": world["people"][key]["name"], **entry}
-            for key, entry in memory.items()
-        ]
-        state["site"] = {**action, "revision": revision, "turn": turn, "cards": cards}
+        page = sites.build(agent["name"], world["people"], memory, action)
+        state["site"] = {"page": page, "revision": revision, "turn": turn, "sources": sources}
         verb = "Created" if revision == 1 else "Updated"
-        text = f"{verb} my {action['title'].lower()} with {len(cards)} " + (
-            "entry." if len(cards) == 1 else "entries."
+        text = f"{verb} my {action['title'].lower()} with {len(memory)} " + (
+            "entry." if len(memory) == 1 else "entries."
         )
     elif kind == "report":
         lines = [f"Dear {world['recipient']},"]

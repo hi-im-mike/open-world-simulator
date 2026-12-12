@@ -1,39 +1,49 @@
-"""A closed renderer: engine-authored data enters only escaped text nodes."""
+"""Standalone declarative-page sandbox. No simulator or replay dependencies."""
 
 from html import escape
 
 
 POLICY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 COLORS = {"pine": "#185243", "berry": "#963e35"}
-HEADINGS = {"open": "Still to do", "kept": "Promises kept", "lessons": "What I heard"}
 
 
-def card(entry, section):
-    if section == "lessons":
-        text, turn = entry["lesson"], entry["heard"]
-    elif section == "kept":
-        if "helped" not in entry:
-            return ""
-        text, turn = entry["outcome"], entry["helped"]
-    else:
-        if "helped" in entry:
-            return ""
-        text, turn = entry["request"], entry["heard"]
-    return (f'<article><strong>{escape(entry["name"])}</strong>'
-            f'<small>Turn {int(turn)}</small><p>{escape(text)}</p></article>')
+def check_fields(obj, *keys):
+    if not isinstance(obj, dict) or obj.keys() != set(keys):
+        raise ValueError("invalid page fields")
 
 
-def render(site, author):
+def text(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 500:
+        raise ValueError("expected text of 1–500 characters")
+    return escape(value)
+
+
+def bounded_list(value, limit):
+    if not isinstance(value, list) or not 1 <= len(value) <= limit:
+        raise ValueError(f"expected list of 1–{limit} entries")
+    return value
+
+
+def render(site):
+    check_fields(site, "title", "author", "theme", "sections")
+    if not isinstance(site["theme"], str) or site["theme"] not in COLORS:
+        raise ValueError("unknown theme")
     sections = []
-    for kind in site["sections"]:
-        heading = HEADINGS[kind]
-        cards = "".join(card(entry, kind) for entry in site["cards"])
-        if cards:
-            sections.append(f"<section><h2>{heading}</h2>{cards}</section>")
+    for section in bounded_list(site["sections"], 4):
+        check_fields(section, "heading", "items")
+        cards = []
+        for item in bounded_list(section["items"], 64):
+            check_fields(item, "name", "source", "text")
+            source = item["source"]
+            if type(source) is not int or not 1 <= source < 2**63:
+                raise ValueError("expected positive source turn")
+            cards.append(f'<article><strong>{text(item["name"])}</strong>'
+                         f'<small>Turn {source}</small><p>{text(item["text"])}</p></article>')
+        sections.append(f'<section><h2>{text(section["heading"])}</h2>{"".join(cards)}</section>')
     return f"""<!doctype html><html lang="en"><head>
 <meta http-equiv="Content-Security-Policy" content="{POLICY}">
 <meta name="referrer" content="no-referrer">
-<title>{escape(site["title"])}</title>
+<title>{text(site["title"])}</title>
 <style>
 body {{ margin:0; color:#273b32; background:#f7f4e8; font:16px/1.5 Georgia,serif;
        overflow-wrap:anywhere; --accent:{COLORS[site["theme"]]} }}
@@ -48,5 +58,20 @@ strong {{ font-size:19px }}
 small {{ float:right; color:#74531c; letter-spacing:.5px }}
 p {{ margin:5px 0 0 }}
 </style></head><body>
-<header><h1>{escape(site["title"])}</h1>By {escape(author)}</header>
+<header><h1>{text(site["title"])}</h1>By {text(site["author"])}</header>
 {"".join(sections)}</body></html>"""
+
+
+def standalone(page):
+    """A complete local HTML file with a separate, permissionless child document."""
+    srcdoc = escape(render(page))
+    return ('<!doctype html><meta charset="utf-8"><title>Local site preview</title>'
+            f'<meta http-equiv="Content-Security-Policy" content="{POLICY}; frame-src \'self\'">'
+            '<style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>'
+            f'<iframe title="Local preview" sandbox="" referrerpolicy="no-referrer" srcdoc="{srcdoc}"></iframe>')
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(standalone(json.load(sys.stdin)))
