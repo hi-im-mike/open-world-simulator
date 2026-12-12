@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import designs, engine, ollama, village
+from . import atlas, designs, engine, ollama, village
 
 
 def menu(view):
@@ -210,6 +210,8 @@ class VillageLive:
         self.last = None
         self.model = "waiting"
         self.drafts, self.notes = {}, {}
+        self.intervention = None
+        self.base_interval = interval
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
         self.refresh()
         if meshes:
@@ -219,10 +221,51 @@ class VillageLive:
 
     def refresh(self):
         self.data = self.service.village_data(self.world)
+        if "atlas" in self.data["shared"]:
+            self.interval = self.base_interval / self.data["shared"]["atlas"]["speed"]
         self.pub = village.public(self.pack, self.data["roster"], self.data["joined"], self.data["shared"],
                                   self.data["states"], self.data["turn"])
         self.last = self.last or next((e["agent"] for j in self.data["journals"].values() for e in j
                                        if e["version"] == self.data["turn"]), None)
+
+    def intervene(self, command):
+        """Marshal one HTTP request onto the simulation thread that owns SQLite."""
+        if ("atlasSeed" not in self.pack or not isinstance(command, dict)
+                or set(command) != {"version", "action"} or not isinstance(command["action"], dict)
+                or type(command["version"]) is not int or command["version"] < 0):
+            raise engine.Refused("Expected an atlas version and intervention")
+        result = Future()
+        with self.lock:
+            if self.intervention:
+                raise engine.Refused("Another intervention is pending")
+            self.intervention = (command, result)
+        try:
+            return result.result(timeout=5)
+        except TimeoutError:
+            result.cancel()
+            raise engine.Refused("Clock unavailable; refresh before retrying") from None
+
+    def _apply_intervention(self):
+        command, result = self.intervention
+        self.intervention = None
+        if not result.set_running_or_notify_cancel():
+            return
+        action = command["action"]
+        # Interventions are attached to a recipient for event storage only;
+        # they never consume that explorer's energy or rotation slot.
+        recipient = action.get("agent", next(iter(self.data["roster"])))
+        try:
+            if not isinstance(recipient, str) or recipient not in self.data["roster"]:
+                raise engine.Refused("Unknown agent")
+            self.service.act(self.world, recipient, {**command, "id": uuid4().hex},
+                             decision="Architect", architect=True)
+        except engine.Refused as exc:
+            result.set_exception(exc)
+            return
+        self.pending = None
+        self.refresh()
+        self.next_at = monotonic() + self.interval
+        result.set_result({"ok": True})
 
     def status(self, paused=None):
         with self.lock:
@@ -280,6 +323,18 @@ class VillageLive:
         profile = self.data["roster"][agent]
         claim = self.pub["agents"][agent]["claim"]
         labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c) for c in choices]
+        if "atlasSeed" in self.pack:
+            a = self.data["shared"]["atlas"]
+            p = a["people"][agent]
+            god = p["god"] if p["petition"] else None
+            offer = p["offer"]
+            task = (f"Respond to {profile['name']}'s petition for {p['petition']}. Choose one council policy."
+                    if god else f"{p['ambition']}. {p['gold']} gold. Inventory: {p['inventory']}.")
+            if offer:
+                task += f" Offer: {offer}"
+            return {"format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
+                    "goal": atlas.GODS[god] if god else profile["goal"], "location": a["regions"][p["region"]]["name"],
+                    "energy": state["energy"], "task": task, "labels": labels}
         return {"format": "village", "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
                 "location": state["location"], "energy": state["energy"],
                 "task": f"{claim['kind']} the {claim['title'].lower()}" if claim else None, "labels": labels}
@@ -329,6 +384,9 @@ class VillageLive:
 
     def tick(self):
         with self.lock:
+            if self.intervention:
+                self._apply_intervention()
+                return
             if self.service.turn(self.world) != self.data["turn"]:
                 self.refresh()
                 self.pending = None
