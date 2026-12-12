@@ -6,7 +6,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 from simulator import engine, preview
 from simulator.definitions import load_worlds
@@ -163,8 +162,11 @@ assert not any("simulator." + m in sys.modules for m in ("sites","preview","watc
             request("/replay/22", 404)
             request("/worlds", 404)
             request("/worlds/north-pole-millbrook/agents/juniper/actions", 501, "POST")
-            with TemporaryDirectory() as directory, patch("simulator.watch.GUIDE", Path(directory)):
-                for route, (name, expected) in GUIDE_ASSETS.items():
-                    (Path(directory) / name).write_text(name)
-                    self.assertEqual(request(route), (expected, name.encode()))
-                request("/guide/unlisted", 404)
+            self.assertIn(b'href="/guide/"', request("/")[1])
+            guide = request("/guide/")[1]
+            for link in ("/?turn=3&site=1", "/?turn=21&letter=1"):
+                self.assertIn(link.replace("&", "&amp;").encode(), guide)
+                self.assertEqual(request(link), request("/"))
+            for route, (name, expected) in GUIDE_ASSETS.items():
+                self.assertEqual(request(route), (expected, (Path("guide") / name).read_bytes()))
+            request("/guide/unlisted", 404)

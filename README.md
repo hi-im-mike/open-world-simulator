@@ -12,7 +12,9 @@ From the repository root with Python 3.11+ and its standard `sqlite3` module:
 python3 -m simulator start
 ```
 
-Open **[Watch Millbrook](http://127.0.0.1:8081/)**. Press play, step through
+Open **[Watch Millbrook](http://127.0.0.1:8081/)** or follow the
+[illustrated field guide](http://127.0.0.1:8081/guide/) linked under the
+viewer title. Press play, step through
 turns, change speed or scrub. Select villagers to revisit a conversation. In
 Promises and Lessons, follow a turn link to the moment behind an entry. Open
 [Juniper's first site](http://127.0.0.1:8081/?turn=3&site=1), compare revisions
