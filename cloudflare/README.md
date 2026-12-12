@@ -32,7 +32,7 @@ Worker without deploying. None of these checks need production secrets.
    covering that entire hostname, all paths. Allow only the owner's exact
    email via your identity provider. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
-3. Prepare the private Azure Blob container described in the simulator docs.
+3. [Initialize the private Azure save](../AZURE.md) or import an existing one.
    Never run a second simulator against the same store. Put the following
    five string values in a protected JSON object **outside the checkout**:
 
@@ -54,8 +54,10 @@ Worker without deploying. None of these checks need production secrets.
    This [sets Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
    alongside code. Keep values out of command arguments, logs, browser code and
    Docker builds. Remove the temporary file securely. Subsequent `npx wrangler deploy`
-   runs preserve secrets. After SAS rotation ensure the instance restarts before
-   revoking the old SAS: settings are injected at container startup.
+   runs preserve secrets. Use a full deployment, not a percentage rollout:
+   on first use a new Worker version replaces the prior instance to pick up
+   its image and secrets. Confirm the new version can read and advance the
+   save before revoking the old SAS.
 
 Only the two Azure values reach Python alongside `OWS_STORAGE=azure`,
 `OWS_WORLD=millbrook-atlas`, `OWS_MODEL=off` and
@@ -69,15 +71,13 @@ Only the two Azure values reach Python alongside `OWS_STORAGE=azure`,
   should return 404. Confirm the turn advances after closing all tabs for
   longer than 20 minutes and check Cron Trigger results for failures.
 - Browser requests and a five-minute cron read of `/live/status` target the
-  same named instance. `sleepAfter` is 20 minutes. Cron wakes a stopped instance
-  but does not resume a paused simulation. Restarts and missed triggers can
-  interrupt progression; the container filesystem is ephemeral.
+  same named instance using the [Durable Object Container API](https://developers.cloudflare.com/containers/api/durable-object-container/).
+  The inactivity timeout is 20 minutes. Cron wakes a stopped instance
+  but does not unpause a running simulation. Restarts reset pause preferences;
+  missed triggers can interrupt progression. Container files are ephemeral.
 - Budget for continuous [Container usage](https://developers.cloudflare.com/containers/platform/pricing/)
   (provisioned memory/disk, active CPU, egress), Worker/DO requests, logs and
-  Azure costs. `basic` is the starting size; keep `max_instances: 1`. For
+  [Azure costs](../AZURE.md#budget). `basic` is the starting size; keep
+  the single fixed `getByName` key (no user-selected instances). For
   on-demand operation set `triggers.crons` to `[]` and redeploy; the clock
   then stops after inactivity. Pausing simulation alone does not stop billing.
-- Wrangler warns about legacy scheduling. The requested `@cloudflare/containers`
-  helper requires that policy. Cloudflare has [deprecated the helper](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-container-api/);
-  [changing policies](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/)
-  requires native lifecycle code and a replacement application, not a flag flip.

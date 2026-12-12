@@ -1,29 +1,65 @@
-import { Container } from "@cloudflare/containers";
+import { DurableObject } from "cloudflare:workers";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const ORIGIN = "https://world.mikegulik.com";
 const WORLD = "millbrook-atlas";
 
-export class Atlas extends Container<Env> {
-  defaultPort = 8081;
-  sleepAfter = "20m";
-  pingEndpoint = "viewer/live/status";
-  envVars = {
-    OWS_WORLD: WORLD,
-    OWS_MODEL: "off",
-    OWS_PUBLIC_ORIGIN: ORIGIN,
-    OWS_STORAGE: "azure",
-    OWS_AZURE_CONTAINER_URL: this.env.OWS_AZURE_CONTAINER_URL,
-    OWS_AZURE_SAS: this.env.OWS_AZURE_SAS,
-  };
+export class Atlas extends DurableObject<Env> {
+  private starting?: Promise<void>;
+  private ready = false;
 
-  // Pin the viewer port even if a caller supplies the SDK's port override header.
-  override fetch(request: Request) {
-    return this.containerFetch(request, this.defaultPort);
+  private async startViewer(container: Container) {
+    // A running instance retains its startup image and secrets across deployments.
+    const release = this.env.RELEASE.id;
+    if (container.running && (await container.inspect())?.labels.release !== release) {
+      await container.destroy();
+    }
+    if (!container.running) {
+      container.start({
+        image: container.images.base, instance: "basic", enableInternet: true,
+        labels: { release },
+        env: {
+          OWS_WORLD: WORLD, OWS_MODEL: "off", OWS_PUBLIC_ORIGIN: ORIGIN, OWS_STORAGE: "azure",
+          OWS_AZURE_CONTAINER_URL: this.env.OWS_AZURE_CONTAINER_URL,
+          OWS_AZURE_SAS: this.env.OWS_AZURE_SAS,
+        },
+      });
+    }
+    await container.setInactivityTimeout(20 * 60 * 1000);
+    const viewer = container.getTcpPort(8081);
+    for (let attempt = 0; attempt < 100 && container.running; attempt++) {
+      try {
+        const status = await viewer.fetch("http://container/live/status", { signal: AbortSignal.timeout(1000) });
+        await status.body?.cancel();
+        if (status.ok) return;
+      } catch {
+        // The process may still be restoring the save before opening the port.
+      }
+      await scheduler.wait(250);
+    }
+    throw new Error("Atlas viewer failed to start");
   }
 
-  override onError(): never {
-    throw new Error("Atlas container failed");
+  async fetch(request: Request) {
+    const container = this.ctx.container;
+    if (!container) return unavailable();
+    try {
+      if (!container.running || !this.ready) {
+        this.starting ??= this.startViewer(container).finally(() => { this.starting = undefined; });
+        await this.starting;
+        this.ready = true;
+      }
+      const url = new URL(request.url);
+      url.protocol = "http:";
+      url.host = "container";
+      const forwarded = new Request(url, request);
+      forwarded.headers.delete("Host");
+      return await container.getTcpPort(8081).fetch(forwarded);
+    } catch {
+      this.ready = false;
+      // Never retry an ambiguous Architect command.
+      return unavailable();
+    }
   }
 }
 
@@ -90,7 +126,7 @@ export default {
 
     try {
       const response = await viewer(env).fetch(new Request(request, { headers, redirect: "manual" }));
-      // The SDK may include internal error details in startup/proxy responses.
+      // Do not expose startup/proxy diagnostics to the browser.
       if (response.status >= 500 || response.status === 429) {
         await response.body?.cancel();
         return unavailable();
@@ -104,7 +140,7 @@ export default {
   },
 
   async scheduled(_event, env) {
-    // A read renews sleepAfter (or cold-starts the same instance) without unpausing it.
+    // A read resets inactivity (or cold-starts the same instance) without unpausing it.
     try {
       const status = await viewer(env).fetch(`${ORIGIN}/live/status`);
       await status.body?.pipeTo(new WritableStream());

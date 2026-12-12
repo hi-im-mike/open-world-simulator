@@ -2,18 +2,11 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import worker, { Atlas } from "../src/index";
 
-// Exercise the actual subclass without starting Docker or reaching Azure.
-vi.mock("@cloudflare/containers", () => ({
-  Container: class {
-    constructor(_ctx, env) { this.env = env; }
-    containerFetch = vi.fn();
-  },
-}));
-
 const origin = "https://world.mikegulik.com";
 const issuer = "https://example.cloudflareaccess.com";
 const upstream = vi.fn();
 const env = {
+  RELEASE: { id: "current" },
   ACCESS_TEAM: "example",
   ACCESS_AUD: "atlas",
   OWNER_EMAIL: "Owner@example.org",
@@ -52,16 +45,52 @@ function visit(token, { url = `${origin}/live?agent=mei`, headers, ...init } = {
   }), bindings);
 }
 
-it("pins 8081 and passes only simulator settings to the container", async () => {
-  const atlas = new Atlas({}, env);
-  const request = new Request(origin, { headers: { "cf-container-target-port": "8084" } });
-  await atlas.fetch(request);
-  expect(atlas.containerFetch).toHaveBeenCalledWith(request, 8081);
-  expect(atlas.envVars).toEqual({
+function runtime() {
+  const port = { fetch: vi.fn(async () => new Response("ok")) };
+  const container = {
+    running: false, images: { base: "image" },
+    start: vi.fn(() => { container.running = true; }),
+    destroy: vi.fn(() => { container.running = false; }),
+    inspect: vi.fn(async () => ({ labels: { release: "previous" } })),
+    setInactivityTimeout: vi.fn(),
+    getTcpPort: vi.fn(() => port),
+  };
+  // Workerd's native DurableObject constructor only accepts runtime-owned state.
+  const atlas = Object.create(Atlas.prototype, { ctx: { value: { container } }, env: { value: env } });
+  return { atlas, container, port };
+}
+
+it("shares startup, pins 8081, and passes only simulator settings to the container", async () => {
+  const { atlas, port, container } = runtime();
+  const visit = () => atlas.fetch(new Request(`${origin}/live?agent=mei`));
+  await Promise.all([visit(), visit()]);
+  expect(container.getTcpPort.mock.calls.every(([p]) => p === 8081)).toBe(true);
+  expect(container.start).toHaveBeenCalledTimes(1);
+  expect(container.setInactivityTimeout).toHaveBeenCalledWith(1200000);
+  expect(port.fetch).toHaveBeenCalledTimes(3);
+  expect(port.fetch.mock.calls[0][0]).toBe("http://container/live/status");
+  expect(port.fetch.mock.calls[1][0].url).toBe("http://container/live?agent=mei");
+  expect(container.start.mock.calls[0][0].env).toEqual({
     OWS_WORLD: "millbrook-atlas", OWS_STORAGE: "azure", OWS_MODEL: "off",
     OWS_PUBLIC_ORIGIN: origin, OWS_AZURE_CONTAINER_URL: env.OWS_AZURE_CONTAINER_URL,
     OWS_AZURE_SAS: env.OWS_AZURE_SAS,
   });
+  container.running = false;
+  await visit();
+  expect(container.start).toHaveBeenCalledTimes(2);
+});
+
+it("replaces an old release and never retries an ambiguous command", async () => {
+  const { atlas, port, container } = runtime();
+  container.running = true;
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  port.fetch.mockResolvedValueOnce(new Response("ready")).mockRejectedValueOnce(new Error("disconnected"));
+  const response = await atlas.fetch(new Request(`${origin}/live/architect`, { method: "POST", body: "{}" }));
+  expect(container.destroy).toHaveBeenCalledTimes(1);
+  expect(container.start).toHaveBeenCalledTimes(1);
+  expect(port.fetch).toHaveBeenCalledTimes(2);
+  expect(response.status).toBe(503);
+  log.mockRestore();
 });
 
 it("fails closed without a signed owner assertion for this exact app", async () => {
