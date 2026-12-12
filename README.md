@@ -4,6 +4,11 @@ A small offline service for running separate, turn-based worlds. An agent can
 propose a move; the engine decides whether it is legal and what actually happened.
 No accounts, model downloads, external APIs or third-party packages are required.
 
+**Run Atlas away from home:** [Initialize or import a private Azure Blob save](AZURE.md),
+then [deploy the owner-only Cloudflare Worker and Container](cloudflare/README.md).
+This optional profile runs without a persistent disk. It does not change or
+upload your offline saves unless you explicitly import one.
+
 ## Windows: download, extract, double-click
 
 1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/millbrook-atlas-9b4b.zip).
