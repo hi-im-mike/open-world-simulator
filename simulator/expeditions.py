@@ -160,7 +160,10 @@ def choices(a, agent, profile, energy):
         trades = trading(a, p, agent)
         builds = projects(a, p, agent, profile)
         if trades or builds:
-            if trades and "order" in trades[0]:
+            # Reserve working capital before spending the last unit on decoration.
+            # A builder can otherwise run out of both currency and things to sell.
+            decorating = builds and builds[0]["type"] == "place_block"
+            if trades and ("order" in trades[0] or decorating or p["gold"] < 20):
                 return trades + builds
             return builds + trades
         return [{"type": "complete_survey"}]
