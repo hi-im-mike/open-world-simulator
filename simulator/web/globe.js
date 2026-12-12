@@ -2,7 +2,7 @@
 import {
   BoxGeometry, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Line, LineBasicMaterial, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, Object3D, OrbitControls, PerspectiveCamera, Raycaster,
+  MeshBasicMaterial, MeshLambertMaterial, Object3D, OrbitControls, PerspectiveCamera, PlaneGeometry, Raycaster,
   Scene, Vector2, Vector3, WebGLRenderer,
 } from "./vendor/three.js";
 
@@ -164,10 +164,11 @@ function clouds() {
 
 function stars() {
   const random = randomSource(912), star = new Object3D();
-  const sky = new InstancedMesh(new IcosahedronGeometry(), new MeshBasicMaterial(), 4000);
+  const sky = new InstancedMesh(new PlaneGeometry(), new MeshBasicMaterial(), 4000);
   for (let i = 0; i < sky.count; i++) {
     star.position.setFromSphericalCoords(30, Math.acos(random() * 2 - 1), random() * Math.PI * 2);
-    star.scale.setScalar(0.012 + 0.034 * random() ** 4);
+    star.lookAt(0, 0, 0);
+    star.scale.setScalar(0.018 + 0.052 * random() ** 4);
     star.updateMatrix();
     sky.setMatrixAt(i, star.matrix);
     sky.setColorAt(i, new Color(random() < 0.12 ? "#ffedcc" : "#b9daff").multiplyScalar(0.2 + random()));
@@ -185,9 +186,11 @@ function airways(regions, routes) {
     const points = Array.from({length: 49}, (_, i) => {
       const t = i / 48;
       return a.normal.clone().applyAxisAngle(axis, angle * t)
-        .multiplyScalar(1.075 + Math.min(0.32, angle * 0.25) * Math.sin(Math.PI * t));
+        .multiplyScalar(1.075 + Math.min(0.2, angle * 0.17) * Math.sin(Math.PI * t));
     });
-    const line = new Line(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({color: "#ffdf8e"}));
+    const line = new Line(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({
+      color: "#ffdf8e", transparent: true, opacity: 0.8,
+    }));
     const spark = new Mesh(new IcosahedronGeometry(0.012), new MeshBasicMaterial({color: "#fffbd5"}));
     line.add(spark);
     line.userData.points = points;
@@ -233,7 +236,8 @@ export function createGlobe(host, {onRegion}) {
   controls.autoRotateSpeed = 0.32;
   controls.rotateSpeed = 0.58;
 
-  let width, height, world, paths, terrainKey, pathKey, selected, target, hovering, down;
+  let width, height, lastRadius, glow, world, paths, terrainKey, pathKey;
+  let selected, following, target, hovering, down;
   let regions = [], hits = [], active = false, dirty = true, pauseUntil = 0;
   function update(frame, regionId, focusAgentId) {
     const atlas = frame.atlas;
@@ -270,7 +274,7 @@ export function createGlobe(host, {onRegion}) {
       else region.people.push(badge);
     }
     const next = atlas.people[focusAgentId]?.region ?? regionId ?? "home";
-    if (next !== selected) {
+    if (next !== selected || focusAgentId !== following) {
       target = regions.find(r => r.id === next) ?? regions[0];
       if (selected == null || reduced.matches) {
         const distance = controls.getDistance();
@@ -278,6 +282,7 @@ export function createGlobe(host, {onRegion}) {
         target = null;
       }
       selected = next;
+      following = focusAgentId;
       pauseUntil = performance.now() + 2200;
     }
     dirty = true;
@@ -292,6 +297,7 @@ export function createGlobe(host, {onRegion}) {
     renderer.setSize(width, height, false);
     labels.width = width * dpr;
     labels.height = height * dpr;
+    glow = null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera.aspect = width / height;
     camera.fov = 2 * Math.atan(0.302 / Math.min(1, camera.aspect)) / RAD;
@@ -314,27 +320,35 @@ export function createGlobe(host, {onRegion}) {
     }
   }
 
-  // Project the markers after orbiting; hit testing uses exactly the visible label rectangles.
+  // The atmosphere follows the projected ocean limb, which changes only when zooming or resizing.
   function drawMap(time) {
     ctx.clearRect(0, 0, width, height);
     const distance = controls.getDistance();
     const radius = height / (2 * Math.tan(camera.fov * RAD / 2) * Math.sqrt(distance ** 2 - 1));
-    canvas.style.background = `radial-gradient(circle ${radius}px, #459edb 98%, #23679c 104%, #10264a 119%, #070f23 155%, #040a18 220%)`;
-    const glow = ctx.createRadialGradient(width / 2, height / 2, radius * 0.76, width / 2, height / 2, radius * 1.09);
-    glow.addColorStop(0, "#8eeaff00");
-    glow.addColorStop(0.72, "#8eeaff50");
-    glow.addColorStop(1, "#8eeaff00");
+    if (!glow || Math.abs(radius - lastRadius) > 0.1) {
+      lastRadius = radius;
+      canvas.style.background = `radial-gradient(circle ${radius}px, #459edb 98%, #23679c 104%, #10264a 119%, #070f23 155%, #040a18 220%)`;
+      glow = ctx.createRadialGradient(width / 2, height / 2, radius * 0.76, width / 2, height / 2, radius * 1.09);
+      glow.addColorStop(0, "#8eeaff00");
+      glow.addColorStop(0.72, "#8eeaff50");
+      glow.addColorStop(1, "#8eeaff00");
+    }
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
     hits = [];
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const point = new Vector3();
-    for (const region of regions) {
+    const priority = r => r.id === hovering ? 3 : r.id === selected ? 2 : r.people.length ? 1 : 0;
+    const visible = regions.filter(r => r.normal.dot(camera.position) >= 1.12);
+    // Reserve room for the selected region and people first when labels crowd together near a pole.
+    visible.sort((a, b) => priority(b) - priority(a));
+    for (const region of visible) {
       const {id, normal, known, people, settlement} = region;
-      if (normal.dot(camera.position) < 1.12) continue;
       point.copy(normal).multiplyScalar(1.065).project(camera);
       const x = (point.x + 1) * width / 2, y = (1 - point.y) * height / 2;
+      if (x < 0 || x > width || y < 0 || y > height) continue;
+      if (hits.some(h => Math.abs(h.x - x) < h.w / 2 + 8 && Math.abs(h.y - y) < h.h / 2 + 8)) continue;
       const highlight = id === selected || id === hovering;
       const accent = highlight ? "#ffda79" : known ? "#86ffdc" : "#bdcce2";
       const ink = "#08172d";
@@ -346,14 +360,14 @@ export function createGlobe(host, {onRegion}) {
         ctx.fillStyle = accent;
         ctx.fillText("?", x, y);
       }
-      hits.push({id, x, y, w: 28, h: 28});
+      hits.push({id, x, y, w: 32, h: 36});
       if (!highlight && (!known || (width < 500 && !people.length))) continue;
       const name = settlement?.name ?? region.name;
       ctx.font = "600 12px system-ui";
       const w = Math.min(width - 8, 174, ctx.measureText(name).width + 22);
       const cx = Math.max(w / 2 + 4, Math.min(width - w / 2 - 4, x));
       const cy = y < 50 ? y + 31 : y - 31;
-      if (x < 0 || x > width || y < 0 || y > height) continue;
+      if (hits.some(h => h.id !== id && Math.abs(h.x - cx) < (h.w + w) / 2 + 3 && Math.abs(h.y - cy) < h.h / 2 + 15)) continue;
       ctx.beginPath();
       ctx.roundRect(cx - w / 2, cy - 13, w, 26, 8);
       ctx.fillStyle = "#051428ec";
@@ -426,7 +440,7 @@ export function createGlobe(host, {onRegion}) {
       camera.position.setFromSphericalCoords(controls.getDistance(), pitch + step * dy, yaw + step * dx);
       if (Math.hypot(dx, dy) < 0.001) target = null;
     }
-    controls.autoRotate = !reduced.matches && !hovering && !active && !target && now > pauseUntil;
+    controls.autoRotate = !reduced.matches && !following && !hovering && !active && !target && now > pauseUntil;
     controls.update(dt);
     if (!dirty && reduced.matches) return;
     if (!reduced.matches) elapsed += dt;
@@ -450,6 +464,7 @@ export function createGlobe(host, {onRegion}) {
       controls.dispose();
       release(scene);
       renderer.dispose();
+      renderer.forceContextLoss();
       layer.remove();
     },
   };
