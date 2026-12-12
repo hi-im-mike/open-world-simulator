@@ -256,6 +256,7 @@ iframe { width:100%; height:min(590px,55svh); border:1px solid #c5bca3; border-r
   .place { font-size:clamp(11px,2.5cqw,12px) }
   .inn { left:17%; top:30% }
   .library { left:78%; top:25% }
+  [data-person=okafor] { left:83% }
   dialog { padding:0 14px 14px }
 }
 @media(max-width:365px) {
