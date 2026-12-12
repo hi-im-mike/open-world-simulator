@@ -7,7 +7,7 @@ const live = integrated && !query.has("replay") && !query.has("turn");
 const mobile = matchMedia("(max-width: 880px)");
 const gods = new Set(["Gaia", "Aurum", "Vulcan", "Chronos", "Fortuna"]);
 const panel = $("#panel"), details = $("#details"), directory = $("dialog");
-let frame, atlas, history, region = "home", tab = "agents", profile = "Journal", archive = "Counsel";
+let frame, atlas, chronicle, region = "home", tab = "agents", profile = "Journal", archive = "Counsel";
 let selected = /^[a-z][a-z0-9-]{0,63}$/.test(query.get("agent")) ? query.get("agent") : null;
 let following = !!selected, nearby = false, globe = false, flat = query.get("view") === "2d";
 
@@ -354,7 +354,7 @@ function visit(id) {
 }
 
 function select(id) {
-  if (!frame?.agents[id]) return;
+  if (!frame?.order.includes(id)) return;
   selected = id;
   following = true;
   profile = "Journal";
@@ -386,7 +386,7 @@ function updateHUD() {
   $("#climate").replaceChildren(icon(weather), `${atlas.season} · ${atlas.weather} · ${atlas.regions[region].biome}`);
   $("#tracking").hidden = !following;
   if (following) $("#tracking").replaceChildren(icon("follow"), `Following ${name(selected)}`, icon("close"));
-  const event = history[0];
+  const event = chronicle[0];
   $("#recent").hidden = !event;
   if (event) {
     $("#event").textContent = `${event.from} · ${event.text}`;
@@ -410,6 +410,9 @@ function show(next) {
   updateHUD();
   inspect();
   panel.scrollTop = 0;
+  if (mobile.matches && $("aside").getBoundingClientRect().top < $("header").offsetHeight) {
+    $("aside").scrollIntoView();
+  }
 }
 
 function back() {
@@ -463,7 +466,7 @@ function roster() {
   pressed(filter, nearby);
   details.append(group("line heading", el("h2", "Residents"), el("span", ids.length, "count"), filter),
     ids.length ? group("roster", ...ids.map(person)) : note(`No agents are in ${place(region)}.`));
-  const latest = history.find(divine);
+  const latest = chronicle.find(divine);
   const advice = button("", () => council("Counsel"), "advice");
   advice.append(group("eyebrow", icon("gods"), "Divine council", icon("right")));
   if (latest) {
@@ -527,9 +530,9 @@ function godsPanel() {
     details.append(divider(`Active offers · ${active.length}`));
     for (const id of active) details.append(offerCard(id));
     if (!active.length) details.append(note("No offers are open this turn."));
-    details.append(divider("Divine responses"), timeline(history.filter(divine), "No responses yet."));
+    details.append(divider("Divine responses"), timeline(chronicle.filter(divine), "No responses yet."));
   } else {
-    details.append(timeline(history, "The world chronicle begins with the first action."));
+    details.append(timeline(chronicle, "The world chronicle begins with the first action."));
   }
 }
 
@@ -614,7 +617,7 @@ function regionPanel() {
     for (const sale of atlas.market) details.append(group("line",
       group("line", swatch(sale.color), `${material(sale.material)} · ${name(sale.seller)}`), money(sale.cost)));
   }
-  details.append(divider("Local chronicle"), timeline(history.filter(e => e.region === region), "No activity here yet."));
+  details.append(divider("Local chronicle"), timeline(chronicle.filter(e => e.region === region), "No activity here yet."));
 }
 
 function inspect() {
@@ -720,6 +723,7 @@ if (!live) {
   $("#mode").href = "/";
   $("#mode span").textContent = "Go live";
 }
+$("#mode").setAttribute("aria-label", $("#mode span").textContent);
 const speedButtons = speeds.map(value => {
   const btn = button(`${value}×`, () => {
     if (!live) replay.faster();
@@ -741,8 +745,8 @@ function draw(next, playing, speed) {
   const first = !frame;
   frame = next;
   atlas = frame.atlas;
-  history = [...atlas.log].reverse();
-  if (selected && !frame.agents[selected]) {
+  chronicle = [...atlas.log].reverse();
+  if (selected && !frame.order.includes(selected)) {
     // A replay can rewind to before this agent joined.
     following = false;
     selected = null;
@@ -799,7 +803,7 @@ async function refresh() {
   try {
     const next = await read("/live");
     if (id !== generation) return;
-    if (next.turn !== frame?.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
+    if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
         next.speed !== frame.speed) draw(next);
     status.hidden = true;
   } catch (error) {
@@ -828,7 +832,7 @@ async function command(path, action) {
   try {
     const response = await fetch(`/live/${path}`, request);
     const result = await response.json();
-    if (response.status === 409) {
+    if (response.status === 409 && /stale/i.test(result.error)) {
       notify("The world advanced. Check the latest turn and retry, or pause first.", true);
     } else if (!response.ok || result.error) {
       notify(result.error || "The world declined this change.", true);
@@ -848,7 +852,12 @@ async function command(path, action) {
 if (live) {
   refresh();
 } else {
+  const requestedAgent = selected;
   await replay.seek(0);
   const requested = Number(query.get("turn"));
-  if (frame && Number.isInteger(requested) && requested > 0 && requested <= frame.total) await replay.seek(requested);
+  if (frame && Number.isInteger(requested) && requested > 0 && requested <= frame.total) {
+    selected = requestedAgent;
+    following = !!selected;
+    await replay.seek(requested);
+  }
 }

@@ -351,7 +351,8 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
   main { display: block }
   .viewport { height: clamp(410px, 57dvh, 640px) }
   main.wide .viewport { height: calc(100dvh - 112px); min-height: 360px }
-  aside { border: 0; box-shadow: none }
+  aside { border: 0; box-shadow: none; scroll-margin-top: 112px }
+  #panel :is(button, summary, input, select, textarea) { scroll-margin-top: 180px }
   #panel { overflow: visible; width: 100%; max-width: 630px; margin: auto }
   nav { position: sticky; top: 110px; background: #142731; z-index: 1; box-shadow: 0 4px 12px #03091226 }
   nav button { padding: 12px 0; flex-direction: row }
