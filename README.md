@@ -9,7 +9,26 @@ There are no model downloads, accounts, external APIs or third-party packages.
 From the repository root with Python 3.11+ and its standard `sqlite3` module:
 
 ```sh
+python3 -m simulator start
+```
+
+Open **[Watch Millbrook](http://127.0.0.1:8081/)**. Press play, step through
+turns, change speed or scrub. Select villagers to revisit a conversation. In
+Promises and Lessons, follow a turn link to the moment behind an entry. Open
+[Juniper's first site](http://127.0.0.1:8081/?turn=3&site=1), compare revisions
+at turns 7 and 19, and read [the letter to Santa](http://127.0.0.1:8081/?turn=21&letter=1).
+
+`start` also runs the [writable JSON API](http://127.0.0.1:8080/worlds) on a
+**separate** SQLite save. The viewer plays a complete in-memory engine run,
+not live API changes. Use `--port` and `--viewer-port` after `start` to change
+ports. Stop both with Ctrl-C. If you have a pinned v1 save from before site
+support, use `python3 -m simulator --db v2.sqlite3 start` to preserve it.
+
+For a terminal-only run:
+
+```sh
 python3 -m simulator demo
+python3 -m simulator demo --no-sites
 python3 -m simulator demo --world breakwater --agent pip
 python3 -m unittest -v
 ```
@@ -18,11 +37,75 @@ python3 -m unittest -v
 from Tasha that her brother can't see which end of a toy is the front. This
 creates a promise and reveals where to fulfill it. Juniper goes to the workshop,
 carves a bird with tactile clues, and later includes the result in a letter to
-Santa citing turns #2 and #4. Three people, 14 turns, six cited observations.
+Santa citing turns #2 and #5. Three people, 21 turns, six cited observations.
+`--no-sites` retains the original 14-turn outing.
 
 **Breakwater Island** uses the same rules with different JSON: Pip learns
 that ferry passengers can't read the tide chart, marks the pier, then reports
 to the Harbor Council in four turns. Reports are local events, never sent.
+
+## Run or reuse just one feature
+
+**Replay only.** `python3 -m simulator watch` serves the read-only player,
+without the API. `watch --no-sites` omits publishing and its controls.
+`python3 -m simulator watch --world breakwater --agent pip` uses a plain
+location directory for Pip instead of the illustrated Millbrook map.
+`python3 -m simulator --db worlds.sqlite3 watch` opens a saved run read-only,
+loads its pinned pack and receipts, then closes SQLite. Restart to refresh;
+recordings can contain 0–512 world turns. Saved runs keep their own permissions.
+
+- [Replay adapter](simulator/replay.py): `recording(world, agent, database=...)`
+  returns `total` and `frame(turn)`. The request `GET /replay/3` reconstructs
+  only that agent's first three world turns. No future observations or latest
+  checkpoint are sent. Total duration and the public cast/places are known;
+  seeking ahead is intentionally allowed.
+- [Player](simulator/web/player.js): an independent browser module with no
+  simulator, DOM, art or site dependencies. `player(read, draw, onError)` takes
+  an async `read(turn, signal)` returning `{turn, total, ...yourData}` and
+  `draw(frame, playing, speed)`. Call `seek(0)`, `toggle()`, `pause()`,
+  `step(1)` or `faster()`. Example for a different story:
+
+  ```js
+  import {player} from "./simulator/web/player.js";
+  const scenes = ["Dock", "Ferry", "Lighthouse"];
+  const story = player(async turn => ({turn, total: 2, place: scenes[turn]}),
+                       frame => console.log(frame.place), console.error);
+  await story.seek(0);
+  story.toggle();
+  ```
+
+  The [journal UI](simulator/web/watch.js) uses the richer simulator frames
+  (see `/replay/0` and `/replay/3`) and [Millbrook art](simulator/web/millbrook.js).
+  Replace the scene's `draw(frame, speed)`, `portrait(id, name)` and `subtitle`
+  for custom art. No artwork or frontend code participates in the rules.
+
+**Site builder only.** Add `publish` to an agent's actions in a fresh pack.
+No server or player is required. [The builder](simulator/sites.py) offers
+`choices(memory, previous_site_or_None)` from per-person `heard` and `helped`
+turns. The engine authorizes the exact proposal, including all source turns,
+then calls `build(author, people, memory, action)` to freeze a declarative
+page. Example: choose `Field notes` from `available` to show `lesson` text,
+or select `Promises board` for open `request` and completed `outcome` entries.
+The offline policy chooses the latter. One site per world/agent; an update
+costs a turn and energy and requires new work. Turn 5 changes the promise,
+but the board still shows its old version until Juniper revises it at turn 7.
+
+**Sandbox only.** No simulator, API, viewer or build step is required:
+
+```sh
+python3 -m simulator.preview < examples/harbor-page.json > harbor.html
+```
+
+Open the generated local file. [The renderer](simulator/preview.py) also
+provides `standalone(page)` for a self-contained document and `render(page)`
+for use **only** as `srcdoc` of an iframe with `sandbox=""`. Input:
+[`{title, author, theme, sections: [{heading, items: [{name, text, source}]}]}`](examples/harbor-page.json).
+Text fields are 1–500 characters, `theme` is `pine` or `berry`, `source` is a
+positive turn, with 1–4 sections and 1–64 items per section. Other fields
+are rejected. Standalone input is not proof of provenance: the engine checks
+evidence for agent actions. Text is escaped, never evaluated. Previews have
+no script permissions, same-origin access, forms, remote assets or network
+access. There is no hosting, arbitrary HTML/CSS or outbound publishing.
 
 ## Save, stop and continue
 
@@ -96,10 +179,11 @@ permissions, inject a memory or supply a letter's contents.
 
 ### Where configuration ends
 
-- JSON controls the above data and which of five verbs each agent can use.
+- JSON controls the above data and which of six verbs each agent can use.
   `travel` goes to any other place; `listen` learns once from a local person;
   `help` fulfills that promise at `helpAt`; `report` cites all unreported
-  completed work at `post`; `rest` restores energy. Removing required verbs
+  completed work at `post`; `rest` restores energy; optional `publish`
+  creates or revises the agent's local page. Removing required verbs
   can leave an agent unable to finish.
 - [The engine](simulator/engine.py) fixes the rules, effects, report format and
   policy: keep promises, prefer nearby conversations, then report. Each
@@ -111,5 +195,5 @@ permissions, inject a memory or supply a letter's contents.
   free-form reasoning. Mission text doesn't program the policy. New memory
   models, shared resources or cross-world communication require changes to
   the engine and [storage service](simulator/service.py). There is no
-  real-time scheduler, UI, authentication or hosted component. Loopback is
+  real-time scheduler, authentication or hosted component. Loopback is
   for trusted local use; world scoping is not an access-control system.
