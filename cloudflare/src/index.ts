@@ -54,13 +54,14 @@ async function isOwner(request: Request, env: Env) {
 
 function viewer(env: Env) {
   if (!env.OWS_AZURE_SAS?.trim() ||
-      !/^https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/[a-z0-9-]{3,63}$/.test(env.OWS_AZURE_CONTAINER_URL)) {
+      !/^https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/[a-z0-9-]{3,63}\/?$/.test(env.OWS_AZURE_CONTAINER_URL)) {
     throw new Error("Azure storage is not configured");
   }
   return env.WORLD.getByName(WORLD);
 }
 
 function unavailable() {
+  console.error(JSON.stringify({ message: "Atlas viewer unavailable" }));
   return new Response("Viewer unavailable", { status: 503 });
 }
 
@@ -106,7 +107,7 @@ export default {
     // A read renews sleepAfter (or cold-starts the same instance) without unpausing it.
     try {
       const status = await viewer(env).fetch(`${ORIGIN}/live/status`);
-      await status.body?.cancel();
+      await status.body?.pipeTo(new WritableStream());
       if (status.ok) return;
     } catch {
       // Never relay SDK or storage errors into cron logs.

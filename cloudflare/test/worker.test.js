@@ -1,6 +1,14 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import worker from "../src/index";
+import worker, { Atlas } from "../src/index";
+
+// Exercise the actual subclass without starting Docker or reaching Azure.
+vi.mock("@cloudflare/containers", () => ({
+  Container: class {
+    constructor(_ctx, env) { this.env = env; }
+    containerFetch = vi.fn();
+  },
+}));
 
 const origin = "https://world.mikegulik.com";
 const issuer = "https://example.cloudflareaccess.com";
@@ -43,6 +51,18 @@ function visit(token, { url = `${origin}/live?agent=mei`, headers, ...init } = {
     ...init, headers: { "Cf-Access-Jwt-Assertion": token, ...headers },
   }), bindings);
 }
+
+it("pins 8081 and passes only simulator settings to the container", async () => {
+  const atlas = new Atlas({}, env);
+  const request = new Request(origin, { headers: { "cf-container-target-port": "8084" } });
+  await atlas.fetch(request);
+  expect(atlas.containerFetch).toHaveBeenCalledWith(request, 8081);
+  expect(atlas.envVars).toEqual({
+    OWS_WORLD: "millbrook-atlas", OWS_STORAGE: "azure", OWS_MODEL: "off",
+    OWS_PUBLIC_ORIGIN: origin, OWS_AZURE_CONTAINER_URL: env.OWS_AZURE_CONTAINER_URL,
+    OWS_AZURE_SAS: env.OWS_AZURE_SAS,
+  });
+});
 
 it("fails closed without a signed owner assertion for this exact app", async () => {
   const wrongKey = await generateKeyPair("RS256");
@@ -103,6 +123,7 @@ it("keeps the same named viewer alive without changing simulation state", async 
 });
 
 it("does not start with missing storage or relay internal failures", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
   for (const change of [{ OWS_AZURE_SAS: "" }, { OWS_AZURE_CONTAINER_URL: "https://example.org/world" }]) {
     expect((await visit(owner, {}, { ...env, ...change })).status).toBe(503);
   }
@@ -110,4 +131,6 @@ it("does not start with missing storage or relay internal failures", async () =>
   upstream.mockResolvedValueOnce(new Response("internal details", { status: 500 }));
   upstream.mockRejectedValueOnce(new Error("internal details"));
   for (let i = 0; i < 2; i++) expect(await (await visit(owner)).text()).toBe("Viewer unavailable");
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/internal details|synthetic/);
+  log.mockRestore();
 });
