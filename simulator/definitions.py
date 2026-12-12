@@ -33,7 +33,118 @@ def fields(obj, keys, text_keys):
                 f"expected non-empty text up to 500 characters for {key}")
 
 
+AVATARS = ("juniper", "tasha", "okafor", "mei")
+COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def distinct(value, allowed, label):
+    require(isinstance(value, list) and all(isinstance(v, str) for v in value)
+            and len(value) == len(set(value)), f"{label} must be a list of distinct names")
+    unknown = [v for v in value if v not in allowed]
+    require(not unknown, f"unknown {label}: {', '.join(unknown)} (choose from {', '.join(allowed)})")
+
+
+def validate_persona(world, pid, persona):
+    """A village agent profile. Anything it can do comes from these fields, not code."""
+    from . import village
+
+    require(isinstance(pid, str) and IDENTIFIER.fullmatch(pid), f"invalid persona id: {pid!r}")
+    label = f"persona {pid}"
+    require(isinstance(persona, dict), f"{label} must be an object")
+    required = {"name", "role", "goal", "start", "skills", "actions", "modify_world"}
+    optional = {"requests", "avatar", "color"}
+    missing, extra = required - persona.keys(), persona.keys() - required - optional
+    require(not missing, f"{label} is missing {', '.join(sorted(missing))}")
+    require(not extra, f"{label} has unknown fields: {', '.join(sorted(extra))}")
+    for key, limit in (("name", 60), ("role", 120), ("goal", 500)):
+        value = persona[key]
+        require(isinstance(value, str) and value.strip() and len(value) <= limit,
+                f"{label} {key} must be 1-{limit} characters")
+    require(persona["start"] in world["places"], f"{label} starts at unknown place {persona['start']!r}")
+    distinct(persona["skills"], village.STEPS, f"{label} skills")
+    distinct(persona["actions"], village.BASE_ACTIONS, f"{label} actions")
+    distinct(persona["modify_world"], village.MODIFY_OPS, f"{label} modify_world operations")
+    for skill in persona["skills"]:
+        actions, ops = village.requirements(skill)
+        lacking = sorted(actions - set(persona["actions"])) + sorted(ops - set(persona["modify_world"]))
+        require(not lacking, f"{label} skill {skill!r} also needs {', '.join(lacking)}")
+    entries = persona.get("requests", [])
+    require(isinstance(entries, list), f"{label} requests must be a list")
+    if entries:
+        require("request" in persona["actions"], f"{label} has requests but not the request action")
+    for entry in entries:
+        entry = {"need": entry} if isinstance(entry, str) else entry
+        require(isinstance(entry, dict) and set(entry) in ({"need"}, {"need", "after"}),
+                f"{label} requests are need ids or {{\"need\", \"after\"}}")
+        for key in entry.values():
+            require(key in world["needs"], f"{label} requests unknown need {key!r}")
+    if "avatar" in persona:
+        require(persona["avatar"] in AVATARS, f"{label} avatar must be one of {', '.join(AVATARS)} or omitted")
+    if "color" in persona:
+        require(isinstance(persona["color"], str) and COLOR.fullmatch(persona["color"]),
+                f"{label} color must look like #a33930")
+
+
+def validate_village(world):
+    from . import designs, village
+
+    fields(world, "format version minutesPerTurn places post agents needs", "id name recipient")
+    require(IDENTIFIER.fullmatch(world["id"]), "invalid world id")
+    require(type(world["version"]) is int and world["version"] >= 1, "invalid version")
+    minutes = world["minutesPerTurn"]
+    require(type(minutes) is int and 1 <= minutes <= 1440, "invalid minutesPerTurn")
+    for key in ("places", "agents", "needs"):
+        items = world[key]
+        require(isinstance(items, dict) and 1 <= len(items) <= 64, f"expected 1–64 {key}")
+        require(all(IDENTIFIER.fullmatch(k) for k in items), f"invalid id in {key}")
+
+    def number_pair(value, low, high, label):
+        require(isinstance(value, list) and len(value) == 2 and
+                all(type(v) in (int, float) and low <= v <= high for v in value), label)
+
+    for key, place in world["places"].items():
+        require(isinstance(place, dict) and {"name", "at", "size"} <= place.keys() <= {"name", "at", "size", "crafting"},
+                f"place {key} needs name, at and size (crafting optional)")
+        require(isinstance(place["name"], str) and place["name"].strip(), f"place {key} needs a name")
+        number_pair(place["at"], -50, 50, f"place {key} at must be [x, z] within ±50 m")
+        number_pair(place["size"], 1, 20, f"place {key} size must be [width, depth] of 1–20 m")
+        require(type(place.get("crafting", False)) is bool, f"place {key} crafting must be true or false")
+    require(world["post"] in world["places"], f"unknown place: {world['post']}")
+    for key, need in world["needs"].items():
+        fields(need, "place function steps", "title brief outcome")
+        require(need["place"] in world["places"], f"need {key} has unknown place {need['place']!r}")
+        require(need["function"] in designs.FUNCTIONS,
+                f"need {key} function must be one of {', '.join(designs.FUNCTIONS)}")
+        steps = need["steps"]
+        require(isinstance(steps, list) and 1 <= len(steps) <= 8 and steps[0] == "build"
+                and steps.count("build") == 1, f"need {key} steps start with one build, 1–8 steps")
+        verbs = designs.FUNCTIONS[need["function"]]["verbs"]
+        for step in steps[1:]:
+            require(step in ("report", "arrange", "remove") or step in verbs,
+                    f"need {key} step {step!r} isn't something a {need['function']} supports")
+    require(any(p.get("crafting") for p in world["places"].values()), "at least one place must allow crafting")
+    for pid, persona in world["agents"].items():
+        validate_persona(world, pid, persona)
+
+
+def load_persona(path, worlds):
+    """A persona file: {"world": ..., "id": ..., plus profile fields}."""
+    persona = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    require(isinstance(persona, dict), f"{path}: expected an object")
+    world, pid = persona.pop("world", None), persona.pop("id", None)
+    require(world in worlds and worlds[world].get("format") == "village",
+            f"{path}: world must name a village world ({', '.join(k for k, w in worlds.items() if w.get('format') == 'village')})")
+    try:
+        validate_persona(worlds[world], pid, persona)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return world, pid, persona
+
+
 def validate(world):
+    if isinstance(world, dict) and world.get("format") == "village":
+        validate_village(world)
+        return
     fields(world, "version minutesPerTurn places post agents people", "id name recipient")
     require(IDENTIFIER.fullmatch(world["id"]), "invalid world id")
     require(type(world["version"]) is int and world["version"] >= 1, "invalid version")

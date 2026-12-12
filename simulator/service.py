@@ -5,7 +5,7 @@ import re
 import sqlite3
 
 from . import engine
-from .definitions import DEFAULT_WORLDS, load_worlds
+from .definitions import DEFAULT_WORLDS, load_worlds, validate_persona
 
 
 SCHEMA = """
@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS events (
     UNIQUE (world, agent, action_id),
     FOREIGN KEY (world, agent) REFERENCES agents
 );
+CREATE TABLE IF NOT EXISTS shared (
+    world TEXT PRIMARY KEY REFERENCES worlds, state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS roster (
+    world TEXT REFERENCES worlds, agent TEXT, profile TEXT NOT NULL, joined INTEGER NOT NULL,
+    PRIMARY KEY (world, agent)
+);
 """
 
 
@@ -32,6 +39,8 @@ class NotFound(LookupError):
 
 
 class Service:
+    meshes = None  # optional Meshes; new designs are queued for a GLB after their commit
+
     def __init__(self, database, directory=DEFAULT_WORLDS, *, allow_sites=True):
         self._worlds = load_worlds(directory)
         if not allow_sites:
@@ -63,25 +72,147 @@ class Service:
                 raise ValueError(f"{key} changed; use a new world id or a fresh database")
             return
         self.db.execute("INSERT INTO worlds(world, definition) VALUES (?, ?)", (key, definition))
+        if self.is_village(key):
+            from . import village
+            self.db.execute("INSERT INTO shared VALUES (?, ?)", (key, json.dumps(village.initial_shared())))
+            for agent, profile in world["agents"].items():
+                self.db.execute("INSERT INTO agents VALUES (?, ?, ?)",
+                                (key, agent, json.dumps(village.initial_state(profile))))
+                self.db.execute("INSERT INTO roster VALUES (?, ?, ?, 0)", (key, agent, json.dumps(profile)))
+            return
         for agent, profile in world["agents"].items():
             state = json.dumps(engine.initial_state(profile))
             self.db.execute("INSERT INTO agents VALUES (?, ?, ?)", (key, agent, state))
 
+    def is_village(self, world):
+        return self._worlds.get(world, {}).get("format") == "village"
+
+    def pack(self, world):
+        return self._worlds[world]
+
     def catalog(self):
-        return [{"id": key, "name": world["name"], "version": world["version"],
-                 "agents": list(world["agents"])} for key, world in self._worlds.items()]
+        out = []
+        for key, world in self._worlds.items():
+            entry = {"id": key, "name": world["name"], "version": world["version"],
+                     "agents": list(world["agents"])}
+            if self.is_village(key):
+                entry["format"] = "village"
+                entry["agents"] = list(self.roster(key)[0])
+            out.append(entry)
+        return out
 
     def turn(self, world):
         return self.db.execute("SELECT turn FROM worlds WHERE world=?", (world,)).fetchone()[0]
 
     def _checkpoint(self, world, agent):
-        if world not in self._worlds or agent not in self._worlds[world]["agents"]:
+        if world not in self._worlds:
             raise NotFound("unknown world or agent")
-        turn, state = self.db.execute(
+        if not self.is_village(world) and agent not in self._worlds[world]["agents"]:
+            raise NotFound("unknown world or agent")
+        row = self.db.execute(
             "SELECT turn, state FROM worlds JOIN agents USING(world) WHERE world=? AND agent=?",
             (world, agent),
         ).fetchone()
+        if not row:
+            raise NotFound("unknown world or agent")
+        turn, state = row
         return turn, json.loads(state)
+
+    # ---- village storage -----------------------------------------------------------------
+
+    def roster(self, world):
+        """Agents in join order, with the world turn each joined."""
+        rows = self.db.execute(
+            "SELECT agent, profile, joined FROM roster WHERE world=? ORDER BY joined, rowid", (world,)
+        ).fetchall()
+        return {a: json.loads(p) for a, p, _ in rows}, {a: j for a, _, j in rows}
+
+    def _village(self, world):
+        turn = self.turn(world)
+        roster, joined = self.roster(world)
+        shared = json.loads(self.db.execute("SELECT state FROM shared WHERE world=?", (world,)).fetchone()[0])
+        states = {a: json.loads(s) for a, s in self.db.execute(
+            "SELECT agent, state FROM agents WHERE world=?", (world,))}
+        return turn, roster, joined, shared, states
+
+    def _moments(self, world, turns):
+        if not turns:
+            return {}
+        marks = ",".join("?" * len(turns))
+        rows = self.db.execute(f"SELECT turn, receipt FROM events WHERE world=? AND turn IN ({marks})",
+                               (world, *sorted(turns))).fetchall()
+        return {turn: json.loads(receipt) for turn, receipt in rows}
+
+    def village_data(self, world, *, history=30):
+        """One consistent read of a village: state, recent journals and the moments they cite."""
+        with self.db:
+            self.db.execute("BEGIN")
+            turn, roster, joined, shared, states = self._village(world)
+            journals = {agent: [json.loads(r[0]) for r in self.db.execute(
+                "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT ?",
+                (world, agent, history))][::-1] for agent in roster}
+            wanted = {n for journal in journals.values() for e in journal for n in e["sources"]}
+            letters = {s["lastReport"] for s in states.values() if s.get("lastReport")}
+            moments = self._moments(world, wanted | letters)
+            cited = {n for t in letters if t in moments for n in moments[t]["sources"]}
+            moments.update(self._moments(world, cited - moments.keys()))
+        return {"turn": turn, "roster": roster, "joined": joined, "shared": shared, "states": states,
+                "journals": journals, "moments": moments}
+
+    def public(self, world):
+        """What every viewer may see: no journals, inboxes or sites."""
+        from . import village
+        with self.db:
+            self.db.execute("BEGIN")
+            turn, roster, joined, shared, states = self._village(world)
+        pack = self._worlds[world]
+        return {"world": world, "worldName": pack["name"], "turn": turn, "minutes": turn * pack["minutesPerTurn"],
+                "places": pack["places"], **village.public(pack, roster, joined, shared, states, turn)}
+
+    def frame(self, world, focus=None, *, history=30):
+        """Public village state plus one agent's private journal, inbox, site and latest letter."""
+        from . import village
+        return village.view(self._worlds[world], self.village_data(world, history=history), focus)
+
+    def join(self, world, agent, profile):
+        """Add a persona to a running village as a world event. Rejoining with the same profile is a no-op."""
+        if not self.is_village(world):
+            raise NotFound("personas join village worlds only")
+        from . import village
+        validate_persona(self._worlds[world], agent, profile)
+        pack = self._worlds[world]
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT profile FROM roster WHERE world=? AND agent=?", (world, agent)).fetchone()
+            if row:
+                if json.loads(row[0]) != profile:
+                    raise engine.Refused(f"{agent} is already in {world} with a different profile; use a new id")
+                return None
+            turn = self.turn(world) + 1
+            command = {"id": f"join-{agent}", "version": turn - 1, "action": {"type": "join", "profile": profile}}
+            receipt = {
+                "world": world, "agent": agent, "id": command["id"], "version": turn,
+                "minutes": turn * pack["minutesPerTurn"], "location": profile["start"],
+                "action": {"type": "join"}, "sources": [],
+                "text": village.arrival(pack, profile),
+            }
+            self.db.execute("INSERT INTO agents VALUES (?, ?, ?)",
+                            (world, agent, json.dumps(village.initial_state(profile))))
+            self.db.execute("INSERT INTO roster VALUES (?, ?, ?, ?)", (world, agent, json.dumps(profile), turn))
+            self.db.execute("UPDATE worlds SET turn=? WHERE world=?", (turn, world))
+            self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
+                            (world, agent, turn, command["id"], json.dumps(command, sort_keys=True), json.dumps(receipt)))
+            return receipt
+
+    def menu(self, world, agent):
+        from . import village
+        with self.db:
+            self.db.execute("BEGIN")
+            self._checkpoint(world, agent)
+            _, roster, _, shared, states = self._village(world)
+        return village.menu(self._worlds[world], roster, shared, agent, states[agent])
+
+    # ---- shared --------------------------------------------------------------------------
 
     def snapshot(self, world, agent, *, history=5):
         with self.db:
@@ -91,7 +222,25 @@ class Service:
                 "SELECT receipt FROM events WHERE world=? AND agent=? ORDER BY turn DESC LIMIT ?",
                 (world, agent, history),
             ).fetchall()
+            if self.is_village(world):
+                village_state = self._village(world)
         pack = self._worlds[world]
+        if self.is_village(world):
+            from . import village
+            _, roster, joined, shared, states = village_state
+            profile = roster[agent]
+            choices, reason = village.menu(pack, roster, shared, agent, state)
+            return {
+                "world": world, "agent": agent, "format": "village", "version": turn,
+                "minutes": turn * pack["minutesPerTurn"], "worldName": pack["name"], "maxEnergy": village.MAX_ENERGY,
+                "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
+                "start": profile["start"], "canPublish": "publish" in profile["actions"], **state,
+                "places": pack["places"], "post": pack["post"], "recipient": pack["recipient"],
+                "inbox": [m for m in shared["messages"] if m["to"] == agent][-history:],
+                "village": village.public(pack, roster, joined, shared, states, turn),
+                "available": choices, "waiting": reason or None,
+                "recent": [json.loads(row[0]) for row in recent],
+            }
         profile = pack["agents"][agent]
         return {
             "world": world, "agent": agent, "version": turn, "minutes": turn * pack["minutesPerTurn"],
@@ -123,6 +272,7 @@ class Service:
             raise ValueError("expected id, non-negative integer version and action object")
 
         request = json.dumps(command, sort_keys=True)
+        created = None
         with self.db:
             # Take the write lock before reading the version or checking retries.
             self.db.execute("BEGIN IMMEDIATE")
@@ -140,7 +290,21 @@ class Service:
 
             pack = self._worlds[world]
             turn += 1
-            outcome = engine.resolve(pack, pack["agents"][agent], state, command["action"], turn)
+            if self.is_village(world):
+                from . import village
+                _, roster, _, shared, states = self._village(world)
+                before = {a: json.dumps(s, sort_keys=True) for a, s in states.items()}
+                outcome = village.resolve(pack, roster, shared, states, agent, command["action"], turn)
+                state = states[agent]
+                self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
+                for other, other_state in states.items():
+                    if other != agent and json.dumps(other_state, sort_keys=True) != before[other]:
+                        self.db.execute("UPDATE agents SET state=? WHERE world=? AND agent=?",
+                                        (json.dumps(other_state), world, other))
+                if command["action"].get("op") == "create":
+                    created = shared["objects"][shared["tasks"][command["action"]["task"]]["object"]]["design"]
+            else:
+                outcome = engine.resolve(pack, pack["agents"][agent], state, command["action"], turn)
             receipt = {
                 "world": world, "agent": agent, "id": command["id"], "version": turn,
                 "minutes": turn * pack["minutesPerTurn"], "location": state["location"], **outcome,
@@ -152,4 +316,6 @@ class Service:
                             (json.dumps(state), world, agent))
             self.db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
                             (world, agent, turn, command["id"], request, json.dumps(receipt)))
-            return receipt
+        if created and self.meshes:
+            self.meshes.request(created)
+        return receipt

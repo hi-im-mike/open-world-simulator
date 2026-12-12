@@ -11,6 +11,7 @@ from .service import NotFound
 
 
 ROUTE = re.compile(r"/worlds/([^/]+)/agents/([^/]+)(?:/(actions|events/([0-9]{1,18})))?")
+VILLAGE = re.compile(r"/worlds/([^/]+)/village")
 
 
 class LocalServer(HTTPServer):
@@ -41,6 +42,9 @@ class Handler(BaseHTTPRequestHandler):
         service = self.server.service
         if self.command == "GET" and self.path == "/worlds":
             return service.catalog()
+        shared = VILLAGE.fullmatch(self.path)
+        if self.command == "GET" and shared and service.is_village(shared[1]):
+            return service.public(shared[1])
         match = ROUTE.fullmatch(self.path)
         if not match:
             raise NotFound("unknown route")
@@ -50,6 +54,8 @@ class Handler(BaseHTTPRequestHandler):
                 return service.event(world, agent, int(turn))
             if not resource:
                 view = service.snapshot(world, agent)
+                if view.get("format") == "village":
+                    return {**view, "suggested": view["available"][0] if view["available"] else None}
                 return {**view, "suggested": choose(view)}
         if self.command == "POST" and resource == "actions":
             if self.headers.get_content_type() != "application/json":

@@ -1,0 +1,99 @@
+{
+  "id": "living-millbrook",
+  "format": "village",
+  "version": 1,
+  "name": "Living Millbrook",
+  "minutesPerTurn": 15,
+  "recipient": "Santa",
+  "post": "postbox",
+  "places": {
+    "inn": {"name": "The Pinecone Inn", "at": [-9, -4], "size": [5, 4]},
+    "library": {"name": "Millbrook Library", "at": [3, -8], "size": [6, 4]},
+    "workshop": {"name": "Okafor's Hardware", "at": [10, 3], "size": [5, 5], "crafting": true},
+    "pantry": {"name": "Community Pantry", "at": [0, 7], "size": [6, 4]},
+    "postbox": {"name": "North Pole Post Box", "at": [-11, 7], "size": [3, 3]}
+  },
+  "needs": {
+    "pickup-shelf": {
+      "title": "Evening pickup shelf",
+      "brief": "A sturdy shelf outside the library where neighbors who work until closing can collect their pantry parcels.",
+      "place": "library",
+      "function": "shelf",
+      "steps": ["build", "stock", "collect", "report"],
+      "outcome": "The late shift collected their parcels after the pantry closed. Ask when a gift is welcome, not just what to give."
+    },
+    "repair-table": {
+      "title": "Free repair table",
+      "brief": "A wide table at the pantry where families can bring broken toys and mend them together.",
+      "place": "pantry",
+      "function": "table",
+      "steps": ["build", "repair", "report"],
+      "outcome": "Families stopped for repairs and one stayed to teach us how to mend a drum."
+    },
+    "tactile-bird": {
+      "title": "Wooden bird you can feel",
+      "brief": "A wooden bird with a raised beak and a ridged tail, so a child who can't see can tell which end is the front.",
+      "place": "inn",
+      "function": "toy",
+      "steps": ["build", "play", "report"],
+      "outcome": "Tasha's brother flew the little bird beak-first on his first try. Build clues into toys you can feel."
+    },
+    "lantern-post": {
+      "title": "Lantern by the post box",
+      "brief": "A tall lantern so late letters and deliveries can find the post box after dark.",
+      "place": "postbox",
+      "function": "lamp",
+      "steps": ["build", "light", "report"],
+      "outcome": "Evening couriers found the post box in the snow without knocking on doors."
+    }
+  },
+  "agents": {
+    "juniper": {
+      "name": "Juniper Pinecone",
+      "role": "Santa's workshop elf",
+      "goal": "Notice how neighbors help one another and write home about it.",
+      "start": "inn",
+      "skills": ["report"],
+      "actions": ["travel", "rest", "claim", "report", "publish"],
+      "modify_world": [],
+      "avatar": "juniper",
+      "color": "#a33930"
+    },
+    "mei": {
+      "name": "Mei",
+      "role": "Pantry organizer",
+      "goal": "Make sure neighbors who work late still get their parcels.",
+      "start": "pantry",
+      "skills": ["stock"],
+      "actions": ["travel", "rest", "request", "claim"],
+      "modify_world": ["use"],
+      "requests": ["pickup-shelf"],
+      "avatar": "mei",
+      "color": "#2f5d8a"
+    },
+    "okafor": {
+      "name": "Mr. Okafor",
+      "role": "Hardware store maker",
+      "goal": "Build what the village asks for, and start free repair days.",
+      "start": "workshop",
+      "skills": ["build", "repair", "arrange", "remove"],
+      "actions": ["travel", "rest", "request", "claim"],
+      "modify_world": ["create", "place", "move", "rotate", "use", "remove"],
+      "requests": [{"need": "repair-table", "after": "pickup-shelf"}],
+      "avatar": "okafor",
+      "color": "#d49a2a"
+    },
+    "tasha": {
+      "name": "Tasha",
+      "role": "Big sister",
+      "goal": "Find toys and places her brother can enjoy by touch.",
+      "start": "library",
+      "skills": ["collect", "play"],
+      "actions": ["travel", "rest", "request", "claim"],
+      "modify_world": ["use"],
+      "requests": [{"need": "tactile-bird", "after": "pickup-shelf"}],
+      "avatar": "tasha",
+      "color": "#6d4c8f"
+    }
+  }
+}

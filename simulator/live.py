@@ -1,11 +1,11 @@
-"""Paced decisions on the API server's thread; only local inference runs off-thread."""
+"""Paced decisions on the API server's thread; only local inference and design run off-thread."""
 
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import engine, ollama
+from . import designs, engine, ollama, village
 
 
 def menu(view):
@@ -143,3 +143,235 @@ class Live:
                 # A concurrent CLI writer won the version race. Never replay a stale choice.
                 pass
             self.refresh()
+
+
+# ---- villages: several agents on one clock --------------------------------------------------
+
+def rotation(order, last):
+    """Everyone after the last actor, then the rest: each ready agent acts once per round."""
+    if last in order:
+        i = order.index(last) + 1
+        return order[i:] + order[:i]
+    return list(order)
+
+
+def rules_design(pack, task, agent):
+    """The offline designer: a valid, varied design for the request, seeded by maker and task."""
+    need = pack["needs"][task["need"]]
+    return designs.propose(need["function"], f"{agent}:{task['id']}", need["title"])
+
+
+def village_turn(service, world, last=None, *, design=rules_design, decision="Rules"):
+    """Advance one rules turn for the next ready agent. Returns the receipt, or None when settled."""
+    pack = service.pack(world)
+    data = service.village_data(world, history=0)
+    for agent in rotation(list(data["roster"]), last):
+        choices, _ = village.menu(pack, data["roster"], data["shared"], agent, data["states"][agent])
+        if not choices:
+            continue
+        action = choices[0]
+        if action.get("op") == "create":
+            action = {**action, "design": design(pack, data["shared"]["tasks"][action["task"]], agent)}
+        return service.act(world, agent, {"id": f"rules-{data['turn']}", "version": data["turn"],
+                                          "action": action}, decision=decision)
+    return None
+
+
+def settle(service, world, limit=512, **options):
+    """Run rules turns until every agent is waiting. Returns the receipts."""
+    receipts, last = [], None
+    for _ in range(limit):
+        receipt = village_turn(service, world, last, **options)
+        if receipt is None:
+            break
+        receipts.append(receipt)
+        last = receipt["agent"]
+    return receipts
+
+
+class VillageLive:
+    """Paced round-robin scheduler for a village.
+
+    One clock, one accepted action per turn. Local model decisions (one at a time) and design
+    jobs (a fixed number of benches) run off the server thread, however many agents join. An
+    agent that is waiting or designing is skipped, so it never holds up the others; a decision
+    prepared for an older turn is discarded.
+    """
+
+    def __init__(self, service, world, *, interval=5, desktop=False, select=ollama.select,
+                 design=ollama.design, meshes=None, benches=1, attempts=3):
+        self.service, self.world, self.pack = service, world, service.pack(world)
+        self.interval, self.timeout = interval, 20
+        self.select, self.design, self.desktop, self.meshes = select, design, desktop, meshes
+        self.benches, self.attempts = benches, attempts
+        self.lock = Lock()
+        self.paused = False
+        self.worker = self.pending = None
+        self.last = None
+        self.model = "waiting"
+        self.drafts, self.notes = {}, {}
+        self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
+        self.refresh()
+        if meshes:
+            for obj in self.data["shared"]["objects"].values():
+                meshes.request(obj["design"])
+        self.next_at = monotonic() + interval
+
+    def refresh(self):
+        self.data = self.service.village_data(self.world)
+        self.pub = village.public(self.pack, self.data["roster"], self.data["joined"], self.data["shared"],
+                                  self.data["states"], self.data["turn"])
+        self.last = self.last or next((e["agent"] for j in self.data["journals"].values() for e in j
+                                       if e["version"] == self.data["turn"]), None)
+
+    def status(self, paused=None):
+        with self.lock:
+            if paused is not None and paused != self.paused:
+                self.paused = paused
+                self.pending = None  # discard any late prediction, even across pause/resume
+                self.next_at = monotonic() + self.interval
+            return {"protocol": "millbrook-live-1", "paused": self.paused, "world": self.world,
+                    "model": self.model, "turn": self.data["turn"]}
+
+    def read(self, focus=None):
+        with self.lock:
+            frame = village.view(self.pack, self.data, focus, self.pub)
+            frame["agents"] = {k: {**v} for k, v in frame["agents"].items()}
+            for agent, note in self.notes.items():
+                if agent in frame["agents"]:
+                    frame["agents"][agent]["note"] = note
+            thinking = self.pending is not None and self.pending[3] is not None and not self.pending[3].done()
+            designing = sorted(a for (a, _), job in self.drafts.items() if not job.done())
+            return {**frame, "paused": self.paused, "model": self.model, "thinking": thinking,
+                    "designing": designing, "next": self.pending[0] if self.pending else None}
+
+    def brief(self, agent, task):
+        need = self.pack["needs"][task["need"]]
+        profile = self.data["roster"][agent]
+        return {"title": need["title"], "brief": need["brief"], "function": need["function"],
+                "maker": f"{profile['name']}, {profile['role']}",
+                "max": list(designs.FUNCTIONS[need["function"]]["max"])}
+
+    def draft(self, agent, task):
+        """Design job: ask the model, check, try the mesh, retry with the reason, else use rules."""
+        brief = self.brief(agent, task)
+        feedback, reason = None, "disabled"
+        for _ in range(self.attempts):
+            raw, reason = self.design(brief, feedback=feedback, desktop=self.desktop)
+            if raw is None:
+                break
+            try:
+                proposal = designs.canonical({**raw, "function": brief["function"]}, brief["function"])
+            except designs.DesignError as exc:
+                feedback = {"design": raw, "reason": str(exc)}
+                continue
+            status, problem = self.meshes.build(proposal) if self.meshes else ("unavailable", "")
+            if status == "failed":
+                feedback = {"design": raw, "reason": problem}
+                continue
+            return proposal, f"Ollama · {reason} designer", status
+        proposal = rules_design(self.pack, task, agent)
+        status = self.meshes.build(proposal)[0] if self.meshes else "unavailable"
+        note = f" after {reason}" if feedback is None else " after rejected model designs"
+        return proposal, f"Rules designer{note}", status
+
+    def _view(self, agent, choices):
+        state = self.data["states"][agent]
+        profile = self.data["roster"][agent]
+        claim = self.pub["agents"][agent]["claim"]
+        labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c) for c in choices]
+        return {"format": "village", "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
+                "location": state["location"], "energy": state["energy"],
+                "task": f"{claim['kind']} the {claim['title'].lower()}" if claim else None, "labels": labels}
+
+    def ready(self):
+        """The next agent in rotation with something to do now, starting design jobs on the way."""
+        shared, states = self.data["shared"], self.data["states"]
+        for agent in rotation(list(self.data["roster"]), self.last):
+            choices, _ = village.menu(self.pack, self.data["roster"], shared, agent, states[agent])
+            if not choices:
+                self.notes.pop(agent, None)
+                continue
+            first = choices[0]
+            if first.get("op") != "create":
+                self.notes.pop(agent, None)
+                return agent, choices, None
+            key = (agent, first["task"])
+            job = self.drafts.get(key)
+            if job is None:
+                if sum(not j.done() for j in self.drafts.values()) >= self.benches:
+                    self.notes[agent] = "Waiting for a free design bench"
+                    continue
+                self.drafts[key] = job = self.pool.submit(self.draft, agent, shared["tasks"][first["task"]])
+            if not job.done():
+                title = self.pack["needs"][shared["tasks"][first["task"]]["need"]]["title"].lower()
+                self.notes[agent] = f"Designing the {title}"
+                continue
+            proposal, source, _ = job.result()
+            return agent, [{**first, "design": proposal}], source
+        return None
+
+    def predict(self, agent, choices):
+        answer = Future()
+        self.deadline = deadline = monotonic() + self.timeout
+        if self.worker and self.worker.is_alive():
+            answer.set_result((None, "busy"))
+        else:
+            view, timeout = self._view(agent, choices), self.timeout
+
+            def request():
+                result = self.select(view, choices, desktop=self.desktop, timeout=timeout)
+                answer.set_result(result if monotonic() <= deadline else (None, "timed out"))
+
+            self.worker = Thread(target=request, daemon=True)
+            self.worker.start()
+        return answer
+
+    def tick(self):
+        with self.lock:
+            if self.service.turn(self.world) != self.data["turn"]:
+                self.refresh()
+                self.pending = None
+                self.next_at = monotonic() + self.interval
+            if self.paused:
+                return
+            now = monotonic()
+            if self.pending is None:
+                found = self.ready()
+                if not found:
+                    return
+                agent, choices, source = found
+                answer = self.predict(agent, choices) if len(choices) > 1 else None
+                self.pending = (agent, self.data["turn"], choices, answer, source)
+            if now < self.next_at:
+                return
+            agent, turn, choices, answer, source = self.pending
+            if answer is not None and not answer.done() and now < self.deadline:
+                return
+            index = 0
+            source = source or "Rules · required step"
+            if answer is not None:
+                selected, self.model = answer.result() if answer.done() else (None, "timed out")
+                if selected is not None:
+                    self.timeout = 12
+                    index, source = selected, f"Ollama · {self.model}"
+                else:
+                    self.timeout = 20
+                    source = f"Rules · Ollama {self.model}"
+            self.pending = None
+            self.next_at = now + self.interval
+            action = choices[index]
+            try:
+                self.service.act(self.world, agent, {"id": uuid4().hex, "version": turn, "action": action},
+                                 decision=source)
+            except engine.Refused as exc:
+                # A manual writer won the race, or a draft no longer fits. Never replay a stale choice.
+                self.notes[agent] = f"Couldn't {village.describe(self.pack, self.data['roster'], self.data['shared'], action)}: {exc}"
+            else:
+                self.last = agent
+                if action.get("op") == "create":
+                    self.drafts.pop((agent, action["task"]), None)
+            self.refresh()
+
+    def close(self):
+        self.pool.shutdown(wait=False, cancel_futures=True)
