@@ -6,7 +6,7 @@ No accounts, model downloads, external APIs or third-party packages are required
 
 ## Windows: download, extract, double-click
 
-1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/offline-worlds-c817.zip).
+1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/living-millbrook-9b4b.zip).
    In File Explorer, right-click it and choose **Extract All**. Open the extracted
    folder containing `README.md`. Don't run files from inside the ZIP.
 2. Double-click **`Start Simulator.cmd`** (shown as **Start Simulator** if
@@ -100,6 +100,71 @@ Native options: `start --interval 10` sets minimum spacing (1–60 seconds);
 routes: `GET /live` (current frame), `GET /live/status` (launcher readiness),
 and same-origin `POST /live/pause` or `/live/resume` with `X-Simulator: live`.
 Standalone `watch` has no Live routes, model or scheduler.
+
+## Millbrook Atlas: expeditions and God Mode
+
+`millbrook-atlas` is a separate save in the same database. It starts four explorers
+in an original Three.js voxel landscape. No game installation or external assets
+are needed. **Live changes the save even if you close the browser.** To run it:
+
+```sh
+python3 -m simulator start --world millbrook-atlas --interval 2
+```
+
+Or, from PowerShell in the extracted folder, use a separate Compose project and ports
+so an existing Millbrook can keep running:
+
+```powershell
+$env:OWS_WORLD = 'millbrook-atlas'
+$env:OWS_VIEWER_PORT = '38081'
+$env:OWS_API_PORT = '38084'
+docker compose -p millbrook-atlas up --build -d --wait
+Start-Process 'http://127.0.0.1:38081/'
+```
+
+Use `docker compose -p millbrook-atlas down` to stop this instance while keeping its
+volume. With no instance running you can also set `OWS_WORLD` and use the Windows
+launcher. It reopens an existing Live instance even if you change `OWS_WORLD`.
+
+**Try it.** Open **Globe**, orbit the planet and select a marker, or use the region
+directory. Select an agent to follow them across regions and inspect their journal,
+inventory, bonds and surveys. **Region** shows hidden reserves, prices and exchange
+listings. **Gods** shows petitions, active offers and the chronicle. Pause while an
+offer is open, choose **Override offer**, set a quantity, unit price, color and message,
+then resume to see the agent respond. **Architect** also lets you seed materials, change
+weather or terrain, found a settlement, and build or remove blocks. Under **Sculpt
+blocks**, select a cell on the 3D pad or enter coordinates, then confirm the edit.
+Each region has a 9 × 7 editable pad, five blocks high. Choose **2D** for a lighter map.
+
+**What drives it.** The seeded globe has 24 connected regions in six biomes, with
+detailed terrain generated only for the current region. Travel takes a turn and costs
+energy based on the route and weather. Juniper charts, Mei trades, Okafor builds
+beacons and Tasha establishes settlements. Their own surveys, rumors, inventories
+and ambitions guide their choices. They finish fieldwork once per region, then rest
+until new information arrives. Seeding a new deposit reopens completed fieldwork.
+
+Gaia and Aurum offer bounded conservation and commercial terms. With optional Ollama,
+the petitioned god and the explorers select from legal menus; offline, rules choose.
+Vulcan's recipes, Chronos's seasons and pine renewal, and Fortuna's new mineral
+discoveries are deterministic. The council is event-driven, not five always-running
+models. A quote reserves nothing: the engine checks the current stock, price, color,
+offer ID, funds and world version at acceptance. Trading uses a funded guild and
+peer consignments with freight. Crafting consumes inventory; the chosen color goes
+into the saved lamp design and optional Sculta mesh.
+
+**Extend it.** Start with `--persona examples/atlas-courier.json` before `start` to
+add Rowan. Atlas personas specify `ambition` (`discover`, `prosper`, `invent` or
+`settle`), `travel` and `rest`, and no village task skills. `place` permits blocks
+and pioneer settlements; inventors need `create` and `place`. Copy the
+[pack](worlds/millbrook-atlas.json) under a **new ID** and change `atlasSeed` for
+another planet. `GET /worlds/millbrook-atlas/agents/juniper` provides the scoped
+`expedition` observation and exact `available` actions. The local viewer is an
+omniscient controller, not a privacy boundary: keep it and the API on loopback.
+
+**Replay** in Live is a separate 512-turn sample. For your actual native history,
+run `python3 -m simulator --db worlds.sqlite3 watch --world millbrook-atlas --port 8091`.
+Saved Atlas replay includes all agents, joins and Architect interventions, including
+those made while paused. It verifies the log and uses checkpoints every 100 turns.
 
 ## Living Millbrook: a village of agents
 
@@ -303,7 +368,7 @@ without the API. `watch --no-sites` omits publishing and its controls.
 location directory for Pip instead of the illustrated Millbrook map.
 `python3 -m simulator --db worlds.sqlite3 watch` opens a saved run read-only,
 loads its pinned pack and receipts, then closes SQLite. Restart to refresh;
-recordings can contain 0–512 world turns. Saved runs keep their own permissions.
+non-Atlas recordings can contain 0–512 world turns. Saved runs keep their own permissions.
 
 - [Replay adapter](simulator/replay.py): `recording(world, agent, database=...)`
   returns `total` and `frame(turn)`. The request `GET /replay/3` reconstructs
