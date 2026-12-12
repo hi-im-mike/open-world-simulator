@@ -287,13 +287,15 @@ async function loadScene() {
     try {
       const module = await (globe ? import("./globe.js") : import("./terrain.js"));
       if (generation !== sceneGeneration) return;
-      scene = globe ? module.createGlobe(host, {onRegion: visit}) : module.createTerrain(host, {onSelect: select});
+      scene = globe ? module.createGlobe(host, {onRegion: visit}) :
+        module.createTerrain(host, {onSelect: select, onCell: pickCell});
     } catch (error) {
       if (generation === sceneGeneration) fallback(error);
       return;
     }
   }
   drawMap();
+  stackHeight();
 }
 
 host.addEventListener("webglcontextlost", event => {
@@ -409,6 +411,7 @@ function show(next) {
   expand(false);
   updateHUD();
   inspect();
+  stackHeight();
   panel.scrollTop = 0;
   if (mobile.matches && $("aside").getBoundingClientRect().top < $("header").offsetHeight) {
     $("aside").scrollIntoView();
@@ -592,18 +595,15 @@ function regionPanel() {
   const residents = here();
   if (residents.length) details.append(group("chips", ...residents.map(id => button(name(id), () => select(id), "", "agents"))));
   details.append(divider("Natural resources"));
-  if (r.discovered == null) {
-    details.append(note("Agents haven’t reached this region. Deposits are hidden until discovery."));
-  } else {
-    for (const [key, d] of Object.entries(r.deposits)) {
-      const row = resource(key, ` · ${d.stock}/${d.capacity}`);
-      const meter = el("meter");
-      meter.max = d.capacity;
-      meter.value = d.stock;
-      meter.setAttribute("aria-label", `${material(key)} stock`);
-      row.append(meter);
-      details.append(row);
-    }
+  if (r.discovered == null) details.append(note("Architect view · these deposits are still unknown to the explorers."));
+  for (const [key, d] of Object.entries(r.deposits)) {
+    const row = resource(key, ` · ${d.stock}/${d.capacity}`);
+    const meter = el("meter");
+    meter.max = d.capacity;
+    meter.value = d.stock;
+    meter.setAttribute("aria-label", `${material(key)} stock`);
+    row.append(meter);
+    details.append(row);
   }
   const neighbors = atlas.routes.filter(pair => pair.includes(region)).flat().filter(id => id !== region);
   details.append(divider("Connected regions"),
@@ -676,10 +676,20 @@ function describeOffer() {
   $("#answer button").disabled = busy || !hasOffer(id) || changed;
 }
 
+function pickCell(x, z) {
+  blocks.elements.x.value = x;
+  blocks.elements.z.value = z;
+  stackHeight();
+}
+
 function stackHeight() {
+  if (!atlas) return;
   const {x, z} = blocks.elements;
   const stack = atlas.regions[region].blocks[`${x.value},${z.value}`];
-  $("#stack").textContent = `Current height: ${stack?.length ?? 0} blocks`;
+  const active = tab === "architect" && blocks.parentElement.open;
+  scene?.selectCell?.(active ? {x: x.valueAsNumber, z: z.valueAsNumber} : null);
+  $("#stack").textContent = `Current height: ${stack?.length ?? 0} ${stack?.length === 1 ? "block" : "blocks"}.`
+    + (scene?.selectCell ? " Pick a square on the highlighted grid or enter coordinates." : "");
 }
 
 function updateForms() {
@@ -698,6 +708,10 @@ function updateForms() {
 
 answer.elements.agent.onchange = fillOffer;
 blocks.oninput = stackHeight;
+blocks.parentElement.ontoggle = () => {
+  if (blocks.parentElement.open) mapMode(false);
+  stackHeight();
+};
 for (const form of document.querySelectorAll("#architect form")) {
   form.onsubmit = event => {
     event.preventDefault();
