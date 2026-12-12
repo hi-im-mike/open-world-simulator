@@ -524,6 +524,16 @@ function godsPanel() {
   details.append(el("h2", "Divine council"),
     tabs(["Counsel", "Chronicle"], archive, value => archive = value));
   if (archive === "Counsel") {
+    if (live) {
+      const hold = el("input");
+      hold.type = "checkbox";
+      hold.checked = frame.pauseOnOffer;
+      hold.onchange = () => command(hold.checked ? "hold" : "auto");
+      const label = el("label", "Pause on offer", "line");
+      label.title = "Stop the live clock when the council answers. Resume to let the agent decide.";
+      label.append(hold);
+      details.append(label);
+    }
     const pending = frame.order.filter(id => atlas.people[id].petition);
     for (const id of pending) {
       const p = atlas.people[id];
@@ -818,7 +828,8 @@ async function refresh() {
     const next = await read("/live");
     if (id !== generation) return;
     if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
-        next.speed !== frame.speed) draw(next);
+        next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer ||
+        Object.values(next.objects).some(obj => obj.meshStatus !== frame.objects[obj.id]?.meshStatus)) draw(next);
     status.hidden = true;
   } catch (error) {
     if (id !== generation) return;

@@ -182,6 +182,22 @@ class AtlasTests(unittest.TestCase):
         for context in (council, explorer):
             self.assertNotIn("Celestial Glass", json.dumps(context))
 
+    def test_pause_on_offer_stops_before_acceptance_even_at_zero_interval(self):
+        self.until("mei", "decree")
+        live = VillageLive(self.s, WORLD, interval=0, select=lambda *args, **kwargs: (0, "test"))
+        self.addCleanup(live.close)
+        live.status(pause_on_offer=True)
+        deadline = monotonic() + 3
+        while not live.paused and monotonic() < deadline:
+            live.tick()
+        self.assertTrue(live.paused)
+        self.assertIsNotNone(live.read()["atlas"]["people"]["mei"]["offer"])
+        turn = live.read()["turn"]
+        live.tick()
+        self.assertEqual(live.read()["turn"], turn)
+        live.status(paused=False, pause_on_offer=False)
+        self.assertFalse(live.read()["pauseOnOffer"])
+
     def test_live_controller_uses_owner_thread_and_honors_pause_and_version(self):
         live = VillageLive(self.s, WORLD, interval=12)
         self.addCleanup(live.close)
