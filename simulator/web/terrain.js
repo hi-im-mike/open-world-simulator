@@ -305,7 +305,11 @@ function landscape(region, places, home) {
   const houses = cottages(places, settlement, home), plots = Object.values(places);
   const cold = biome === "tundra", dry = biome === "desert", islands = biome === "islands";
   const phase = roll(seed, 8, 9) * Math.PI * 2;
-  const river = x => (home ? 13.8 : 11.4) + Math.sin(x * .25 + phase) * 1.1;
+  const river = x => {
+    const bend = Math.sin(x * .25 + phase) * 1.1;
+    // Leave room to walk in front of the pantry before the first bridge post.
+    return home ? Math.max(15 - Math.abs(x) * .42, 13.8 + bend) : 11.4 + bend;
+  };
   const mill = home ? windmill(props.box, -12, 1.5, -15) : null;
   if (mill) scene.add(mill);
   const clouds = skyline(scene, seed, biome, palette);
@@ -330,11 +334,14 @@ function landscape(region, places, home) {
       const distance = Math.min(Math.hypot(dx, dz), Math.max(0, channel));
       const platform = inside(x,z,0,0,5,4);
       const lot = houses.some(([a,b]) => inside(x,z,a,b,3,2.6));
-      const plot = plots.some(({at:[a,b],size:[w,d]}) => inside(x,z,a,b,w / 2 + .5,d / 2 + 1));
+      const plot = plots.some(({at:[a,b],size:[w,d]}) => inside(x,z,a,b,w / 2 + .5,d / 2 + .5));
+      const arrival = home
+        ? plots.some(({at:[a,b],size:[w,d]}) => inside(x,z,a,b + d / 2 + .87,w / 2 + .5,.74))
+        : inside(x,z,0,5.55,4,1);
       const farm = crops && inside(x,z,-3.7,-10,2.85,2.35);
       const tower = home && inside(x,z,-12,-15,2.5,2.5);
       const crossing = settlement && Math.abs(x) <= 1 && Math.abs(z - river(0)) < 4.3;
-      const reserved = platform || lot || plot || farm || tower || crossing;
+      const reserved = platform || lot || plot || farm || tower || crossing || arrival;
       const path = settlement && !platform && (
         (Math.abs(Math.abs(x) - 6) < 1.05 && Math.abs(z) <= 5) ||
         (Math.abs(z) === 5 && Math.abs(x) <= 6) ||
@@ -395,7 +402,8 @@ function landscape(region, places, home) {
     }
     const radius = Math.hypot(x, z);
     const near = radius < 27;
-    const open = Math.abs(x) < 7 || (z >= 4 && z < 17 && x > -12 && x < 15);
+    const open = (Math.abs(x) < 7 && Math.abs(z) < 17) || (z >= 4 && z < 18 && x > -12 && x < 15)
+      || plots.some(({at:[a,b],size:[w,d]}) => inside(x,z,a,b,w / 2 + 2,d / 2 + 2.8));
     if (!open && (!shore || islands) && n < palette.trees * (near ? 1.3 : .6)) {
       tree(props.box, biome, x, y, z, t, snowy);
     } else if (near && n < .23 && (!open || n < .08)) {
@@ -517,12 +525,18 @@ function traveler(id, agent) {
   box(0, 2.17, 0, .21, .16, .21, "#ffdf87");
   const model = new Group(), body = batch.mesh(false), hands = new Group();
   const tag = nameplate(agent.name, coat);
+  // Agents move between shadow-map refreshes. Their soft contact patch moves with them.
+  const patch = new Mesh(new RingGeometry(0, .63, 18),
+    new MeshBasicMaterial({color: "#39283b", transparent: true, opacity: .28, depthWrite: false}));
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.y = .035;
+  patch.scale.y = .72;
   const ring = new Mesh(new RingGeometry(.64, .78, 32), new MeshBasicMaterial({color: "#ffed79"}));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = .045;
   tag.position.y = 2.48;
   hands.position.set(0, .65, .66);
-  model.add(body, hands, tag, ring);
+  model.add(body, hands, patch, tag, ring);
   model.rotation.y = .35;
   model.userData.id = id;
   return {model, hands, tag, ring, target: new Vector3(), route: []};
@@ -559,7 +573,7 @@ function route(start, end, houses) {
     }
     for (const [dx,dz] of [[1,0], [-1,0], [0,-1], [0,1]]) {
       const x = cell.x + dx, z = cell.z + dz, key = `${x},${z}`;
-      if (previous.has(key) || Math.abs(x) > 14 || Math.abs(z) > 10) continue;
+      if (previous.has(key) || Math.abs(x) > 14 || Math.abs(z) > 11) continue;
       if (inside(x,z,0,0,5,4) || houses.some(([a,b]) => inside(x,z,a,b,2.5,2))) continue;
       previous.set(key, cell);
       queue.push(new Vector3(x, 0, z));
@@ -602,7 +616,7 @@ function craftedObjects(scene, dirty) {
       const parent = carrier?.hands ?? scene;
       const [dx,dz] = place?.at ?? [0,0];
       const x = carrier ? 0 : dx + obj.x, z = carrier ? 0 : dz + obj.z;
-      const turn = carrier ? 0 : obj.rotation * Math.PI / 180;
+      const turn = carrier ? 0 : (obj.rotation ?? 0) * Math.PI / 180;
       if (model.parent !== parent || model.position.x !== x || model.position.z !== z || model.rotation.y !== turn) {
         parent.add(model);
         model.scale.setScalar(carrier ? .75 / Math.max(...obj.size, .75) : 1);
