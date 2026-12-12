@@ -6,7 +6,7 @@ No accounts, model downloads, external APIs or third-party packages are required
 
 ## Windows: download, extract, double-click
 
-1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/living-millbrook-9b4b.zip).
+1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/millbrook-atlas-9b4b.zip).
    In File Explorer, right-click it and choose **Extract All**. Open the extracted
    folder containing `README.md`. Don't run files from inside the ZIP.
 2. Double-click **`Start Simulator.cmd`** (shown as **Start Simulator** if
