@@ -1,0 +1,113 @@
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import worker from "../src/index";
+
+const origin = "https://world.mikegulik.com";
+const issuer = "https://example.cloudflareaccess.com";
+const upstream = vi.fn();
+const env = {
+  ACCESS_TEAM: "example",
+  ACCESS_AUD: "atlas",
+  OWNER_EMAIL: "Owner@example.org",
+  OWS_AZURE_CONTAINER_URL: "https://example.blob.core.windows.net/world",
+  OWS_AZURE_SAS: "synthetic",
+  WORLD: { getByName: vi.fn(() => ({ fetch: upstream })) },
+};
+
+let privateKey, owner;
+function sign(claims = {}, key = privateKey) {
+  return new SignJWT({
+    iss: issuer, aud: ["atlas"], type: "app", email: "owner@example.org",
+    exp: Math.floor(Date.now() / 1000) + 300, ...claims,
+  }).setProtectedHeader({ alg: "RS256", kid: "test" }).sign(key);
+}
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey;
+  const key = { ...await exportJWK(pair.publicKey), kid: "test" };
+  vi.stubGlobal("fetch", async (url) => {
+    expect(String(url)).toBe(`${issuer}/cdn-cgi/access/certs`);
+    return Response.json({ keys: [key] });
+  });
+  owner = await sign();
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  upstream.mockImplementation(() => new Response("viewer", { headers: { "Cache-Control": "public" } }));
+});
+
+function visit(token, { url = `${origin}/live?agent=mei`, headers, ...init } = {}, bindings = env) {
+  return worker.fetch(new Request(url, {
+    ...init, headers: { "Cf-Access-Jwt-Assertion": token, ...headers },
+  }), bindings);
+}
+
+it("fails closed without a signed owner assertion for this exact app", async () => {
+  const wrongKey = await generateKeyPair("RS256");
+  const tokens = [
+    "", "invalid", await sign({}, wrongKey.privateKey), await sign({ exp: 0 }),
+    await sign({ exp: undefined }), await sign({ nbf: 4102444800 }),
+    await sign({ iss: "https://other.cloudflareaccess.com" }), await sign({ aud: ["other"] }),
+    await sign({ type: "org" }), await sign({ email: undefined }), await sign({ email: "guest@example.org" }),
+  ];
+  for (const token of tokens) {
+    expect((await visit(token, { headers: { "Cf-Access-Authenticated-User-Email": env.OWNER_EMAIL } })).status).toBe(403);
+  }
+  for (const name of ["ACCESS_AUD", "ACCESS_TEAM", "OWNER_EMAIL"]) {
+    expect((await visit(owner, {}, { ...env, [name]: undefined })).status).toBe(403);
+  }
+  expect((await visit(owner, { url: "https://preview.workers.dev/" })).status).toBe(403);
+  expect(env.WORLD.getByName).not.toHaveBeenCalled();
+});
+
+it("serves a private response without forwarding credentials or allowing a port switch", async () => {
+  const response = await visit(owner, {
+    headers: { Cookie: "test", Authorization: "test", "cf-container-target-port": "8084" },
+  });
+  expect(await response.text()).toBe("viewer");
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  const [request] = upstream.mock.calls[0];
+  expect(request.url).toBe(`${origin}/live?agent=mei`);
+  for (const header of ["Cookie", "Authorization", "Cf-Access-Jwt-Assertion", "cf-container-target-port"]) {
+    expect(request.headers.has(header)).toBe(false);
+  }
+  expect(env.WORLD.getByName).toHaveBeenCalledWith("millbrook-atlas");
+});
+
+it("only forwards same-origin owner controls and preserves the command", async () => {
+  const headers = { Origin: origin, "X-Simulator": "live", "Content-Type": "application/json" };
+  const command = { method: "POST", url: `${origin}/live/architect`, headers, body: '{"action":"test"}' };
+  for (const change of [
+    { headers: { Origin: origin } }, { headers: { ...headers, Origin: "https://other.example" } },
+    { url: `${origin}/worlds` },
+  ]) {
+    expect((await visit(owner, { ...command, ...change })).status).toBe(403);
+  }
+  expect((await visit(await sign({ email: "guest@example.org" }), command)).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await visit(owner, command)).status).toBe(200);
+  const [request] = upstream.mock.calls[0];
+  expect(request.method).toBe("POST");
+  expect(await request.text()).toBe(command.body);
+  for (const [name, value] of Object.entries(headers)) expect(request.headers.get(name)).toBe(value);
+});
+
+it("keeps the same named viewer alive without changing simulation state", async () => {
+  await worker.scheduled({}, env);
+  expect(env.WORLD.getByName).toHaveBeenCalledWith("millbrook-atlas");
+  expect(upstream).toHaveBeenCalledWith(`${origin}/live/status`);
+  upstream.mockResolvedValueOnce(new Response("failure", { status: 500 }));
+  await expect(worker.scheduled({}, env)).rejects.toThrow("Atlas keepalive failed");
+});
+
+it("does not start with missing storage or relay internal failures", async () => {
+  for (const change of [{ OWS_AZURE_SAS: "" }, { OWS_AZURE_CONTAINER_URL: "https://example.org/world" }]) {
+    expect((await visit(owner, {}, { ...env, ...change })).status).toBe(503);
+  }
+  expect(upstream).not.toHaveBeenCalled();
+  upstream.mockResolvedValueOnce(new Response("internal details", { status: 500 }));
+  upstream.mockRejectedValueOnce(new Error("internal details"));
+  for (let i = 0; i < 2; i++) expect(await (await visit(owner)).text()).toBe("Viewer unavailable");
+});

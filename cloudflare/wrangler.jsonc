@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "millbrook-atlas",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "world.mikegulik.com", "custom_domain": true }],
+  "secrets": {
+    "required": [
+      "ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL",
+      "OWS_AZURE_CONTAINER_URL", "OWS_AZURE_SAS"
+    ]
+  },
+  "containers": [{
+    "class_name": "Atlas",
+    "image": "../Dockerfile",
+    "image_build_context": "..",
+    "instance_type": "basic",
+    "max_instances": 1,
+    "ssh": { "enabled": false },
+    "observability": { "logs": { "enabled": false } }
+  }],
+  "durable_objects": {
+    "bindings": [{ "name": "WORLD", "class_name": "Atlas" }]
+  },
+  "exports": { "Atlas": { "type": "durable-object", "storage": "sqlite" } },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 0.1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}
