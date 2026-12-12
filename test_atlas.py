@@ -143,6 +143,10 @@ class AtlasTests(unittest.TestCase):
         for kind in ("craft", "place_block", "establish_settlement", "list_goods", "trade", "share_discovery"):
             self.assertGreater(counts[kind], 0)
         self.assertTrue(any("order" in e["action"] for e in events))
+        # Makers must still be able to fund projects late in the expedition.
+        self.assertTrue(any(e["action"]["type"] == "craft" for e in events[len(events) // 2:]))
+        self.assertTrue(any(e["action"].get("material") == "glass" and e["action"]["type"] == "harvest_resource"
+                            for e in events))
         frame = self.s.frame(WORLD)
         a = frame["atlas"]
         self.assertTrue(frame["settled"])
@@ -161,6 +165,22 @@ class AtlasTests(unittest.TestCase):
         self.act("juniper", {"type": "seed_material", "region": "home", "name": "Star", "quantity": 1,
                              "price": 95, "color": "#abcd12"}, True)
         self.assertIsNotNone(village_turn(self.s, WORLD))
+
+    def test_council_and_agent_have_distinct_local_decision_contexts(self):
+        self.until("mei", "decree")
+        live = VillageLive(self.s, WORLD)
+        self.addCleanup(live.close)
+        council = live._view("mei", self.s.menu(WORLD, "mei")[0])
+        self.assertEqual(council["name"], "Aurum")
+        self.assertEqual(council["role"], "Council")
+        self.assertEqual(len(council["labels"]), 2)
+        self.until("mei", "harvest_resource")
+        live.refresh()
+        explorer = live._view("mei", self.s.menu(WORLD, "mei")[0])
+        self.assertEqual(explorer["name"], "Mei")
+        self.assertIn("Offer:", explorer["task"])
+        for context in (council, explorer):
+            self.assertNotIn("Celestial Glass", json.dumps(context))
 
     def test_live_controller_uses_owner_thread_and_honors_pause_and_version(self):
         live = VillageLive(self.s, WORLD, interval=12)
