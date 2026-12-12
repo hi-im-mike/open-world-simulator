@@ -1,6 +1,7 @@
 import argparse
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 from threading import Thread
@@ -26,6 +27,11 @@ def run(service, world, agent, steps):
         })
         print(f"#{event['version']:02} · {event['minutes']:3}m · {action['type']:6} · {event['text']}")
         view = service.snapshot(world, agent)
+
+
+def published_port(bind, name, actual):
+    """Docker may forward a different host port. Native URLs always use the socket."""
+    return int(os.getenv(name, actual)) if bind == "0.0.0.0" else actual
 
 
 def main():
@@ -71,10 +77,12 @@ def main():
                 from .watch import WatchServer
                 replay = recording("north-pole-millbrook", "juniper", directory=args.worlds)
                 with (LocalServer(service, args.port, host=args.bind) as api,
-                      WatchServer(replay, args.viewer_port, host=args.bind, api_port=api.server_port) as ui):
-                    print(f"API: http://127.0.0.1:{api.server_port}/worlds")
-                    print(f"Guide: http://127.0.0.1:{ui.server_port}/guide/")
-                    print(f"Viewer: http://127.0.0.1:{ui.server_port}/", flush=True)
+                      WatchServer(replay, args.viewer_port, host=args.bind,
+                                  api_port=published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
+                    viewer_port = published_port(args.bind, "OWS_PUBLIC_VIEWER_PORT", ui.server_port)
+                    print(f"API: http://127.0.0.1:{ui.api_port}/worlds")
+                    print(f"Guide: http://127.0.0.1:{viewer_port}/guide/")
+                    print(f"Viewer: http://127.0.0.1:{viewer_port}/", flush=True)
                     worker = Thread(target=ui.serve_forever, daemon=True)
                     worker.start()
                     try:

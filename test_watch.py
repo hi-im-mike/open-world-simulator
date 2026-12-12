@@ -1,13 +1,16 @@
 from contextlib import closing
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from simulator import engine, preview
+from simulator.__main__ import published_port
 from simulator.api import LocalServer
 from simulator.definitions import load_worlds
 from simulator.replay import recording
@@ -146,6 +149,14 @@ assert s.event(*scope, 14)["action"]["type"] == "report"
 assert not any("simulator." + m in sys.modules for m in ("sites","preview","watch","replay"))
 """
         subprocess.run([sys.executable, "-c", core], check=True)
+
+    def test_only_container_uses_published_ports(self):
+        for name, port in (("OWS_PUBLIC_API_PORT", 8084), ("OWS_PUBLIC_VIEWER_PORT", 8081)):
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(published_port("0.0.0.0", name, port), port)
+                os.environ[name] = str(port + 10000)
+                self.assertEqual(published_port("0.0.0.0", name, port), port + 10000)
+                self.assertEqual(published_port("127.0.0.1", name, port), port)
 
     def test_native_bind_and_paired_catalog_link(self):
         replay = recording(*ELF)

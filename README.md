@@ -4,13 +4,55 @@ A small offline service for running separate, turn-based worlds. An agent can
 propose a move; the engine decides whether it is legal and what actually happened.
 There are no model downloads, accounts, external APIs or third-party packages.
 
-## Docker Desktop on Windows
+## Windows: download, extract, double-click
+
+1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/offline-worlds-c817.zip).
+   In File Explorer, right-click it and choose **Extract All**. Open the extracted
+   folder containing `README.md`. Don't run files from inside the ZIP.
+2. Double-click **`Start Simulator.cmd`** (shown as **Start Simulator** if
+   extensions are hidden). You need **either** Docker Desktop with Linux
+   containers and current Compose **or** Python 3.11+ with SQLite. No Git,
+   administrator shell, Python packages or directory commands are needed.
+   If Docker Desktop opens, finish any first-run prompts. The first Docker
+   build may need internet; the Python fallback works offline.
+3. Wait for **Watch Millbrook** to open in your browser. Press **Play** or
+   click **Guide** under the title. The guide's **Running now** link opens
+   the actual API catalog. The replay is independent of the writable API save.
+
+The launcher checks the guide, replay, viewer and API before opening the
+browser. Double-click again to reopen a healthy instance (including a native
+8081/8080 run). It tries viewer/API pairs **8081/8084**, **18081/18084**,
+**28081/28084**, then **38081/38084**, on loopback only. Leave other apps and
+forwards running. If the defaults are busy, use the URLs it prints.
+
+**Where is my save?** The launcher prefers local Docker Desktop. Docker keeps
+running after the launcher closes; stop the `open-world-simulator` project
+in Docker Desktop. Its `open-world-simulator_saves` volume survives a stop or
+`docker compose down` (never add `-v` to keep the save). If Docker isn't
+available, the launcher tries `py -3`, `python`, then `python3`. In Python
+mode **leave the window open** and press **Ctrl+C** there to stop. Its save
+is `%LOCALAPPDATA%\OpenWorldSimulator\worlds.sqlite3`, shared across extractions.
+Manual Python runs default to `worlds.sqlite3` in the working folder. These
+are **separate saves**; switching modes does not import or erase them.
+
+**Didn't open?** Keep the window open and read the error. If needed, install
+one prerequisite above, wait for Docker Desktop to show the engine is running,
+or free one listed port pair and retry. A failed Compose build or unhealthy
+container is reported instead of silently switching saves. For a manual Python
+alternative, open PowerShell in the extracted folder and run
+`py -3 -m simulator start --port 8084` (add `--viewer-port 18081` and use
+`--port 18084` instead if the defaults are busy). The `.cmd` invokes the
+included Windows PowerShell script with a process-only execution policy;
+it doesn't change system settings. Follow your device policy if scripts are
+blocked. Only run code from a trusted download.
+
+## Manual Docker Desktop on Windows
 
 Use Docker Desktop with Linux containers and a current Compose v2 or newer.
 No Windows Python installation is needed. The first build may need internet
 to pull `python:3-slim`; the running simulator needs no external services.
 
-1. If a native `start` or `watch` is running, press **Ctrl+C** in its terminal
+1. These manual commands use the default ports. If a native `start` or `watch` is running, press **Ctrl+C** in its terminal
    to free 8081. Stop a separate native `serve` too if switching over. In the
    Cursor Ports panel, release any forwards on **8081** and **8084**. Leave
    unrelated forwards alone. Docker does not use host ports 8080, 8180 or 8090.

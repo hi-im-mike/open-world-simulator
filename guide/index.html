@@ -72,8 +72,11 @@
           </div>
         </div>
         <!-- active-catalog -->
-        <p>Choose one setup. Both serve the <a href="/">replay viewer</a> and <a href="/guide/">this guide</a> on port 8081. The API lists Millbrook and Breakwater Island as JSON.</p>
-        <h3>Docker Compose</h3>
+        <p>Already here from the launcher? Go straight to the <a href="/">replay viewer</a>. The catalog above lists Millbrook and Breakwater Island as JSON when the API is running.</p>
+        <h3>Windows: double-click to start</h3>
+        <p>Choose <strong>Extract All</strong> on the downloaded ZIP and double-click <strong>Start Simulator.cmd</strong> in the extracted folder. It reopens a running simulator or starts Docker Desktop with Linux containers. If Docker is unavailable, it looks for Python 3.11+ with SQLite.</p>
+        <p>The launcher checks both servers, then opens the viewer. It chooses other ports if 8081 or 8084 is busy. Docker keeps a separate volume. In Python mode, keep the window open; the launcher saves in <code>%LOCALAPPDATA%\OpenWorldSimulator\worlds.sqlite3</code>. The manual alternatives below use default ports.</p>
+        <h3>Manual Docker Compose</h3>
         <p>Start Docker Desktop with Linux containers. Stop your native simulator with <kbd>Ctrl</kbd> + <kbd>C</kbd> first. Free ports 8081 and 8084, including any local port forwards. In the project folder run:</p>
         <pre><code>docker compose up --build -d --wait</code></pre>
         <p>Open <code>http://127.0.0.1:8084/worlds</code> for the Docker API. The first build needs the Python base image. After that the simulator runs offline. No host Python installation is needed.</p>
@@ -205,7 +208,7 @@ Invoke-RestMethod "$agent/actions" -Method Post -ContentType 'application/json' 
         </details>
         <details>
           <summary>Address already in use or page won’t load</summary>
-          <p>Check the terminal or <code>docker compose logs simulator</code>. Stop an earlier native simulator with <kbd>Ctrl</kbd> + <kbd>C</kbd> or Compose with <code>docker compose down</code>. Open the HTTP addresses on the same computer, not an HTML file. The viewer uses 8081; the API uses 8084 with Docker or 8080 by default with Python.</p>
+          <p>Check the terminal or <code>docker compose logs simulator</code>. Stop an earlier native simulator with <kbd>Ctrl</kbd> + <kbd>C</kbd> or Compose with <code>docker compose down</code>. Open the HTTP addresses on the same computer, not an HTML file. Use the launcher’s printed URLs if it selected different ports. Manual defaults: viewer 8081, Docker API 8084, Python API 8080.</p>
         </details>
         <details>
           <summary>No further move suggested or wrong starting turn</summary>

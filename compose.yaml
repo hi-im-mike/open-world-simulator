@@ -2,9 +2,12 @@ name: open-world-simulator
 services:
   simulator:
     build: .
+    environment:
+      OWS_PUBLIC_VIEWER_PORT: "${OWS_VIEWER_PORT:-8081}"
+      OWS_PUBLIC_API_PORT: "${OWS_API_PORT:-8084}"
     ports:
-      - "127.0.0.1:8081:8081"
-      - "127.0.0.1:8084:8084"
+      - "127.0.0.1:${OWS_VIEWER_PORT:-8081}:8081"
+      - "127.0.0.1:${OWS_API_PORT:-8084}:8084"
     volumes:
       - saves:/data
     healthcheck:
