@@ -101,6 +101,116 @@ routes: `GET /live` (current frame), `GET /live/status` (launcher readiness),
 and same-origin `POST /live/pause` or `/live/resume` with `X-Simulator: live`.
 Standalone `watch` has no Live routes, model or scheduler.
 
+## Living Millbrook: a village of agents
+
+`living-millbrook` is an opt-in world where every villager is an agent with its own goal,
+skills, location, energy and journal. They share one clock, open requests and the things they
+build. Juniper, Tasha, Mr. Okafor and Mei are the starting roster, not a limit.
+
+```sh
+python3 -m simulator start --world living-millbrook
+python3 -m simulator --persona examples/courier.json start --world living-millbrook
+```
+
+On Windows, set `$env:OWS_WORLD='living-millbrook'` (and optionally
+`$env:OWS_PERSONAS='examples/courier.json'`) in PowerShell, then run `& '.\Start Simulator.cmd'`.
+In Docker, pass the same variables to `docker compose up --build -d --wait`. All worlds share
+one save; the original Millbrook and its replay are unchanged.
+
+**What happens.** Mei asks for an evening pickup shelf. Mr. Okafor claims the build, designs a
+shelf at his workshop, carries it to the library, places it and tells Mei. Mei stocks it, Tasha
+collects a parcel and Juniper writes home once. That opens Okafor's repair table and Tasha's
+tactile bird. When every request is done, everyone waits for news and the clock stops: no repeat
+visits, letters or board updates until something new happens.
+
+### Add a persona without code
+
+Copy [examples/courier.json](examples/courier.json), change the `id`, and start with
+`--persona path/to/file.json` (repeatable) or `OWS_PERSONAS` (comma-separated):
+
+```json
+{
+  "world": "living-millbrook",
+  "id": "rowan",
+  "name": "Rowan Birch",
+  "role": "Evening courier",
+  "goal": "Get parcels and letters where they need to go after dark.",
+  "start": "postbox",
+  "skills": ["collect", "stock", "light"],
+  "actions": ["travel", "rest", "request", "claim"],
+  "modify_world": ["use"],
+  "requests": ["lantern-post"],
+  "color": "#3f7f7a"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `skills` | Steps the persona can claim: `build`, `report`, `arrange`, `remove`, or an object verb (`stock`, `collect`, `repair`, `light`, `play`, `sit`, `read`) |
+| `actions` | Base verbs: `travel`, `rest`, `request`, `claim`, `report`, `publish` |
+| `modify_world` | Object operations: `create`, `place`, `move`, `rotate`, `use`, `remove` |
+| `requests` | Needs from the world pack this persona asks for, optionally `{"need": ..., "after": ...}` |
+| `avatar`, `color` | Optional. `avatar` reuses a bundled portrait (`juniper`, `tasha`, `okafor`, `mei`); otherwise the viewer draws an initial in `color` |
+
+Startup checks that each skill has the verbs it needs (a builder needs `claim`, `create` and
+`place`) and names the missing one. A new persona joins as a world event at the current turn,
+so replay never shows it early and a restart never adds it twice. Reusing an `id` with a
+different profile is refused rather than overwriting saved state. The viewer, scheduler and
+task routing read the roster, so a persona that uses existing abilities needs no Python,
+JavaScript or artwork. New needs (requests) go in a new world pack; new verbs need code.
+
+### The `modify_world` tool
+
+Agents change the shared world only through `modify_world`, and the engine rechecks every call
+against current state inside the save's write transaction:
+
+| Operation | Checks |
+| --- | --- |
+| `create` | Claimed build step, at a crafting place, a valid design for the request's function |
+| `place` | Carrying it, inside the plot, no overlap, current object `revision` |
+| `move`, `rotate` | At its place, permission, fits, current `revision` (rotation in 15° steps) |
+| `use` | At its place, the verb is one the object's function supports and the agent knows; a shelf can't be collected from when empty |
+| `remove` | At its place, permission, current `revision` |
+
+A **design** is data, not code: a name and 1–24 parts (box, cylinder, cone or sphere) with
+sizes in metres, centres, an optional turn about one axis, `#rrggbb` colours and up to 6 cuts
+that carve the solids they overlap. Each function has a size limit, every solid must touch
+another, and cuts count triple toward a complexity budget. Designs are normalized to stand on
+the ground and identified by a content hash. The object's function comes from the request, so a
+mesh can't give itself abilities.
+
+With [Ollama](#live-and-optional-local-ai), the maker invents the design from the request
+using a JSON schema. A rejected design, or a Sculta error, goes back to the model as feedback
+(three attempts), then a rules designer takes over. Design runs off the server thread on a
+bounded number of benches (`start --benches`, default 1), so other agents keep moving.
+
+[Sculta](https://github.com/wrong-nebula/sculta) turns each design into a GLB, cached by hash
+next to the save (`--meshes` to move it). It runs as a separate program with a time limit,
+output limit and, for the native binary on Linux, a memory limit. The Docker image downloads
+the pinned, checksum-verified v0.4.6 release. Natively, put `sculta` or `forma` on `PATH` or set
+`OWS_SCULTA`. Without it, objects keep their designs and the viewer draws the parts directly.
+Sculta is GPL-3.0-or-later and is not part of this repository.
+
+### Watching and scheduling
+
+The viewer shows the village in 3D (drag to orbit, scroll to zoom) or as a map (**Map view**,
+`?view=2d`, or automatically without WebGL). Select a villager, in the scene or the roster
+below it, to follow their journal, tasks and messages (`?agent=okafor`). Each card shows role,
+place and current activity or what they're waiting for. Three.js is bundled locally in
+[simulator/web/vendor/three.js](simulator/web/vendor/three.js) (MIT); rebuild it with
+`npm install && npm run build` in [tools/three](tools/three).
+
+Each turn, the scheduler gives the next ready agent after the last actor one action, so every
+ready agent acts once per round however large the roster. Agents with nothing to do, or a design
+still in progress, are skipped. One local model decision runs at a time and a decision made for
+an older turn is discarded. `run --world living-millbrook` advances with rules only;
+`show --world living-millbrook --agent mei` prints a frame.
+
+The API adds `GET /worlds/living-millbrook/village` (shared state, no journals). An agent's
+snapshot lists purposeful `available` moves and why it is `waiting`; any legal action can be
+posted, for example
+`{"type": "modify_world", "op": "rotate", "object": "o1", "revision": 2, "rotation": 90}`.
+
 ## Manual Docker Desktop on Windows
 
 Use Docker Desktop with Linux containers and a current Compose v2 or newer.
@@ -122,7 +232,7 @@ to pull `python:3-slim`; the running simulator needs no external services.
    Invoke-RestMethod 'http://127.0.0.1:8084/worlds'
    ```
 
-   The [API catalog](http://127.0.0.1:8084/worlds) lists both worlds. The
+   The [API catalog](http://127.0.0.1:8084/worlds) lists every world. The
    [viewer](http://127.0.0.1:8081/) and [guide](http://127.0.0.1:8081/guide/)
    share port 8081. Only `127.0.0.1` is published on the host. The image
    listens on all interfaces **inside** its container for Docker forwarding;
@@ -336,8 +446,10 @@ permissions, inject a memory or supply a letter's contents.
   for new configuration fields or verbs.
 - Live policy and scheduling are in [live.py](simulator/live.py). A model can
   choose a useful destination or site format but cannot rewrite rules, author
-  arbitrary content or train itself. New memory
-  models, shared resources or cross-world communication require changes to
-  the engine and [storage service](simulator/service.py). There is no
+  arbitrary content or train itself. Village packs (`"format": "village"`) add
+  shared requests, objects and a configurable roster; their rules are in
+  [village.py](simulator/village.py). New memory models, verbs or cross-world
+  communication require changes to the engine and
+  [storage service](simulator/service.py). There is no
   authentication or hosted component. Loopback is
   for trusted local use; world scoping is not an access-control system.

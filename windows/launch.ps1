@@ -44,7 +44,7 @@ function Get-RunningApi([int]$Viewer) {
         $api = [int]$Matches[1]
         if ($api -notin @(8080, 8084, 18084, 28084, 38084)) { return }
         $frame = Read-Local "$Viewer/replay/0" | ConvertFrom-Json
-        if ($frame.world -ne 'north-pole-millbrook' -or $frame.agent -ne 'juniper') { return }
+        if ($frame.world -notin @('north-pole-millbrook', 'living-millbrook') -or $frame.agent -ne 'juniper') { return }
         if ((Read-Local "$Viewer/") -notmatch 'id="scrub"') { return }
         $worlds = Read-Local "$api/worlds" | ConvertFrom-Json
         if ($worlds.id -contains $frame.world) { return $api }

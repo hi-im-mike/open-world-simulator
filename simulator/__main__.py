@@ -69,8 +69,9 @@ def main():
     parser = argparse.ArgumentParser(description="Offline world simulator")
     parser.add_argument("--worlds", type=Path, default=DEFAULT_WORLDS, help="JSON pack directory")
     parser.add_argument("--db", help="SQLite file (watch reads only; demo ignores)")
-    parser.add_argument("--persona", action="append", default=[], type=Path,
-                        help="persona JSON to add to its village at startup (repeatable)")
+    personas = [Path(p) for p in os.getenv("OWS_PERSONAS", "").replace(";", ",").split(",") if p.strip()]
+    parser.add_argument("--persona", action="append", default=personas, type=Path,
+                        help="persona JSON to add to its village at startup (repeatable; or OWS_PERSONAS)")
     parser.add_argument("--meshes", type=Path, help="GLB cache directory (default: meshes next to the save)")
     commands = parser.add_subparsers(dest="command", required=True)
     server = commands.add_parser("serve", help="serve JSON on loopback")
