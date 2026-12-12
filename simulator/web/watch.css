@@ -15,7 +15,7 @@
 [hidden] { display:none !important }
 body {
   margin: auto;
-  width: min(94%, 1370px, max(978px, calc((100svh - 215px) * 4 / 3 + var(--panel) + 24px)));
+  width: min(94%, 1600px, max(978px, calc((100svh - 225px) * 4 / 3 + var(--panel) + 24px)));
   background:
     radial-gradient(ellipse at 40% 36%, #fffdf4, transparent 76%),
     repeating-linear-gradient(115deg,#83621504 0 1px,transparent 1px 4px);
@@ -41,12 +41,12 @@ h1 { font-size:clamp(32px,3.1vw,46px); letter-spacing:-1.5px }
 .brand p { margin-top:3px; font:italic 17px var(--display); color:#695f48 }
 nav { gap:10px }
 nav button {
-  justify-content:center; gap:8px; font-size:14px; font-weight:600; padding:11px 16px;
+  justify-content:center; gap:8px; font-size:14px; font-weight:600; padding:11px 16px; min-height:44px;
   background:#fffbf0; border:1px solid #d6cbb0; border-radius:24px;
   box-shadow:0 2px 2px #6b4e1d0b;
 }
 nav button:not(:disabled):hover, #speed:hover, .person-row:hover { background:#ebe4cf }
-#website, #letter:not(:disabled) { color:white; background:var(--pine); border-color:var(--pine) }
+#website:not(:disabled), #letter:not(:disabled) { color:white; background:var(--pine); border-color:var(--pine) }
 #letter:not(:disabled) { background:var(--berry); border-color:var(--berry) }
 #website:hover:not(:disabled), #letter:hover:not(:disabled) { filter:brightness(1.2) }
 main { display:grid; grid-template-columns:minmax(0,1fr) var(--panel); gap:20px 24px }
@@ -78,7 +78,7 @@ main { display:grid; grid-template-columns:minmax(0,1fr) var(--panel); gap:20px 
 .library { left:76%; top:28% }
 .workshop { left:87%; top:65% }
 .pantry { left:53%; top:93% }
-.postbox { left:17%; top:81% }
+.postbox { left:16%; top:84% }
 .villager, #juniper {
   display:grid; justify-items:center; transform:translate(-50%,-86%);
   white-space:nowrap; border-radius:10px;
@@ -93,9 +93,9 @@ main { display:grid; grid-template-columns:minmax(0,1fr) var(--panel); gap:20px 
   font-size:clamp(10px,1.65cqw,16px); font-weight:650; background:#184437;
   color:white; box-shadow:0 2px 4px #1729214d; border:1px solid #fffdf2; border-radius:20px; padding:.22cqw 1.15cqw;
 }
-[data-person=tasha] { left:61%; top:34% }
-[data-person=okafor] { left:74%; top:59% }
-[data-person=mei] { left:37%; top:85% }
+[data-person=tasha] { left:60%; top:31% }
+[data-person=okafor] { left:79%; top:54% }
+[data-person=mei] { left:31%; top:80% }
 #juniper { z-index:2; pointer-events:none; left:32%; top:35%; transform:translate(-50%,-95%) }
 #juniper span { background:var(--berry); order:2; font-weight:750 }
 #juniper img { height:14cqw; filter:drop-shadow(0 1px 1px white) drop-shadow(0 3px 2px #563f2180) }
@@ -133,7 +133,10 @@ h2 { font-size:clamp(25px,2.15vw,33px); letter-spacing:-.9px }
   font-weight:600; font-size:14px; color:var(--muted);
 }
 .tabs button:is([aria-pressed=true],:hover) { color:var(--berry); border-color:var(--berry) }
-#entries { overflow:auto; flex:1 0 0; scrollbar-width:thin; scrollbar-color:#d9c9a9 transparent; padding-right:7px }
+#entries {
+  overflow:auto; flex:1 0 0; scrollbar-width:thin; scrollbar-color:#d9c9a9 transparent;
+  padding:0 7px 26px 0; mask-image:linear-gradient(black calc(100% - 23px), transparent);
+}
 .entry { display:block; text-align:left; width:100%; padding:17px 2px; color:#493e2d }
 .entry + .entry { border-top:1px dashed #d5c5a8 }
 .meta { color:#7d6a49; font-size:12px; font-weight:600; gap:6px; margin:0 0 8px }
@@ -143,22 +146,23 @@ h2 { font-size:clamp(25px,2.15vw,33px); letter-spacing:-.9px }
 .entry.current h3 { font-size:24px }
 .entry.current h3:before { content:"✦"; font-size:16px; margin-right:8px; color:#b48236 }
 .jump {
-  font-size:13px; font-weight:600; color:var(--green); text-decoration:underline;
+  font-size:14px; font-weight:600; color:var(--green); text-decoration:underline; min-height:44px;
   text-underline-offset:4px; text-decoration-color:#a8bbab; padding:5px 0;
 }
 .jump:hover { color:var(--berry) }
 .entry .hint { margin-top:16px; color:var(--muted); font-style:italic }
 .entry p + p { margin-top:9px }
 .directory {
-  position:absolute; inset:0; display:flex; gap:12px; flex-wrap:wrap; align-content:center;
-  justify-content:center; padding:7%; overflow:auto; background:#e0eee7;
+  position:absolute; inset:0; display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(165px,44%),1fr));
+  padding:8% 7% 12%; overflow:auto;
+  background:repeating-radial-gradient(ellipse at 90% 0%, #d0e7e3 0 26px,#e0eee7 27px 30px);
 }
 .directory > div {
-  display:grid; gap:8px; padding:3%; text-align:center; place-items:center; color:var(--pine);
+  display:grid; gap:8px; padding:3%; text-align:center; place-items:center; align-content:center; color:var(--pine);
   background:var(--paper); border:2px solid var(--rule); border-radius:14px;
 }
 .directory .here { border-color:var(--green); box-shadow:0 3px 0 var(--green) }
-.directory h3 { font-size:20px }
+.directory h3 { font-size:clamp(17px,3.4cqw,30px) }
 .portrait > strong { display:grid; place-items:center; height:100%; font: bold 25px var(--display) }
 .links { gap:4px 14px; flex-wrap:wrap; margin-top:5px }
 #site-card {
@@ -171,7 +175,7 @@ h2 { font-size:clamp(25px,2.15vw,33px); letter-spacing:-.9px }
 .player { grid-column:1/-1; gap:25px; padding:13px 22px; background:#fffaf0 }
 .transport { gap:10px }
 .transport button, #close, #speed {
-  display:grid; place-items:center; height:38px; min-width:38px; border-radius:50%;
+  display:grid; place-items:center; height:44px; min-width:44px; border-radius:50%;
 }
 .transport button:enabled:hover, #close:hover { background:#efe9d7 }
 #play { height:48px; width:48px; background:var(--pine); color:white; box-shadow:0 2px 4px #17372e38 }
@@ -179,7 +183,7 @@ h2 { font-size:clamp(25px,2.15vw,33px); letter-spacing:-.9px }
 .position { font-size:15px; font-weight:500; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums }
 .position b,.position span:first-child { font-weight:700; color:var(--pine) }
 #scrub {
-  min-width:0; width:100%; flex:1; height:32px; appearance:none; cursor:pointer; margin:0;
+  min-width:0; width:100%; flex:1; height:44px; appearance:none; cursor:pointer; margin:0; border-radius:12px;
   background:linear-gradient(to right,var(--green) var(--fraction,0%),#e1d9c3 var(--fraction,0%)) center/100% 6px no-repeat;
   accent-color:var(--pine);
 }
@@ -200,9 +204,13 @@ dialog::backdrop { background:#11291fc2; backdrop-filter:blur(3px) }
 .person-row strong,.portrait-row strong { font: bold 21px var(--display); display:block }
 .person-row svg { margin-left:auto }
 .portrait-row { background:#f3ecd8; border-radius:12px; border:0 }
-iframe { width:100%; height:min(470px,49svh); border:1px solid #c5bca3; border-radius:9px; display:block }
+dialog:has(iframe) { width:min(94%,660px) }
+iframe { width:100%; height:min(590px,55svh); border:1px solid #c5bca3; border-radius:9px; display:block }
 .caption { color:var(--muted); font-size:13px; margin:0 0 12px }
 .letter { padding:18px; border-top:4px double #bf985e; font:19px/1.55 var(--display); white-space:pre-line; color:#463920 }
+.letter p + p { margin-top:11px }
+.revisions { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); margin-top:10px; gap:4px }
+.revisions .jump { background:#edefdf; border-radius:6px }
 @media(max-width:1100px), (max-height:740px) {
   header { padding:15px 0 }
   nav button { padding:10px; font-size:13px }
@@ -223,7 +231,7 @@ iframe { width:100%; height:min(470px,49svh); border:1px solid #c5bca3; border-r
   .brand { gap:9px }
   nav { width:100%; justify-content:center }
   .transport { gap:0 }
-  #play { width:42px; height:42px }
+  #play { width:44px; height:44px }
   .position { font-size:14px }
   #speed { width:45px; min-width:40px }
 }
@@ -242,11 +250,18 @@ iframe { width:100%; height:min(470px,49svh); border:1px solid #c5bca3; border-r
   .transport { grid-column:2; gap:3px }
   .position { grid-area:1/1; font-size:13px }
   #speed { justify-self:end }
-  .villager span, #juniper span { padding:.1cqw .9cqw; font-size:clamp(9px,2.5cqw,12px) }
+  .villager span, #juniper span { padding:.1cqw .9cqw; font-size:clamp(11px,2.5cqw,12px) }
   #juniper img { height:15cqw }
   .villager img { height:12cqw }
-  .place { font-size:clamp(9px,2.5cqw,12px) }
+  .place { font-size:clamp(11px,2.5cqw,12px) }
+  .inn { left:17%; top:30% }
+  .library { left:78%; top:25% }
   dialog { padding:0 14px 14px }
+}
+@media(max-width:365px) {
+  nav svg { display:none }
+  .player { padding-inline:6px; gap:0 }
+  .position { font-size:11px }
 }
 @media(prefers-reduced-motion:reduce) {
   .snow { animation:none }

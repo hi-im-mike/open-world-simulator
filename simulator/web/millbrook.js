@@ -1,5 +1,5 @@
 // Art and geography for this pack only. No simulated state or story outcomes.
-const stops = {inn:[32, 36], library:[48, 41], workshop:[60, 55], pantry:[27, 72], postbox:[11, 65]};
+const stops = {inn:[36, 44], library:[47, 43], workshop:[66, 68], pantry:[46, 83], postbox:[10, 75]};
 const crossing = [51, 59];
 const position = ([x, y]) => ({left:`${x}%`, top:`${y}%`});
 

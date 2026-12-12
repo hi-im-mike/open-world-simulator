@@ -122,7 +122,7 @@ function personRow(key, button) {
 }
 
 function meet(key) {
-  modal("Villager", personRow(key, false), ...(
+  modal(view.people[key].name, personRow(key, false), ...(
     view.memory[key] ? [memory(key, "lessons"), memory(key, "promises")] :
       [note("Not yet met", "No conversation in the journal yet.")]
   ));
@@ -138,8 +138,9 @@ function showSite() {
   iframe.srcdoc = view.preview;
   const details = `Revision ${site.revision} · Turn ${site.turn} · Local sandbox`;
   const revisions = view.journal.filter(entry => entry.action.type === "publish");
-  modal($("#website span").textContent, el("p", details, "caption"), iframe,
-        links(...revisions.map((e, i) => jump(e.turn, `v${i + 1} · Turn ${e.turn}`))));
+  const history = el("div", "", "revisions");
+  history.append(...revisions.map((e, i) => jump(e.turn, `Go to turn ${e.turn} (v${i + 1})`)));
+  modal($("#website span").textContent, el("p", details, "caption"), iframe, history);
 }
 
 function report() {
@@ -148,7 +149,11 @@ function report() {
 
 function showLetter(event = report()) {
   if (!event) return;
-  modal(`Letter to ${view.recipient}`, el("p", event.text, "letter"),
+  const letter = el("div", "", "letter");
+  for (const line of event.text.split("\n")) {
+    letter.append(el("p", line.trim().replace(/ \[#\d+, #\d+\]:/, ":")));
+  }
+  modal(`Letter to ${view.recipient}`, letter,
         el("h3", "Moments behind the letter"), links(...event.sources.map(n => jump(n))));
 }
 
@@ -212,6 +217,13 @@ function init() {
   $("#website").hidden = !view.canPublish;
   $("#total").textContent = scrub.max = view.total;
   $("#play").disabled = scrub.disabled = view.total === 0;
+  const mobile = matchMedia("(max-width: 900px)");
+  function orderControls() {
+    if (mobile.matches) $("aside").before($(".player"));
+    else $(".spread").after($(".player"));
+  }
+  orderControls();
+  mobile.addEventListener("change", orderControls);
 }
 
 function draw(frame, playing, speed) {

@@ -65,10 +65,12 @@ p {{ margin:5px 0 0 }}
 def standalone(page):
     """A complete local HTML file with a separate, permissionless child document."""
     srcdoc = escape(render(page))
-    return ('<!doctype html><meta charset="utf-8"><title>Local site preview</title>'
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Local site preview</title>'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta http-equiv="Content-Security-Policy" content="{POLICY}; frame-src \'self\'">'
             '<style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>'
-            f'<iframe title="Local preview" sandbox="" referrerpolicy="no-referrer" srcdoc="{srcdoc}"></iframe>')
+            f'</head><body><iframe title="Local preview" sandbox="" referrerpolicy="no-referrer" '
+            f'srcdoc="{srcdoc}"></iframe></body></html>')
 
 
 if __name__ == "__main__":
