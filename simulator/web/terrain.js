@@ -542,15 +542,35 @@ function traveler(id, agent) {
   return {model, hands, tag, ring, target: new Vector3(), route: []};
 }
 
-function positions(frame, regionId) {
+function positions(frame, regionId, seams) {
   const groups = new Map(), result = new Map();
+  const region = frame.atlas.regions[regionId];
   for (const id of frame.order ?? Object.keys(frame.agents)) {
-    if ((frame.atlas.people[id]?.region ?? "home") !== regionId) continue;
-    const place = regionId === "home" ? frame.places[frame.agents[id].location] : null;
+    const person = frame.atlas.people[id];
+    if (person.region !== regionId) continue;
+    const note = person.known[regionId];
+    // Take the footpath nearest the seam during fieldwork. Walk to the
+    // building pad after gathering and return to the trailhead to depart.
+    let place = regionId === "home" ? frame.places[frame.agents[id].location] : null;
+    if (!person.completed.includes(regionId) && note?.seams) {
+      if (note.finished) place = "work";
+      else place = seams[Math.max(0, Object.keys(region.deposits).indexOf(note.selected))];
+    }
     if (!groups.has(place)) groups.set(place, []);
     groups.get(place).push(id);
   }
   for (const [place, ids] of groups) {
+    if (place === "work" || place?.x != null) {
+      const x = place === "work" ? 0 : place.x;
+      const z = place === "work" ? -5 : place.z;
+      const side = Math.abs(x) > Math.abs(z);
+      ids.forEach((id, i) => {
+        const shift = (i - (ids.length - 1) / 2) * 1.35;
+        const fit = v => Math.max(-4, Math.min(4, v + shift));
+        result.set(id, new Vector3(side ? Math.sign(x) * 6 : fit(x), 0, side ? fit(z) : Math.sign(z) * 5));
+      });
+      continue;
+    }
     const [x,z] = place?.at ?? [0, 5.55];
     const front = place ? z + place.size[1] / 2 + .87 : z;
     ids.forEach((id, i) => {
@@ -648,7 +668,7 @@ function precipitation(seed, snow) {
   return batch.mesh(false, true);
 }
 
-export function createTerrain(host, {onSelect}) {
+export function createTerrain(host, {onSelect, onCell}) {
   const renderer = new WebGLRenderer({antialias: true});
   const canvas = renderer.domElement, scene = new Scene();
   canvas.style.cssText = "display:block;width:100%;height:100%;cursor:grab";
@@ -686,6 +706,29 @@ export function createTerrain(host, {onSelect}) {
   const agents = new Map();
   function changed() {
     dirty = renderer.shadowMap.needsUpdate = true;
+  }
+  // The 63 top faces double as picking targets. Selecting a cell previews
+  // the intended coordinate; only an accepted server event changes the wall.
+  const tiles = new InstancedMesh(new BoxGeometry(.93, .045, .93),
+    new MeshBasicMaterial({transparent: true, opacity: .52}), 63);
+  tiles.visible = false;
+  scene.add(tiles);
+  let stacks, selection;
+  function selectCell(cell) {
+    selection = cell;
+    tiles.visible = !!cell;
+    dirty = true;
+    if (!cell || !stacks) return;
+    const transform = new Object3D();
+    for (let i = 0; i < 63; i++) {
+      const x = i % 9 - 4, z = Math.floor(i / 9) - 3;
+      transform.position.set(x, (stacks[`${x},${z}`]?.length ?? 0) + .035, z);
+      transform.updateMatrix();
+      tiles.setMatrixAt(i, transform.matrix);
+      tiles.setColorAt(i, new Color(x === cell.x && z === cell.z ? "#ffbc26" : "#d0fff7"));
+    }
+    tiles.instanceMatrix.needsUpdate = tiles.instanceColor.needsUpdate = true;
+    tiles.computeBoundingSphere();
   }
   const objects = craftedObjects(scene, changed);
   function overview() {
@@ -738,6 +781,8 @@ export function createTerrain(host, {onSelect}) {
     }
     const constructionKey = JSON.stringify([region.blocks, region.deposits, deposits.map(id => atlas.materials[id].colors)]);
     if (buildKey !== constructionKey) {
+      stacks = region.blocks;
+      selectCell(selection);
       release(builds);
       builds = constructions(region, atlas.materials, land.seams);
       scene.add(builds);
@@ -755,7 +800,7 @@ export function createTerrain(host, {onSelect}) {
       scene.background.set(aurora ? "#68c7cf" : rain ? "#a3bbcd" : snow ? "#d9ebf9" : SKY);
       scene.fog.color.copy(scene.background);
     }
-    const spots = positions(frame, regionId);
+    const spots = positions(frame, regionId, land.seams);
     for (const [id, target] of spots) {
       let entry = agents.get(id);
       if (!entry) {
@@ -803,6 +848,11 @@ export function createTerrain(host, {onSelect}) {
     const rect = canvas.getBoundingClientRect();
     pointer.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
     ray.setFromCamera(pointer, camera);
+    if (tiles.visible && onCell) {
+      const hit = ray.intersectObject(tiles)[0];
+      if (hit) onCell(hit.instanceId % 9 - 4, Math.floor(hit.instanceId / 9) - 3);
+      return;
+    }
     const targets = [...agents.values()].map(entry => entry.model);
     let node = ray.intersectObjects(targets)[0]?.object;
     while (node && !node.userData.id) node = node.parent;
@@ -872,7 +922,7 @@ export function createTerrain(host, {onSelect}) {
     dirty = false;
   }
   raf = requestAnimationFrame(draw);
-  return {update, dispose() {
+  return {update, selectCell, dispose() {
     cancelAnimationFrame(raf);
     observer.disconnect();
     visibility.disconnect();
