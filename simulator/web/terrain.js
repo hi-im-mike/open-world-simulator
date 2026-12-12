@@ -882,11 +882,11 @@ export function createTerrain(host, {onSelect, onCell}) {
     }
   }
   const delta = new Vector3();
-  let previous = performance.now(), lastPaint = 0, raf;
+  let previous, lastPaint = 0, raf;
   function draw(now) {
     raf = requestAnimationFrame(draw);
     if (!visible || !land) return;
-    const dt = Math.min(.1, (now - previous) / 1000);
+    const dt = Math.min(.1, (now - (previous ?? now)) / 1000);
     previous = now;
     for (const {model, route} of agents.values()) {
       if (!route.length) continue;

@@ -426,11 +426,13 @@ export function createGlobe(host, {onRegion}) {
     if (id) onRegion(id);
   }, options);
 
-  let previous = performance.now(), elapsed = 0, animation;
+  let previous, elapsed = 0, animation;
   function render(now) {
     animation = requestAnimationFrame(render);
     if (!width || !height || !world) return;
-    const dt = Math.min((now - previous) / 1000, 0.1);
+    // The first RAF timestamp can predate construction. Start at zero so
+    // each moving route marker has a valid, non-negative segment index.
+    const dt = Math.min((now - (previous ?? now)) / 1000, 0.1);
     previous = now;
     if (target) {
       const yaw = controls.getAzimuthalAngle(), pitch = controls.getPolarAngle();
