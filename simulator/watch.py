@@ -30,6 +30,7 @@ ASSETS = {
     "/village.css": ("village.css", "text/css"),
     "/atlas.css": ("atlas.css", "text/css"),
     "/atlas.js": ("atlas.js", "text/javascript"),
+    "/analytics.js": ("analytics.js", "text/javascript"),
     "/terrain.js": ("terrain.js", "text/javascript"),
     "/globe.js": ("globe.js", "text/javascript"),
     "/vendor/three.js": ("vendor/three.js", "text/javascript"),
@@ -67,6 +68,12 @@ def spectator_frame(frame):
 
     atlas = frame["atlas"]
     view = pick(atlas, "seed", "season", "weather", "treasury", "routes", "log", "market", "materials")
+    if "life" in atlas:
+        view["life"] = pick(atlas["life"], "number", "turn")
+        view["ventures"] = [pick(v, "id", "chapter", "title", "services", "owners", "fee", "visits", "income")
+                            for v in atlas["ventures"]]
+    if "motion" in atlas:
+        view["motion"] = pick(atlas["motion"], "id", "title", "agent", "wage", "status", "reviewed")
     view["inventions"] = []
     for plan in atlas.get("inventions", []):
         summary = pick(plan, "id", "kind", "region", "target", "title", "purpose", "effect", "color", "modules",
@@ -105,9 +112,21 @@ def spectator_frame(frame):
               **({"thought": pick(p["thought"], "turn", "text")} if "thought" in p else {})}
         for key, p in atlas["people"].items()
     }
+    for key, p in atlas["people"].items():
+        if mind := p.get("mind"):
+            view["people"][key]["mind"] = {
+                "drives": pick(mind["drives"], "curiosity", "wealth", "belonging", "creativity",
+                               "recognition", "comfort", "purpose", "independence"),
+                "goals": [pick(g, "title", "purpose", "steps", "results", "partner", "status", "progress", "id",
+                               "chapter", "wage", "material", "ended", "outcome") for g in mind["goals"]],
+                "memories": [pick(m, "turn", "text") for m in mind["memories"]],
+                "loans": [pick(d, "id", "lender", "due") for d in mind.get("loans", [])],
+                "remaining": mind["remaining"],
+            }
     return {
         **pick(frame, "format", "world", "turn", "paused", "settled", "order", "places", "maxEnergy", "agent"),
         "atlas": view,
+        "analytics": frame.get("analytics", {}),
         "activities": {agent: [pick(item, "type", "turn", "count", "example") for item in items]
                        for agent, items in frame.get("activities", {}).items()},
         "transactions": [pick(t, "turn", "kind", "sender", "recipient", "asset", "amount", "paid")

@@ -16,7 +16,7 @@ RECIPES = {
 STEPS = {"propose_project", "design_project", "publish_project", "supply_project",
          "travel_project", "rest_project", "collect_project", "build_project", "expire_project"}
 CREATIVE = {"design_project", "publish_project"}
-PROJECT_LIMIT = 12
+TOUR_PROJECTS = 12
 PROJECT_GAP = 80
 
 
@@ -34,7 +34,12 @@ def needed(plan):
 def proposals(a, roster):
     """Choose an unmet need in surveyed territory, not a preassigned story or cast."""
     plans = a.get("inventions", [])
-    if len(plans) >= PROJECT_LIMIT or a["turn"] < (plans[-1]["id"] + PROJECT_GAP if plans else 48):
+    # Preserve the original expedition pacing and replay. Once town life begins,
+    # each unserved site can make a proposal; no lifetime count closes the board.
+    if (not a.get("policy", {}).get("invention", True)
+            or (a.get("life") and not a.get("policy", {}).get("enabled", True))
+            or (not a.get("life") and len(plans) >= TOUR_PROJECTS)
+            or a["turn"] < (plans[-1]["id"] + PROJECT_GAP if plans else 48)):
         return []
     makers = [key for key, profile in roster.items() if {"create", "place"} <= set(profile["modify_world"])]
     if not makers or len(roster) < 2:

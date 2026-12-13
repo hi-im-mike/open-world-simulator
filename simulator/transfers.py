@@ -94,6 +94,8 @@ def ledger(events, a):
     wishes = commons.contents(a, commons.WELL)
     grants = {w["granted"]: w["author"] for w in wishes if "granted" in w}
     for agent, turn, event in events:
+        for payment in event.get("payments", []):
+            entries.append({**payment, "turn": turn})
         action = event["action"]
         kind = action["type"]
         row = {"turn": turn, "kind": kind, "sender": agent}

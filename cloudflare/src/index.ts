@@ -5,7 +5,7 @@ const ORIGIN = "https://world.mikegulik.com";
 const SPECTATORS = "https://atlas.mikegulik.com";
 const WORLD = "millbrook-atlas";
 const PUBLIC_ASSETS = new Set([
-  "/atlas.css", "/atlas.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
+  "/atlas.css", "/atlas.js", "/analytics.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
 ]);
 
 export class Atlas extends DurableObject<Env> {

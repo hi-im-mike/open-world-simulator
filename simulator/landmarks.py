@@ -27,7 +27,7 @@ def record(a, agent, event, turn, origin):
     elif kind == "make_wish":
         a["people"][agent]["visiting"] = "feature:well"
         visit("feature:well", "Left one gold for a reader")
-    elif kind in ("explore_region", "travel_project", "return_home"):
+    elif kind in ("explore_region", "travel_project", "return_home", "return_to_town"):
         if "town:" + region in book:
             visit("town:" + region, "Arrived in town")
         for plan in a.get("inventions", ()):

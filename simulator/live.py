@@ -2,10 +2,10 @@
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, time
 from uuid import uuid4
 
-from . import atlas, commons, dashboard, designs, engine, inventions, ollama, social, transfers, village, whispers
+from . import analytics, atlas, autonomy, commons, dashboard, designs, engine, inventions, ollama, social, transfers, village, whispers
 
 
 def menu(view):
@@ -216,6 +216,11 @@ class VillageLive:
         self.base_interval = interval
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
         self.refresh()
+        self.daily = None
+        if "atlas" in self.data["shared"]:
+            self.daily = analytics.Daily(service.journal.store if service.journal else None)
+            self.report = self.daily.refresh(service.db, world, self.data["turn"])
+            self.report_minute = int(time()) // 60
         if meshes:
             for obj in self.data["shared"]["objects"].values():
                 meshes.request(obj["design"])
@@ -256,6 +261,12 @@ class VillageLive:
         if not result.set_running_or_notify_cancel():
             return
         action = command["action"]
+        if action.get("type") == "open_chapter":
+            if set(action) != {"type"} or not self.pub["settled"]:
+                result.set_exception(engine.Refused("Wait for the current chapter to finish."))
+                return
+            action = {**action, "started": int(time())}
+            command = {**command, "action": action}
         # Interventions are attached to a recipient for event storage only;
         # they never consume that explorer's energy or rotation slot.
         recipient = action.get("agent", next(iter(self.data["roster"])))
@@ -299,6 +310,7 @@ class VillageLive:
             frame = village.view(self.pack, self.data, focus, self.pub)
             if "atlas" in frame:
                 frame["activities"] = self.activities
+                frame["analytics"] = self.report
                 frame["transactions"] = self.transactions
                 frame["configuration"] = dashboard.configuration(frame["atlas"])
                 # Owner control state only; not in the Atlas map, agent API or public projection.
@@ -368,9 +380,15 @@ class VillageLive:
                 plan = inventions.active(a)
                 task += (f" Project: {plan['kind']} · {plan['title']}. {plan['purpose']} "
                          f"Effect: {plan['effect']} Materials needed: {plan['requires']}.")
+            planning = {}
+            if choices[0]["type"] == "reflect":
+                available = autonomy.capabilities(a, agent)
+                planning = {"capabilities": available, "partners": autonomy.peers(a, agent) or [agent]}
+                task += autonomy.brief(a, agent)
+                task += " Capabilities: " + "; ".join(f"{key}: {autonomy.CAPABILITIES[key]}" for key in available)
             note = whispers.pending(self.data["shared"], agent)
             private = {"inspiration": whispers.context(note)} if note and whispers.eligible(choices) else {}
-            return {**private, "format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
+            return {**private, **planning, "format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
                     "goal": atlas.GODS[god] if god else profile["goal"], "location": a["regions"][p["region"]]["name"],
                     "energy": state["energy"], "task": task, "labels": labels}
         return {"format": "village", "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
@@ -424,6 +442,10 @@ class VillageLive:
 
     def tick(self):
         with self.lock:
+            minute = int(time()) // 60
+            if self.daily and minute != self.report_minute:
+                self.report = self.daily.refresh(self.service.db, self.world, self.service.turn(self.world))
+                self.report_minute = minute
             if self.intervention:
                 self._apply_intervention()
                 return
@@ -437,6 +459,15 @@ class VillageLive:
             if self.pending is None:
                 found = self.ready()
                 if not found:
+                    a = self.data["shared"].get("atlas")
+                    stamp = int(time())
+                    if a and now >= self.next_at and self.pub["settled"] and autonomy.due(a, stamp):
+                        self.service.act(self.world, next(iter(self.data["roster"])), {
+                            "id": f"chapter-{self.data['turn']}", "version": self.data["turn"],
+                            "action": {"type": "open_chapter", "started": stamp},
+                        }, decision="Chronos", architect=True)
+                        self.refresh()
+                        self.next_at = now + self.interval
                     return
                 agent, choices, source = found
                 if (whispers.pending(self.data["shared"], agent) and self.worker
@@ -444,7 +475,7 @@ class VillageLive:
                     # An intervention can invalidate an in-flight decision. Give
                     # the old request time to finish before asking the recipient.
                     return
-                creative = self.provider == "Foundry" and choices[0]["type"] in inventions.CREATIVE
+                creative = self.provider == "Foundry" and choices[0]["type"] in (*inventions.CREATIVE, "reflect")
                 answer = self.predict(agent, choices) if creative or len(choices) > 1 else None
                 self.pending = (agent, self.data["turn"], choices, answer, source)
             if now < self.next_at:

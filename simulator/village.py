@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, commons, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
+from . import atlas, autonomy, commons, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
 from .engine import Refused
 
 
@@ -315,6 +315,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        if architect and isinstance(kind, str) and kind in autonomy.CONTROL:
+            return autonomy.control(expedition, action, turn)
         if architect and kind == "edit_explorer":
             return dashboard.edit(world, roster, expedition, agent, action, turn)
         note = None if architect else whispers.pending(shared, agent)
@@ -338,6 +340,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = inventions.resolve(roster, shared, states, agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in commons.STEPS:
             result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in autonomy.STEPS:
+            result = autonomy.resolve(roster, expedition, states[agent], agent, move, turn)
         elif kind in ("transfer", "gift", "keep_savings"):
             result = transfers.resolve(roster, expedition, states[agent], agent, move, turn, architect=architect)
         else:
@@ -504,12 +508,14 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
         options = inventions.agenda(expedition, roster, agent, state["energy"])
         if not options and include_commons:
             options = (commons.choices(expedition, agent, state["energy"])
-                       or transfers.choices(expedition, agent, state["energy"]))
+                       or transfers.choices(expedition, agent, state["energy"])
+                       or autonomy.choices(expedition, agent, state["energy"]))
         if not options:
             p = expedition["people"][agent]
             options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
             options = commons.apply_lessons(expedition, p, social.prefer(p, options))
-        return options, "" if options else "Atlas complete · watching for new discoveries"
+        waiting = "Between plans" if expedition.get("life") else "Atlas complete · watching for new discoveries"
+        return options, "" if options else waiting
     if state["energy"] == 0:
         return [{"type": "rest"}], ""
     here = state["location"]
@@ -583,6 +589,8 @@ def describe(world, roster, shared, action):
             return inventions.describe(shared["atlas"], action)
         if action["type"] in commons.STEPS:
             return commons.describe(shared["atlas"], action)
+        if action["type"] in autonomy.STEPS:
+            return autonomy.describe(shared["atlas"], action)
         if action["type"] in ("gift", "keep_savings"):
             return transfers.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)

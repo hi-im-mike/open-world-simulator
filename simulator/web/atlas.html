@@ -251,6 +251,8 @@
     </div>
     <div class="tabs">
       <button id="overview-tab" aria-pressed="true">Overview</button>
+      <button id="life-tab" aria-pressed="false">Goals</button>
+      <button id="analytics-tab" aria-pressed="false">Analytics</button>
       <button id="transactions-tab" aria-pressed="false">Transactions</button>
       <button id="config-tab" aria-pressed="false" hidden>Rules<span> &amp; configuration</span></button>
     </div>
@@ -261,6 +263,16 @@
         <button id="dashboard-well" class="secondary">Wishing well</button>
       </div>
       <div id="overview-cards"></div>
+    </section>
+    <section id="analytics" hidden></section>
+    <section id="life" hidden>
+      <h3 id="chapter"></h3>
+      <p id="chapter-status" class="muted"></p>
+      <div id="plans"></div>
+      <h3>Community ventures</h3>
+      <p class="muted">Open for two chapters. A visitor pays each co-owner half of any admission fee.</p>
+      <div id="ventures"></div>
+      <div id="council-motion"></div>
     </section>
     <section id="transactions" hidden>
       <form id="transfer" class="summary">
@@ -285,6 +297,26 @@
       </div>
     </section>
     <section id="configuration" hidden>
+      <div class="summary">
+        <h3>Autonomy</h3>
+        <form id="autonomy">
+          <label>After exploration<select name="enabled"><option value="true">Self-directed chapters</option><option value="false">Hold personal goals</option></select></label>
+          <div class="fields">
+            <label>Start chapters<select name="hours"><option value="0">Manually</option><option value="1">Every hour</option><option value="6">Every 6 hours</option><option value="24">Every day</option></select></label>
+            <label>Goals per explorer<select name="goals"><option>1</option><option>2</option><option>3</option></select></label>
+          </div>
+          <label><input type="checkbox" name="collaboration"> Partner agreements and visits</label>
+          <label><input type="checkbox" name="invention"> New builds and venues</label>
+          <label><input type="checkbox" name="business"> Wages, loans and admission fees</label>
+          <label><input type="checkbox" name="proposals"> Propose wage changes</label>
+          <p>Chapters wait for exploration and current plans to finish. Goals run one at a time. Permissions govern new plans; existing agreements retain their terms. Saving uses one turn.</p>
+          <button class="primary" type="submit">Save autonomy</button>
+          <button id="begin-chapter" type="button" class="secondary">Start next chapter</button>
+          <p id="chapter-timing"></p>
+          <div id="review-motion"></div>
+          <p id="autonomy-result" role="status"></p>
+        </form>
+      </div>
       <div class="summary">
         <h3>Explorers</h3>
         <form id="editor">

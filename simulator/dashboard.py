@@ -2,14 +2,15 @@
 
 import json
 
-from . import atlas, inventions
+from . import atlas, autonomy, inventions
 from .definitions import IDENTIFIER, validate_persona
 from .engine import Refused
 
 
 WINDOW = 500
 ROSTER_LIMIT = 12
-SKIP = {"join", "rest", "rest_project", "rest_home", "decree", "expire_project", "stay", "keep_savings"}
+SKIP = {"join", "rest", "rest_project", "rest_home", "decree", "expire_project", "stay", "keep_savings",
+        "rest_for_town", "stay_home"}
 
 
 def recent(db, world, turn):
@@ -35,7 +36,8 @@ def activities(events):
 
 def configuration(a):
     return {"gods": atlas.GODS, "ambitions": atlas.AMBITIONS, "limit": ROSTER_LIMIT,
-            "recipes": inventions.RECIPES, "speed": a["speed"], "projectLimit": inventions.PROJECT_LIMIT,
+            "recipes": inventions.RECIPES, "speed": a["speed"], "autonomy": autonomy.policy(a),
+            "chapterReady": autonomy.ready(a),
             "projectGap": inventions.PROJECT_GAP, "offerLifetime": max(24, 4 * len(a["people"]))}
 
 

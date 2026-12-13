@@ -417,6 +417,19 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #dashboard { width: min(1160px, 96vw); max-height: 90dvh; background: #132832 }
 #dashboard > .line { background: #132832; padding-bottom: 16px }
 #dashboard h2 { margin-top: 4px }
+#dashboard .tabs { flex-wrap: wrap }
+#life { display: grid; gap: 12px; padding-top: 18px }
+#analytics { display: grid; gap: 14px; padding-top: 18px }
+.analytics-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)) }
+#plans, #ventures { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start }
+#plans .resident { scroll-margin-top: 110px }
+#plans .drive { font-size: 12px; border: 1px solid var(--rule); padding: 3px 6px; border-radius: 8px; text-transform: capitalize }
+#plans .done { color: var(--mint); font-size: 13px }
+#ventures .summary, #review-motion { display: grid; gap: 8px; overflow-wrap: anywhere }
+#review-motion .summary { display: grid; gap: 6px }
+#autonomy { padding-top: 12px }
+#autonomy input[type=checkbox] { width: 16px; height: 16px; vertical-align: middle; margin: 0 6px 0 0; accent-color: var(--mint) }
+#autonomy-result { color: var(--gold) }
 #overview-caption { margin-block: 18px }
 #commons { margin-bottom: 16px }
 .volume { display: grid; gap: 6px; border-left: 3px solid var(--gold) }

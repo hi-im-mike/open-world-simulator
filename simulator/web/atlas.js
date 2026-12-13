@@ -1,4 +1,5 @@
 import {player} from "./player.js";
+import {renderAnalytics} from "./analytics.js";
 
 const $ = selector => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
@@ -983,6 +984,7 @@ function agentPanel() {
     details.append(group("mood", feeling(id), note(`${p.mood.reason} · Turn ${p.mood.turn}${intensity}`)));
   }
   if (canControl) details.append(button("Whisper to " + name(id), () => openWhispers(id), "link", "lock"));
+  if (p.mind) details.append(goalSummary(id));
   if (p.thought) details.append(fieldNote(id));
   details.append(tabs(["Journal", "Inventory", "Bonds", "Surveys"], profile, value => profile = value));
   if (profile === "Journal") {
@@ -1249,7 +1251,9 @@ for (const form of document.querySelectorAll("#architect form")) {
 // The overview uses the existing live feed. Configuration is mounted only for owners.
 const dashboard = $("#dashboard"), editor = $("#editor"), picker = $("#choose-profile");
 const transfer = $("#transfer");
+const autonomy = $("#autonomy");
 let dashboardPage, savedProfile, profileRevision, rulesVersion;
+let policyVersion;
 if (!canControl) {
   transfer.remove();
   $("#configuration").remove();
@@ -1267,6 +1271,7 @@ function overviewCard(id) {
     ...item.contributions.map(c => c.agent)].includes(id));
   if (plan) card.append(note(`${plan.title} · ${plan.stage}`));
   else if (agent.waiting) card.append(note(agent.waiting));
+  if (p.mind) card.append(goalSummary(id));
   card.append(el("span", "Top activities", "eyebrow"));
   const items = frame.activities?.[id] ?? [];
   if (!items.length) card.append(note("No qualifying activity in this window."));
@@ -1280,6 +1285,84 @@ function overviewCard(id) {
       bar, el("small", `Turn ${item.turn} · ${item.example}`)));
   }
   return card;
+}
+
+function goalSummary(id) {
+  const goal = atlas.people[id].mind.goals.at(-1);
+  const label = goal ? `${goal.status} · ${goal.title}` : "Considering a new goal";
+  if (!live) return note(label);
+  return button(label, () => {
+    openDashboard("life");
+    $(`#plan-${id}`).scrollIntoView({block: "center"});
+  }, "link", "agents");
+}
+
+function motionCard(owner) {
+  const motion = atlas.motion;
+  if (!motion) return note("No wage proposals yet.");
+  const box = group("summary", el("span", `Wage proposal · ${motion.status}`, "eyebrow"),
+    el("strong", `${name(motion.agent)} · ${motion.title}`),
+    note(`Base wage of ${motion.wage} gold for future hires. Only the owner can approve a change.`));
+  if (owner && motion.status === "pending") {
+    for (const approve of [true, false]) {
+      const choice = button(approve ? "Approve" : "Decline", () =>
+        command("architect", {type: "review_rule", id: motion.id, approve}), "secondary");
+      choice.type = "button";
+      box.append(choice);
+    }
+  }
+  return box;
+}
+
+function renderLife() {
+  const life = atlas.life;
+  $("#chapter").textContent = life ? `Chapter ${life.number} · Millbrook` : "Life after the expedition";
+  $("#chapter-status").textContent = life ?
+    `Began on turn ${number(life.turn)} · ${frame.settled ? "Between chapters" : "Live plans and agreements"} · Recent memories and outcomes` :
+    "When the expeditions finish, residents can set goals, invite partners and create services for the town.";
+  const plans = $("#plans");
+  plans.replaceChildren();
+  for (const id of frame.order) {
+    const mind = atlas.people[id].mind;
+    const card = group("summary resident", group("person-info", portrait(id),
+      group("", el("h3", name(id)), note(frame.agents[id].role), feeling(id))));
+    card.id = `plan-${id}`;
+    card.append(note(frame.agents[id].goal));
+    plans.append(card);
+    if (!mind) continue;
+    const drives = Object.entries(mind.drives).sort((a, b) => b[1] - a[1]);
+    card.append(group("chips", ...drives.map(([key, value]) => el("small", `${key} ${value}`, "drive"))));
+    for (const debt of mind.loans ?? []) {
+      card.append(note(`Owes ${name(debt.lender)} 8 gold · due chapter ${debt.due}`));
+    }
+    if (!mind.goals.length) card.append(note("Considering a first plan…"));
+    for (const [i, goal] of [...mind.goals].reverse().entries()) {
+      const row = group("ledger-row", el("small", `Chapter ${goal.chapter} · ${goal.status} · ${goal.progress}/${goal.steps.length}`),
+        el("strong", goal.title));
+      if (!i || !goal.ended) {
+        row.append(note(goal.purpose));
+        if (goal.partner) row.append(note(`With ${name(goal.partner)}${goal.steps.includes("hire") ? ` · ${goal.wage} gold wage` : ""}`));
+        for (const [n, step] of goal.steps.entries()) {
+          row.append(el("span", goal.results[n] ? `✓ ${goal.results[n]}` : `${n + 1}. ${step}`, goal.results[n] ? "done" : ""));
+        }
+      }
+      if (goal.status === "abandoned") row.append(note(goal.outcome));
+      card.append(row);
+    }
+    if (mind.memories.length) {
+      card.append(el("span", "Recent memories", "eyebrow"));
+      for (const memory of mind.memories.slice(-3).reverse()) card.append(note(`${memory.turn} · ${memory.text}`));
+    }
+  }
+  const ventures = $("#ventures");
+  ventures.replaceChildren();
+  if (!atlas.ventures?.length) ventures.append(note("No venues open right now."));
+  for (const v of [...(atlas.ventures ?? [])].reverse()) {
+    ventures.append(group("summary", el("small", `Chapter ${v.chapter} · ${v.services.join(" + ")}`),
+      el("strong", v.title), note(v.owners.map(name).join(" & ")),
+      note(`${v.fee ? `${v.fee} gold admission` : "Free entry"} · ${v.visits} visits · ${v.income} gold earned`)));
+  }
+  $("#council-motion").replaceChildren(motionCard(false));
 }
 
 function loadProfile() {
@@ -1307,6 +1390,22 @@ function explainAbilities() {
 function renderConfiguration() {
   const config = frame.configuration;
   if (!config) return;
+  const settings = config.autonomy;
+  if (policyVersion !== JSON.stringify(settings)) {
+    for (const [key, value] of Object.entries(settings)) {
+      const field = autonomy.elements.namedItem(key);
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = String(value);
+    }
+    policyVersion = JSON.stringify(settings);
+  }
+  $("#begin-chapter").disabled = !config.chapterReady || !frame.settled || busy;
+  $("#chapter-timing").textContent = !settings.enabled ? "Personal goals are on hold." :
+    !frame.settled ? "Finish the current work before opening a chapter." :
+    !settings.hours ? "Manual start only." : atlas.life ?
+    `Next chapter eligible ${new Date((atlas.life.started + settings.hours * 3600) * 1000).toLocaleString()}.` :
+    "The first chapter will begin when the clock is running.";
+  $("#review-motion").replaceChildren(note(`Base wage · ${atlas.wage ?? 4} gold`), motionCard(true));
   const ids = frame.order;
   if (!picker.length || ids.length + 1 !== picker.length || savedProfile ||
       ids.some((id, i) => picker.options[i].text !== name(id))) {
@@ -1325,7 +1424,7 @@ function renderConfiguration() {
   if (rulesVersion === version) return;
   rulesVersion = version;
   rules.replaceChildren(el("h3", "Current rules"), note(`${config.speed}× speed · ${frame.maxEnergy} max energy · ${config.limit} explorer limit for live additions`),
-    note(`New offers last ${config.offerLifetime} turns. One project at a time, ${config.projectGap} turns between proposals, ${config.projectLimit} proposals per world.`),
+    note(`New offers last ${config.offerLifetime} turns. One build at a time, ${config.projectGap} turns between proposals. New sites open after the original tour.`),
     el("h3", "Project recipes"));
   for (const [kind, costs] of Object.entries(config.recipes)) {
     rules.append(group("line", group("line", icon(kind), kind),
@@ -1364,7 +1463,8 @@ function renderTransfer() {
 function renderLedger() {
   if (canControl) renderTransfer();
   const rows = frame.transactions ?? [];
-  const labels = {trade: "Purchase", gift: "Gift", grant: "Well grant", transfer: "Owner transfer"};
+  const labels = {trade: "Purchase", gift: "Gift", grant: "Well grant", transfer: "Owner transfer",
+    wage: "Wage", supply: "Delivery", loan: "Loan", repayment: "Repayment", admission: "Admission share"};
   const list = $("#ledger");
   list.replaceChildren();
   if (!rows.length) list.append(note("No transactions in this window."));
@@ -1381,6 +1481,8 @@ function renderLedger() {
 function renderDashboard() {
   $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
   if (dashboardPage === "config") return renderConfiguration();
+  if (dashboardPage === "life") return renderLife();
+  if (dashboardPage === "analytics") return renderAnalytics($("#analytics"), frame.analytics, name);
   if (dashboardPage === "transactions") return renderLedger();
   const span = frame.turn ? `Turns ${number(Math.max(1, frame.turn - 499))}–${number(frame.turn)}` : "No turns yet";
   $("#overview-caption").textContent = `${span} · Top five activities per explorer over the last 500 world turns, by count. Excludes rest, waiting, council and administrative events.`;
@@ -1395,7 +1497,7 @@ function renderDashboard() {
 function openDashboard(page = "overview") {
   if (!live || !frame) return;
   hover(null);
-  const pages = ["overview", "transactions"];
+  const pages = ["overview", "life", "analytics", "transactions"];
   if (canControl) pages.push("config");
   dashboardPage = pages.includes(page) ? page : "overview";
   for (const key of pages) {
@@ -1415,6 +1517,8 @@ $("#dashboard-library").onclick = () => openCommons("library");
 $("#dashboard-well").onclick = () => openCommons("well");
 $("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard();
 $("#transactions-tab").onclick = () => openDashboard("transactions");
+$("#life-tab").onclick = () => openDashboard("life");
+$("#analytics-tab").onclick = () => openDashboard("analytics");
 $("#dashboard-close").onclick = () => dashboard.close();
 dashboard.onclose = () => {
   const url = new URL(location.href);
@@ -1424,6 +1528,15 @@ dashboard.onclose = () => {
 if (canControl) {
   $("#config-tab").hidden = false;
   $("#config-tab").onclick = () => openDashboard("config");
+  $("#begin-chapter").onclick = () => command("architect", {type: "open_chapter"});
+  autonomy.onsubmit = event => {
+    event.preventDefault();
+    const fields = autonomy.elements;
+    const settings = {enabled: fields.enabled.value === "true", hours: Number(fields.hours.value),
+      goals: Number(fields.goals.value)};
+    for (const key of ["collaboration", "invention", "business", "proposals"]) settings[key] = fields[key].checked;
+    command("architect", {type: "set_autonomy", settings});
+  };
   transfer.oninput = event => {
     if (event.target !== transfer.elements.amount) transfer.elements.amount.value = "";
     $("#transfer-result").textContent = "";
@@ -1542,6 +1655,7 @@ async function refresh() {
     const next = await read(spectator ? "/spectator/live" : "/live");
     if (id !== generation) return;
     if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
+        next.analytics?.current?.at !== frame.analytics?.current?.at ||
         next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer || next.whisperRevision !== frame.whisperRevision ||
         next.atlas.inventions?.length !== atlas.inventions?.length ||
         Object.values(next.objects).some(obj => obj.meshStatus !== frame.objects[obj.id]?.meshStatus)) draw(next);
@@ -1564,7 +1678,8 @@ async function command(path, action) {
   const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
   const editing = ["add_explorer", "edit_explorer"].includes(action?.type);
-  const form = editing ? editor : action?.type === "transfer" ? transfer : null;
+  const form = editing ? editor : action?.type === "transfer" ? transfer :
+    ["open_chapter", "review_rule", "set_autonomy"].includes(action?.type) ? autonomy : null;
   if (form) {
     $(`#${form.id}-result`).textContent = "Saving…";
     for (const field of form.elements) field.disabled = true;
@@ -1578,7 +1693,10 @@ async function command(path, action) {
   try {
     const response = await fetch(`/live/${path}`, request);
     const result = await response.json();
-    if (form === transfer) {
+    if (form === autonomy) {
+      $("#autonomy-result").textContent = response.ok && result.ok ?
+        `Saved · Turn ${frame.turn + 1}` : result.error || "Couldn’t apply this change.";
+    } else if (form === transfer) {
       if (response.ok && result.ok) {
         transfer.elements.amount.value = "";
         $("#transfer-result").textContent = `Transfer recorded · Turn ${frame.turn + 1}`;

@@ -164,6 +164,30 @@ The five most frequent actions in the last 500 **world turns** show counts
 and their latest example. Ties favor more recent events. Rest, waiting,
 new arrivals, council decisions, expiry and owner actions don't count.
 
+**Town life.** `?dashboard=life` shows personal plans, progress, drives,
+recent memories, partnerships, loans and venues. After the expedition, the
+live clock opens a chapter when everyone is settled. The first twelve
+infrastructure proposals belong to the tour; chapters reopen vacant sites.
+Each resident can pursue up to three sequential goals per chapter, then rest.
+Nano proposes original titles, purposes, partners and ordered combinations of
+up to four supported capabilities. Rules validate the proposal and provide an
+offline alternative. Invitations can be refused or wages renegotiated. Loans
+are due next chapter; missed payments damage trust. Workshops and gatherings
+can become two-chapter venues, optionally splitting fees between their founders.
+The engine measures completion by recorded steps, not by evaluating prose.
+
+Owner **Rules → Autonomy** sets the cadence (manual, hourly, every six hours
+by default or daily), goals per chapter, permissions and an immediate start.
+Pausing the clock stops automatic starts. A restart never replays missed
+chapters in bulk. Wage proposals require explicit owner approval. Settings and
+start signals are recorded events; replay never checks the current time.
+
+**Daily analytics.** `?dashboard=analytics` starts with all-time totals and
+compares subsequent snapshots taken at 6 PM New York time, including during
+pauses. A missed cutoff is captured on the next start. The Azure profile keeps
+two aggregate snapshots at `v1/analytics.json`; local-only sessions start with
+a fresh baseline. No extra inference calls, raw command text or mail.
+
 **Transactions.** Open `?dashboard=transactions` on either site for peer
 purchases (buyer pays the listed total including freight), gifts, well grants
 and owner transfers over the last 500 world turns. The owner can move 1–9,999
