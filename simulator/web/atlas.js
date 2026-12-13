@@ -226,6 +226,16 @@ function fieldNote(id) {
     el("p", thought ? `“${last.text}”` : last.text));
 }
 
+function feeling(id) {
+  const mood = atlas.people[id].mood;
+  const badge = el("span", mood?.label ?? "Calm", "feeling");
+  if (mood) {
+    badge.title = `${mood.reason} · Turn ${mood.turn}`;
+    if (["Wary", "Frustrated", "Disappointed", "Competitive"].includes(mood.label)) badge.classList.add("tense");
+  }
+  return badge;
+}
+
 function hover(id, x, y) {
   if (!id || landmark.open || directory.open) {
     hovering = null;
@@ -236,7 +246,7 @@ function hover(id, x, y) {
     if (id.startsWith("agent:")) {
       const key = id.slice(6);
       if (!atlas.people[key]) return hover(null);
-      peek.replaceChildren(group("peek-title", portrait(key), el("strong", name(key))), fieldNote(key),
+      peek.replaceChildren(group("peek-title", portrait(key), el("strong", name(key)), feeling(key)), fieldNote(key),
         el("small", "Click to follow →"));
     } else {
       const item = landmarks(region).get(id);
@@ -267,6 +277,7 @@ function renderLandmark() {
   info.replaceChildren(el("p", `${item.kind} · ${place(area)}`, "eyebrow"), el("p", item.description),
     divider("Last recorded visit"), el("p", visitLabel(item)));
   if (o) info.append(note(`Built by ${name(o.creator)} · Turn ${o.created} · ${o.size.join(" × ")} m`));
+  if (plan?.kind === "ferry" && o) info.append(manifest(plan));
   if (entry?.created) info.append(note(`Established turn ${entry.created}`));
   if (colors) {
     info.append(divider("Layers · base to top"));
@@ -612,7 +623,7 @@ function person(id) {
   const row = button("", () => select(id), "person");
   row.append(portrait(id), group("copy",
     group("line", el("strong", agent.name), money(p.gold)),
-    el("small", agent.role),
+    group("line", el("small", agent.role), feeling(id)),
     group("line", group("location", icon("pin"), place(p.region)),
       hasOffer(id) ? group("gold", icon("gods"), "Offer") : icon("right"))));
   return attachPeek(row, `agent:${id}`);
@@ -704,6 +715,19 @@ function supplies(p) {
   return list;
 }
 
+function manifest(plan) {
+  const entry = atlas.landmarks?.[`object:${plan.object}`];
+  const count = entry?.crossings ?? 0;
+  const list = group("manifest", el("strong", `${count} ferry crossing${count === 1 ? "" : "s"}`));
+  if (!count) list.append(note("Open for travel · No crossings yet."));
+  for (const trip of entry?.trips ?? []) {
+    list.append(group("", el("span", `${name(trip.agent)} · Turn ${trip.turn}`),
+      note(`${place(trip.origin)} → ${place(trip.destination)} · ${trip.energy} energy`)));
+  }
+  if (count > 5) list.append(note("Showing the latest five crossings."));
+  return list;
+}
+
 function projectCard(p) {
   const card = el("article", "", "project-card");
   const title = group("project-title", icon(p.kind), el("h3", p.title));
@@ -711,6 +735,7 @@ function projectCard(p) {
   const donors = new Set(p.contributions.map(c => c.agent));
   if (donors.size) card.append(group("suppliers", el("small", "Suppliers"), ...[...donors].map(participant)));
   card.append(group("project-effect", swatch(p.color), el("p", `Effect · ${p.effect}`)));
+  if (p.kind === "ferry" && p.object) card.append(manifest(p));
   if (p.site) {
     const link = el("a", "Open supply site", "site-link");
     link.href = projectPath(p.id);
@@ -746,6 +771,7 @@ function supplySite(p) {
     el("h3", p.title), projectStage(p), supplies(p),
     el("h3", "Supply updates"));
   if (p.stage === "complete") paper.append(el("p", `Complete · ${p.effect}`, "outcome"));
+  if (p.kind === "ferry" && p.object) paper.append(manifest(p));
   if (p.stage === "expired") paper.append(el("p", "This request has closed.", "outcome"));
   if (!p.contributions.length) paper.append(note("No deliveries recorded."));
   for (const c of [...p.contributions].reverse()) {
@@ -858,6 +884,33 @@ function resource(key, stock, color) {
     money(item.price)), el("small", `${item.rarity} · ${item.property}`));
 }
 
+function bondCard(id, other) {
+  const b = atlas.people[id].bonds?.[other];
+  const card = group("summary bond", group("line", participant(other), el("strong", b?.status ?? "Unmet")));
+  const scores = group("fields");
+  for (const key of ["trust", "warmth"]) {
+    const value = b?.[key] ?? 50;
+    const label = key === "trust" ? "Trust" : "Warmth";
+    const meter = el("meter");
+    meter.max = 100;
+    meter.value = value;
+    meter.setAttribute("aria-label", `${name(id)} → ${name(other)} · ${label}`);
+    scores.append(group("", el("small", `${label} · ${value}`), meter));
+  }
+  card.append(scores);
+  for (const memory of b?.recent ?? []) card.append(note(`Turn ${memory.turn} · ${memory.reason}`));
+  if (canControl) card.append(button("Manage relationship", () => {
+    show("architect");
+    gathering.elements.agent.value = id;
+    updatePair();
+    gathering.elements.other.value = other;
+    updatePair();
+    $("#relationships").open = true;
+    $("#relationships").scrollIntoView({block: "start"});
+  }, "link", "agents"));
+  return card;
+}
+
 function agentPanel() {
   const id = selected, agent = frame.agents[id], p = atlas.people[id];
   details.append(button("All agents", back, "link", "back"),
@@ -867,6 +920,10 @@ function agentPanel() {
     group("summary", el("p", `Ambition · ${p.ambition}`, "eyebrow"), el("p", agent.goal),
       note(`Energy ${agent.energy}/${frame.maxEnergy} · ${agent.note || agent.waiting || (agent.next ? `Next: ${agent.next}` : agent.role)}`)));
   if (hasOffer(id)) details.append(offerCard(id));
+  if (p.mood) {
+    const intensity = p.mood.strength ? ` · ${p.mood.strength}%` : "";
+    details.append(group("mood", feeling(id), note(`${p.mood.reason} · Turn ${p.mood.turn}${intensity}`)));
+  }
   if (canControl) details.append(button("Whisper to " + name(id), () => openWhispers(id), "link", "lock"));
   if (p.thought) details.append(fieldNote(id));
   details.append(tabs(["Journal", "Inventory", "Bonds", "Surveys"], profile, value => profile = value));
@@ -882,10 +939,8 @@ function agentPanel() {
     for (const [key, qty] of inventory) details.append(resource(key, ` × ${qty}`, p.colors?.[key]));
     if (inventory.length) details.append(note("Prices are per unit at the current exchange rate."));
   } else if (profile === "Bonds") {
-    const bonds = Object.entries(p.friends).sort((a, b) => b[1] - a[1]);
-    if (!bonds.length) details.append(note("Trades and shared discoveries build relationships."));
-    for (const [other, score] of bonds) details.append(group("line",
-      button(name(other), () => select(other), "link", "agents"), el("small", `Bond · ${score}`)));
+    details.append(note(`${name(id)}’s perspective · Scores start at 50 out of 100. Select a name to follow them.`));
+    for (const other of frame.order) if (other !== id) details.append(bondCard(id, other));
     if (!spectator && frame.agent === id && frame.inbox.length) {
       details.append(divider("Inbox"), timeline([...frame.inbox].reverse().map(e => ({...e, from: name(e.from)}))));
     }
@@ -972,6 +1027,7 @@ function inspect() {
 // A draft stays addressed to the same agent and offer, even if that offer expires.
 const answer = $("#answer form");
 const whisper = $("#whispers form");
+const gathering = $("#relationships form");
 const blocks = $('[data-action="block"]');
 let offerId, busy = false, noticeTimer;
 
@@ -1060,14 +1116,34 @@ function stackHeight() {
     + (scene?.selectCell ? " Pick a square on the highlighted grid or enter coordinates." : "");
 }
 
+function updatePair() {
+  const {agent, other} = gathering.elements;
+  const choices = frame.order.filter(id => id !== agent.value);
+  if (other.length !== choices.length || choices.some((id, i) => id !== other.options[i].value)) {
+    const prior = other.value;
+    other.replaceChildren(...choices.map(id => new Option(name(id), id)));
+    if (choices.includes(prior)) other.value = prior;
+  }
+  gathering.querySelector("button").disabled = busy || !other.value;
+  const perspective = (from, to) => {
+    const b = atlas.people[from].bonds?.[to];
+    return group("summary", group("line", el("strong", name(from)), feeling(from)),
+      note(`${b?.status ?? "Unmet"} · Trust ${b?.trust ?? 50} · Warmth ${b?.warmth ?? 50}`));
+  };
+  $("#pair").replaceChildren(...(other.value ? [perspective(agent.value, other.value),
+    perspective(other.value, agent.value)] : [note("Two explorers are needed.")]));
+}
+
 function updateForms() {
   $("#target").replaceChildren(icon("pin"), `Region · ${place(region)}`, icon("down"));
-  const recipient = whisper.elements.agent;
-  if (recipient.length !== frame.order.length) {
-    const prior = recipient.value;
-    recipient.replaceChildren(...frame.order.map(id => new Option(name(id), id)));
-    if (frame.order.includes(prior)) recipient.value = prior;
+  for (const recipient of [whisper.elements.agent, gathering.elements.agent]) {
+    if (recipient.length !== frame.order.length) {
+      const prior = recipient.value;
+      recipient.replaceChildren(...frame.order.map(id => new Option(name(id), id)));
+      if (frame.order.includes(prior)) recipient.value = prior;
+    }
   }
+  updatePair();
   describeWhisper();
   const picker = answer.elements.agent;
   const current = picker.value;
@@ -1084,6 +1160,7 @@ function updateForms() {
 if (canControl) {
   $("#council-whispers").onclick = () => openWhispers();
   whisper.onchange = describeWhisper;
+  gathering.onchange = updatePair;
   answer.elements.agent.onchange = fillOffer;
   blocks.oninput = stackHeight;
   blocks.parentElement.ontoggle = () => {
@@ -1100,7 +1177,7 @@ for (const form of document.querySelectorAll("#architect form")) {
       if (!value.trim()) return notify("Enter a name or message before submitting.", true);
       action[key] = form.elements[key].type === "number" ? Number(value) : value.trim();
     }
-    if (!["weather", "answer", "whisper"].includes(type)) action.region = region;
+    if (!["weather", "answer", "whisper", "gathering"].includes(type)) action.region = region;
     if (event.submitter?.value === "remove") action.color = null;
     command("architect", action);
   };

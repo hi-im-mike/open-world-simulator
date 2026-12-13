@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, designs, expeditions, inventions, landmarks, whispers
+from . import atlas, designs, expeditions, inventions, landmarks, social, whispers
 from .engine import Refused
 
 
@@ -340,6 +340,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result["action"] = action
         if note and move in choices:
             note.update(resolved=turn, outcome=result["text"], decision=decision)
+        if not architect:
+            social.record(expedition, agent, move, turn)
         landmarks.record(expedition, agent, result, turn, origin)
         return result
     _require(not architect, "Architect controls require an atlas")
@@ -494,6 +496,7 @@ def menu(world, roster, shared, agent, state):
         options = inventions.agenda(shared["atlas"], roster, agent, state["energy"])
         if not options:
             options = expeditions.choices(shared["atlas"], agent, roster[agent], state["energy"])
+            options = social.prefer(shared["atlas"]["people"][agent], options)
         return options, "" if options else "Atlas complete · watching for new discoveries"
     if state["energy"] == 0:
         return [{"type": "rest"}], ""

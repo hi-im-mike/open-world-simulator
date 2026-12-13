@@ -25,7 +25,14 @@ def record(a, agent, event, turn, origin):
         for plan in a.get("inventions", ()):
             if (plan["kind"] == "ferry" and plan["stage"] == "complete"
                     and {plan["region"], plan["target"]} == {region, origin}):
-                visit("object:" + plan["object"], "Crossed by ferry")
+                key = "object:" + plan["object"]
+                visit(key, "Crossed by ferry")
+                entry = book[key]
+                entry["crossings"] = entry.get("crossings", 0) + 1
+                trips = entry.setdefault("trips", [])
+                trips.insert(0, {"turn": turn, "agent": agent, "origin": origin, "destination": region,
+                                 "energy": action["energy"]})
+                del trips[5:]
     elif kind in ("block", "place_block"):
         key = f"block:{region}:{action['x']},{action['z']}"
         layers = book.setdefault(key, {}).setdefault("layers", [])

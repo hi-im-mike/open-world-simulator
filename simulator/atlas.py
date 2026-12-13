@@ -7,6 +7,7 @@ All randomness is addressed by seed and event, so replay requires no model or RN
 from hashlib import sha256
 import re
 
+from . import social
 from .engine import Refused
 
 
@@ -86,6 +87,7 @@ def join(a, agent, profile):
     a["people"][agent] = {
         "region": "home", "gold": 120, "inventory": {}, "colors": {}, "ambition": profile["ambition"],
         "known": {}, "friends": {}, "offer": None, "petition": None, "reports": {},
+        **social.initial(),
         "completed": ["home"] if local else [], "visited": ["home"], "bought": [], "projects": [], "listed": [],
     }
     if local:
@@ -112,6 +114,7 @@ def price(a, key):
 
 def tick(a, turn, agent):
     a["turn"] = turn
+    social.fade(a, turn)
     if turn % 48 == 0:
         a["season"] = SEASONS[(turn // 48) % 4]
         a["weather"] = WEATHER[number(a["seed"], turn) % 4]
@@ -178,9 +181,12 @@ def intervene(a, action, turn):
         "answer": "agent quantity cost color message", "seed_material": "region name color quantity price",
         "weather": "value", "terraform": "region biome", "found": "region name color",
         "block": "region x z color", "speed": "value",
+        "gathering": "agent other occasion",
     }
     if not isinstance(kind, str) or kind not in fields or set(action) != {"type", *fields[kind].split()}:
         raise Refused("Unknown intervention or fields")
+    if kind == "gathering":
+        return social.gathering(a, action, turn)
     for field, low, high in (("quantity", 1, 8 if kind == "answer" else 100), ("price", 1, 999),
                              ("cost", 0, 999), ("x", -4, 4), ("z", -3, 3)):
         if field in action and (type(action[field]) is not int or not low <= action[field] <= high):

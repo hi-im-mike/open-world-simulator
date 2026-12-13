@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import atlas, designs, engine, inventions, ollama, village, whispers
+from . import atlas, designs, engine, inventions, ollama, social, village, whispers
 
 
 def menu(view):
@@ -347,6 +347,8 @@ class VillageLive:
             offer = p["offer"]
             task = (f"Respond to {profile['name']}'s petition for {p['petition']}. Choose one council policy."
                     if god else f"{p['ambition']}. {p['gold']} gold. Inventory: {p['inventory']}.")
+            if not god:
+                task += social.context(p, choices)
             if offer:
                 task += f" Offer: {offer}"
             if choices[0]["type"] in inventions.CREATIVE:

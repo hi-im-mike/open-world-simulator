@@ -77,7 +77,8 @@ def spectator_frame(frame):
             summary["site"] = pick(plan["site"], "headline", "body", "turn")
         view["inventions"].append(summary)
     view["landmarks"] = {
-        key: {**pick(entry, "agent", "turn", "activity", "created", "material"),
+        key: {**pick(entry, "agent", "turn", "activity", "created", "material", "crossings"),
+              "trips": [pick(t, "agent", "turn", "origin", "destination", "energy") for t in entry.get("trips", [])],
               "layers": [pick(layer, "creator", "turn", "material") for layer in entry.get("layers", [])]}
         for key, entry in atlas.get("landmarks", {}).items()
     }
@@ -88,6 +89,10 @@ def spectator_frame(frame):
     }
     view["people"] = {
         key: {**pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed"),
+              "mood": pick(p["mood"], "label", "strength", "reason", "turn"),
+              "bonds": {peer: {**pick(b, "trust", "warmth", "status"),
+                               "recent": [pick(m, "turn", "reason") for m in b["recent"]]}
+                        for peer, b in p["bonds"].items()},
               **({"thought": pick(p["thought"], "turn", "text")} if "thought" in p else {})}
         for key, p in atlas["people"].items()
     }

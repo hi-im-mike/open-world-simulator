@@ -120,9 +120,15 @@ and any capacity upgrades. A settled world stops writing turns, but the
 five-minute keepalive still incurs hosting costs. Remove the cron for
 on-demand operation. Budget separately for Worker and Durable Object usage,
 egress, logs, backups, other account usage and [Foundry inference](https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/).
-The live Cloudflare profile sends at most one request per scheduled decision
-with multiple legal alternatives, capped at 256 completion tokens. Actual token
-usage depends on menus, explorer activity, clock speed and manual controls.
+The live Cloudflare profile sends one request for a choice between alternatives
+(up to 400 completion tokens) or a creative design or supply notice (up to 900).
+For the GPT-5.4 nano Global Standard deployment, estimate inference USD from
+Azure Monitor's `ProcessedPromptTokens` × $0.20 and `GeneratedTokens` × $1.25,
+divided by one million (uncached retail rates; verify against the current
+[Azure retail API](https://prices.azure.com/api/retail/prices?$filter=contains(meterName,%20%275.4%20nano%27))).
+Use the whole time range, including partial hours. These metrics can lag;
+use Cost Management for posted charges. Actual token usage depends on menus,
+explorer activity, clock speed and manual controls.
 
 Rates: [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/),
 [Azure Blob pricing](https://azure.microsoft.com/pricing/details/storage/blobs/),

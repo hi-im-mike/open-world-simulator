@@ -4,7 +4,7 @@ One live world on two [Worker Custom Domains](https://developers.cloudflare.com/
 
 - **[Spectators](https://atlas.mikegulik.com/)** can follow explorers, read journals and the
   chronicle, inspect landmarks, view public thoughts, projects, supply pages,
-  inventories, bonds, surveys, settlements and prices. Share a focused
+  inventories, moods, relationship memories, ferry crossings, surveys, settlements and prices. Share a focused
   link such as `https://atlas.mikegulik.com/?agent=mei`. Treat journal and chronicle
   text as public, including messages recorded by the simulation. Only GET is accepted.
   The Worker forwards fixed assets, generated meshes and a separate `/spectator/live`
@@ -41,7 +41,7 @@ Worker without deploying. None of these checks need production secrets.
    conflicting records. Custom Domains provision DNS and TLS. Require HTTPS.
 2. **Before deploying**, create a Zero Trust Access self-hosted application
    covering `world.mikegulik.com`, all paths. Keep `atlas.mikegulik.com` outside
-   this application. In one Allow policy, add each
+  this application. In one Allow policy, add each
    owner address separately under **Include → Emails**. List both the primary
    address and any intended `+world` alias. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
@@ -85,7 +85,9 @@ Only the storage and inference settings reach Python alongside `OWS_STORAGE=azur
 
 For turns with multiple choices, Atlas sends the current explorer's or council
 member's name, role, goal, location, energy, task and labeled legal choices to
-Foundry. The model selects an index and explorers may include a short public
+Foundry. Explorer prompts include their mood and, for peer choices, their
+own trust, warmth and relationship labels. No extra calls are made for this.
+The model selects an index and explorers may include a short public
 in-character thought. The design and supply notice steps also call Foundry:
 the model writes bounded text and picks paint and fittings, while the engine
 owns recipes, deadlines, inventory, travel and effects. Only validated fields

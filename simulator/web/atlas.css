@@ -217,6 +217,20 @@ nav button[aria-pressed=true]::after {
 .person-info .portrait { width: 74px }
 .person-info h2 { margin-bottom: 3px }
 .person-info .gold { margin-top: 3px }
+.feeling {
+  display: inline-flex; background: #87dfc014; color: var(--mint); border-radius: 12px;
+  font: 600 12px/1.4 system-ui, sans-serif; padding: 2px 9px; flex: none;
+}
+.feeling.tense { background: #ffb77e14; color: #ffb77e }
+.person .copy > .line:nth-child(2) { margin: 3px 0 6px }
+.mood { display: flex; align-items: center; gap: 8px }
+.bond, .manifest, #pair { display: grid; gap: 9px; overflow-wrap: anywhere }
+.bond > .line strong, .manifest > strong { color: var(--gold); font-size: 13px }
+.bond .fields { padding-bottom: 6px; border-bottom: 1px solid var(--rule) }
+.bond .fields > :last-child meter::-webkit-meter-optimum-value { background: #e59f78 }
+.bond > .link { justify-self: start }
+.summary.bond p + p { margin: 0 }
+.manifest { padding: 12px; border: 1px dashed var(--rule); border-radius: 8px; font-size: 13px }
 .advice {
   position: relative;
   overflow: hidden;
@@ -366,7 +380,7 @@ meter::-webkit-meter-optimum-value { background: #68bea3 }
 #architect #target { display: flex; justify-content: flex-start; margin-top: -6px }
 #architect details { margin: 0; border-top: 1px solid var(--rule) }
 #council-whispers { width: 100%; margin-bottom: 16px }
-#whispers { scroll-margin-top: 180px }
+#whispers, #relationships { scroll-margin-top: 100px }
 #whispers summary svg { color: var(--mint) }
 #whisper-status .summary { margin-bottom: 14px; overflow-wrap: anywhere; border-color: #87dfc044 }
 #whisper-status .link { margin-top: 12px }
