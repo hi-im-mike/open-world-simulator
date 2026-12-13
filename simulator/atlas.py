@@ -118,7 +118,8 @@ def tick(a, turn, agent):
         for r in a["regions"].values():
             pine = r["deposits"].get("pine")
             if pine:
-                pine["stock"] = min(pine["capacity"], pine["stock"] + 2)
+                growth = 4 if r.get("mill") else 2
+                pine["stock"] = min(pine["capacity"], pine["stock"] + growth)
         price(a, "pine")
         record(a, turn, agent, "Chronos", f"{a['season']} · {a['weather']}. Pine groves regenerate.")
     for p in a["people"].values():

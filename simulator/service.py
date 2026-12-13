@@ -124,6 +124,23 @@ class Service:
         if row:
             if row[0] != definition:
                 raise ValueError(f"{key} changed; use a new world id or a fresh database")
+            if "atlasSeed" in world:
+                _, roster, _, shared, _ = self._village(key)
+                a = shared["atlas"]
+                if "landmarks" not in a:
+                    # Older checkpoints predate visitor books. The original receipts
+                    # carry founding turns, arrivals and every layer of each stack.
+                    from . import landmarks
+                    for agent, profile in world["agents"].items():
+                        landmarks.arrive(a, agent, profile["start"], 0)
+                    for (raw,) in self.db.execute("SELECT receipt FROM events WHERE world=? ORDER BY turn", (key,)):
+                        event = json.loads(raw)
+                        agent, turn = event["agent"], event["version"]
+                        if event["action"]["type"] == "join":
+                            landmarks.arrive(a, agent, roster[agent]["start"], turn)
+                        else:
+                            landmarks.record(a, agent, event, turn, None)
+                    self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), key))
             return
         self.db.execute("INSERT INTO worlds(world, definition) VALUES (?, ?)", (key, definition))
         if self.is_village(key):
@@ -370,7 +387,7 @@ class Service:
                                         (json.dumps(other_state), world, other))
                 if command["action"].get("op") == "create":
                     created = shared["objects"][shared["tasks"][command["action"]["task"]]["object"]]["design"]
-                elif command["action"].get("type") == "craft":
+                elif command["action"].get("type") in ("craft", "build_project"):
                     created = shared["objects"][f"o{shared['next']['object'] - 1}"]["design"]
             else:
                 outcome = engine.resolve(pack, pack["agents"][agent], state, command["action"], turn)

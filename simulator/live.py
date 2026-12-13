@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import atlas, designs, engine, ollama, village
+from . import atlas, designs, engine, inventions, ollama, village
 
 
 def menu(view):
@@ -339,6 +339,10 @@ class VillageLive:
                     if god else f"{p['ambition']}. {p['gold']} gold. Inventory: {p['inventory']}.")
             if offer:
                 task += f" Offer: {offer}"
+            if choices[0]["type"] in inventions.CREATIVE:
+                plan = inventions.active(a)
+                task += (f" Project: {plan['kind']} · {plan['title']}. {plan['purpose']} "
+                         f"Effect: {plan['effect']} Materials needed: {plan['requires']}.")
             return {"format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
                     "goal": atlas.GODS[god] if god else profile["goal"], "location": a["regions"][p["region"]]["name"],
                     "energy": state["energy"], "task": task, "labels": labels}
@@ -406,26 +410,27 @@ class VillageLive:
                 if not found:
                     return
                 agent, choices, source = found
-                answer = self.predict(agent, choices) if len(choices) > 1 else None
+                creative = self.provider == "Foundry" and choices[0]["type"] in inventions.CREATIVE
+                answer = self.predict(agent, choices) if creative or len(choices) > 1 else None
                 self.pending = (agent, self.data["turn"], choices, answer, source)
             if now < self.next_at:
                 return
             agent, turn, choices, answer, source = self.pending
             if answer is not None and not answer.done() and now < self.deadline:
                 return
-            index = 0
+            action = choices[0]
             source = source or "Rules · required step"
             if answer is not None:
                 selected, self.model = answer.result() if answer.done() else (None, "timed out")
                 if selected is not None:
                     self.timeout = 12
-                    index, source = selected, f"{self.provider} · {self.model}"
+                    action = selected if isinstance(selected, dict) else choices[selected]
+                    source = f"{self.provider} · {self.model}"
                 else:
                     self.timeout = 20
                     source = f"Rules · {self.provider} {self.model}"
             self.pending = None
             self.next_at = now + self.interval
-            action = choices[index]
             try:
                 self.service.act(self.world, agent, {"id": uuid4().hex, "version": turn, "action": action},
                                  decision=source)

@@ -67,13 +67,28 @@ def spectator_frame(frame):
 
     atlas = frame["atlas"]
     view = pick(atlas, "seed", "season", "weather", "treasury", "routes", "log", "market", "materials")
+    view["inventions"] = []
+    for plan in atlas.get("inventions", []):
+        summary = pick(plan, "id", "kind", "region", "target", "title", "purpose", "effect", "color", "modules",
+                       "proposer", "designer", "publisher", "stage", "requires", "deadline", "collected",
+                       "completed", "expired", "object")
+        summary["contributions"] = [pick(c, "agent", "material", "turn", "color") for c in plan["contributions"]]
+        if "site" in plan:
+            summary["site"] = pick(plan["site"], "headline", "body", "turn")
+        view["inventions"].append(summary)
+    view["landmarks"] = {
+        key: {**pick(entry, "agent", "turn", "activity", "created", "material"),
+              "layers": [pick(layer, "creator", "turn", "material") for layer in entry.get("layers", [])]}
+        for key, entry in atlas.get("landmarks", {}).items()
+    }
     view["regions"] = {
         key: {**pick(r, "name", "seed", "biome", "lat", "lon", "discovered", "settlement", "blocks"),
               "deposits": r["deposits"] if r["discovered"] is not None else {}}
         for key, r in atlas["regions"].items()
     }
     view["people"] = {
-        key: pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed")
+        key: {**pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed"),
+              **({"thought": pick(p["thought"], "turn", "text")} if "thought" in p else {})}
         for key, p in atlas["people"].items()
     }
     return {
@@ -82,7 +97,7 @@ def spectator_frame(frame):
         "agents": {key: pick(agent, "name", "role", "goal", "avatar", "color", "location", "energy", "waiting")
                    for key, agent in frame["agents"].items()},
         "objects": {key: pick(obj, "id", "revision", "region", "place", "carriedBy", "x", "z", "rotation",
-                              "size", "design", "mesh")
+                              "size", "design", "mesh", "name", "function", "creator", "created", "material")
                     for key, obj in frame["objects"].items() if not obj.get("removed")},
         "journal": [{**pick(event, "version", "agent", "text", "region", "decision"),
                      "action": {"type": event["action"]["type"]}} for event in frame["journal"]],

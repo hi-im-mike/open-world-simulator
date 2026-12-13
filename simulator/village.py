@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, designs, expeditions
+from . import atlas, designs, expeditions, inventions, landmarks
 from .engine import Refused
 
 
@@ -59,12 +59,15 @@ def initial_shared(world=None):
     shared = {"tasks": {}, "objects": {}, "messages": [], "next": {"task": 1, "object": 1}}
     if world and "atlasSeed" in world:
         shared["atlas"] = atlas.initial(world)
+        for agent, profile in world["agents"].items():
+            landmarks.arrive(shared["atlas"], agent, profile["start"], 0)
     return shared
 
 
 def joined(shared, agent, profile, turn):
     if "atlas" in shared:
         atlas.join(shared["atlas"], agent, profile)
+        landmarks.arrive(shared["atlas"], agent, profile["start"], turn)
         atlas.tick(shared["atlas"], turn, agent)
 
 
@@ -309,7 +312,21 @@ def _finish(world, roster, shared, states, turn, agent, task, did):
 def resolve(world, roster, shared, states, agent, action, turn, *, architect=False):
     """Apply one legal move to isolated copies of the shared and agent states."""
     if "atlas" in shared:
-        return expeditions.resolve(roster, shared, states, agent, action, turn, architect=architect)
+        a = shared["atlas"]
+        origin = a["people"][agent]["region"]
+        kind = action.get("type")
+        move = dict(action)
+        if "thought" in move and not architect and kind != "decree":
+            inventions.validate_text(move.pop("thought"), 140)
+        if not architect and isinstance(kind, str) and kind in inventions.STEPS:
+            result = inventions.resolve(roster, shared, states, agent, move, turn)
+        else:
+            result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
+        if "thought" in action:
+            a["people"][agent]["thought"] = {"turn": turn, "text": action["thought"]}
+            result["action"] = action
+        landmarks.record(a, agent, result, turn, origin)
+        return result
     _require(not architect, "Architect controls require an atlas")
     state = states[agent]
     check(world, roster, shared, agent, state, action)
@@ -458,7 +475,10 @@ def board(world, roster, shared, author, action):
 def menu(world, roster, shared, agent, state):
     """(choices, reason). Choices are concrete legal proposals; a create choice has no design yet."""
     if "atlas" in shared:
-        options = expeditions.choices(shared["atlas"], agent, roster[agent], state["energy"])
+        # Scheduling priority changes, but historical expedition commands remain legal on replay.
+        options = inventions.agenda(shared["atlas"], roster, agent, state["energy"])
+        if not options:
+            options = expeditions.choices(shared["atlas"], agent, roster[agent], state["energy"])
         return options, "" if options else "Atlas complete · watching for new discoveries"
     if state["energy"] == 0:
         return [{"type": "rest"}], ""
@@ -525,6 +545,8 @@ def menu(world, roster, shared, agent, state):
 def describe(world, roster, shared, action):
     """Short label for a proposal, for status panels and local model menus."""
     if "atlas" in shared:
+        if action["type"] in inventions.STEPS:
+            return inventions.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)
     kind = action["type"]
     if kind == "travel":

@@ -49,6 +49,9 @@ def frontier(a, p, agent):
 
 
 def travel_cost(a, here, dest):
+    if any(plan["kind"] == "ferry" and plan["stage"] == "complete"
+           and {plan["region"], plan["target"]} == {here, dest} for plan in a.get("inventions", ())):
+        return 1
     polar = abs(a["regions"][dest]["lat"]) > 60
     return 1 + int(polar) + int(a["weather"] in ("Snow", "Rain")) + int(
         a["regions"][here]["lat"] != a["regions"][dest]["lat"])
@@ -123,8 +126,9 @@ def trading(a, p, agent):
         if (len(a["market"]) < 48 and p["ambition"] == "prosper" and here not in p["bought"]
                 and not any(order["seller"] == agent for order in a["market"])):
             options.append({"type": "list_goods", "material": key, "price": value})
-        if a["treasury"] >= value:
-            options.append({"type": "trade", "material": key, "price": value})
+        guild_price = value + (2 if a["regions"][here].get("exchange") else 0)
+        if a["treasury"] >= guild_price:
+            options.append({"type": "trade", "material": key, "price": guild_price})
     return options
 
 
