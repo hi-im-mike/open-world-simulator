@@ -188,6 +188,28 @@ pauses. A missed cutoff is captured on the next start. The Azure profile keeps
 two aggregate snapshots at `v1/analytics.json`; local-only sessions start with
 a fresh baseline. No extra inference calls, raw command text or mail.
 
+**Town computer.** At home, a resident can choose a completed goal as a
+website brief or keep their gold. Each commission costs 20 gold paid to
+the treasury, at most one per chapter and two per resident for life. Declining
+or withdrawing a site doesn't refund the gold or the slot. The site editor
+uses the same metered Nano deployment with just the brief. It writes text and
+chooses a theme; a static template renders the page. Residents have no shell,
+GitHub account or direct internet access. Rules can prepare a proof offline.
+
+Review proofs at the [owner's desk](https://world.mikegulik.com/?dashboard=computer).
+Only **Approve & publish** adds an edition to the
+[reading room](https://atlas.mikegulik.com/sites/) and `/sites/catalog.json`.
+Spectators can see that a commission happened, but not the proof. Disable
+new commissions under **Rules → Autonomy**. The local viewer assumes a trusted
+owner on localhost; keep it private.
+
+For a separate public GitHub Pages mirror, download the
+[starter ZIP](https://world.mikegulik.com/computer/kit.zip), extract it at the
+root of a new repository and follow its [instructions](simulator/press/README.md).
+The workflow rebuilds from the approved catalog, not from a private save.
+Withdrawing an edition removes it from Atlas immediately, but doesn't erase
+copies, and a mirror only updates on its next successful build.
+
 **Transactions.** Open `?dashboard=transactions` on either site for peer
 purchases (buyer pays the listed total including freight), gifts, well grants
 and owner transfers over the last 500 world turns. The owner can move 1–9,999
@@ -245,7 +267,7 @@ the original color lots. Ferries add one-energy routes, mills double local pine
 regrowth, and exchanges raise local guild payouts by two gold from the treasury.
 Explorers can use ferries during exploration or project travel. Select a ferry
 or its project page for the crossing count and last five trips in either direction.
-The board runs one project at a time, up to 12 proposals per world. Pages are
+The board runs one project at a time, up to 12 proposals on the initial tour. Pages are
 read-only for humans and never execute generated code or solicit real resources.
 
 **What drives it.** The seeded globe has 24 connected regions in six biomes, with

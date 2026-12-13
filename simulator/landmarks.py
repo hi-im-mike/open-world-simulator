@@ -21,6 +21,9 @@ def record(a, agent, event, turn, origin):
         book[key] = {"created": turn, "material": action.get("material")}
         if not event.get("architect"):
             visit(key, "Founded settlement")
+    elif kind in ("commission_site", "compose_site"):
+        a["people"][agent]["visiting"] = "feature:computer"
+        visit("feature:computer", "Commissioned a website" if kind == "commission_site" else "Submitted a private proof")
     elif kind in ("write_guide", "read_guide"):
         a["people"][agent]["visiting"] = "place:library"
         visit("place:library", "Published a field guide" if kind == "write_guide" else "Studied a field guide")

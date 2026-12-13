@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 
+from . import computer
 from .definitions import unique_fields
 from .engine import Refused
 
@@ -68,6 +69,9 @@ def spectator_frame(frame):
 
     atlas = frame["atlas"]
     view = pick(atlas, "seed", "season", "weather", "treasury", "routes", "log", "market", "materials")
+    view["sites"] = [{**pick(s, "id", "author", "agent", "status"), "title": s["page"]["title"]}
+                     for s in atlas.get("sites", [])
+                     if s["status"] == "published"]
     if "life" in atlas:
         view["life"] = pick(atlas["life"], "number", "turn")
         view["ventures"] = [pick(v, "id", "chapter", "title", "services", "owners", "fee", "visits", "income")
@@ -214,7 +218,30 @@ class LiveHandler(WatchHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        if self.server.atlas and path == "/spectator":
+        if self.server.atlas and path.startswith(("/sites/", "/computer/")):
+            # Cloudflare only forwards /sites/ and numbered published editions
+            # from the spectator hostname. /computer/ stays on the owner origin.
+            if path == "/computer/kit.zip":
+                return self.send_data("application/zip", computer.starter())
+            a = self.server.live.read()["atlas"]
+            if match := re.fullmatch(r"/computer/([1-9][0-9]{0,11})\.html", path):
+                site = computer.find(a, int(match[1]))
+                if not site or "page" not in site:
+                    return self.send_error(404)
+                html = computer.publish.edition(site, preview=True)
+            elif path == "/sites/catalog.json":
+                return self.send_data("application/json", json.dumps(computer.catalog(a)).encode())
+            elif path == "/sites/":
+                html = computer.publish.index(computer.catalog(a))
+            elif match := re.fullmatch(r"/sites/([1-9][0-9]{0,11})\.html", path):
+                site = computer.find(a, int(match[1]))
+                if not site or site["status"] != "published":
+                    return self.send_error(404)
+                html = computer.publish.edition(site)
+            else:
+                return self.send_error(404)
+            self.send_data("text/html; charset=utf-8", html.encode())
+        elif self.server.atlas and path == "/spectator":
             page = (STATIC / "atlas.html").read_bytes()
             self.send_data("text/html; charset=utf-8", page.replace(b"<body>", b"<body data-live data-spectator>"))
         elif self.server.atlas and path == "/spectator/live":

@@ -38,6 +38,7 @@ ACHIEVEMENTS = {
     "establish_settlement": "settlements", "write_guide": "guides", "trade": "trades",
     "propose_project": "proposed", "design_project": "designed", "publish_project": "published",
     "supply_project": "supplied", "build_project": "built", "reflect": "goals",
+    "commission_site": "commissions",
 }
 PERSON = (*ACHIEVEMENTS.values(), "actions", "completed", "unsuccessful")
 EVENTS = {

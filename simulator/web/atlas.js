@@ -184,7 +184,7 @@ const books = () => atlas.containers?.["place:library"] ?? [];
 const wishes = () => atlas.containers?.["feature:well"] ?? [];
 const balance = () => wishes().reduce((total, w) => total + w.gold, 0);
 const topic = book => `${material(book.material)} in ${place(book.region)}`;
-const commons = {library: "place:library", well: "feature:well"};
+const commons = {library: "place:library", well: "feature:well", computer: "feature:computer"};
 
 function contentsLabel(id) {
   if (id === commons.library) return `${books().length} field guide${books().length === 1 ? "" : "s"}`;
@@ -208,6 +208,8 @@ function landmarks(area) {
     add("feature:mill", "Old windmill", "Landmark", "The windmill above Millbrook’s fields.", -5, -4);
     add(commons.well, "Wishing Well", "Community fund",
       "Authors leave one gold for a reader still mapping the world. The first eligible reader of their guide receives the coin. Each reader can earn one grant.", -3.1, 3.5);
+    add(commons.computer, "Town computer", "Millbrook Press",
+      "Turn a completed goal into a website for 20 gold. The editor reviews each proof before publishing.", 3.1, 3.5);
   } else if (r.settlement) {
     add(`town:${area}`, r.settlement.name, "Settlement", `Founded by ${name(r.settlement.founder)}`, 0, 0);
   }
@@ -332,6 +334,15 @@ function renderLandmark() {
   if (o?.material || entry?.material) info.append(note(`Built with 2 × ${material(o?.material ?? entry.material)}`));
   if (plan && o) info.append(divider("Construction"), el("p", plan.modules.join(" · ")),
     ...plan.contributions.map(c => group("line", group("line", swatch(c.color), material(c.material)), note(name(c.agent)))));
+  if (id === commons.computer) {
+    const count = (atlas.sites ?? []).filter(s => s.status === "published").length;
+    info.append(note(`${count} published · Two commissions per explorer`));
+    if (live) info.append(button(canControl ? "Open editor’s desk" : "Browse websites", () => {
+      landmark.close();
+      openDashboard("computer");
+    }, "secondary"));
+    return;
+  }
   if (contentsLabel(id)) return renderContents(info, id);
   info.append(divider("Stored here"));
   if (!stored?.length) info.append(note("No stored goods recorded."));
@@ -1256,6 +1267,7 @@ let dashboardPage, savedProfile, profileRevision, rulesVersion;
 let policyVersion;
 if (!canControl) {
   transfer.remove();
+  $("#press-kit").remove();
   $("#configuration").remove();
   $("#config-tab").remove();
 }
@@ -1403,7 +1415,8 @@ function renderConfiguration() {
   $("#chapter-timing").textContent = !settings.enabled ? "Personal goals are on hold." :
     !frame.settled ? "Finish the current work before opening a chapter." :
     !settings.hours ? "Manual start only." : atlas.life ?
-    `Next chapter eligible ${new Date((atlas.life.started + settings.hours * 3600) * 1000).toLocaleString()}.` :
+    `Next chapter eligible ${new Date((atlas.life.started + settings.hours * 3600) * 1000)
+      .toLocaleString("en-US", {timeZone: "America/New_York", timeZoneName: "short"})}.` :
     "The first chapter will begin when the clock is running.";
   $("#review-motion").replaceChildren(note(`Base wage · ${atlas.wage ?? 4} gold`), motionCard(true));
   const ids = frame.order;
@@ -1478,8 +1491,42 @@ function renderLedger() {
   }
 }
 
+function renderComputer() {
+  const list = $("#editions");
+  list.replaceChildren();
+  const sites = [...(atlas.sites ?? [])].reverse();
+  if (!sites.length) list.append(note(canControl ? "No commissions yet." : "No approved editions yet."));
+  for (const site of sites) {
+    const card = group("summary resident", el("span", `Turn ${site.id} · ${site.status}`, "eyebrow"),
+      el("h3", site.page?.title ?? site.brief?.title ?? site.title), note(site.author));
+    if (canControl) card.append(note(site.brief.purpose));
+    if (site.status === "published" || site.page) {
+      const link = el("a", site.status === "published" ? "Read edition ↗" : "Preview private proof ↗", "link");
+      link.href = `/${site.status === "published" ? "sites" : "computer"}/${site.id}.html`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      card.append(link);
+    }
+    if (canControl && ["pending", "published"].includes(site.status)) {
+      const options = site.status === "pending" ? ["publish", "decline"] : ["unpublish"];
+      for (const decision of options) {
+        const action = button({publish: "Approve & publish", decline: "Decline", unpublish: "Withdraw"}[decision], () => {
+          if (confirm(`${action.textContent} “${site.page.title}” by ${site.author}?`)) {
+            command("architect", {type: "review_site", id: site.id, decision});
+          }
+        }, decision === "publish" ? "primary" : "secondary");
+        card.append(action);
+      }
+    }
+    list.append(card);
+  }
+}
+
 function renderDashboard() {
   $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
+  const pending = canControl && (atlas.sites ?? []).filter(s => s.status === "pending").length;
+  $("#computer-tab").textContent = pending ? `Sites (${pending})` : "Sites";
+  if (dashboardPage === "computer") return renderComputer();
   if (dashboardPage === "config") return renderConfiguration();
   if (dashboardPage === "life") return renderLife();
   if (dashboardPage === "analytics") return renderAnalytics($("#analytics"), frame.analytics, name);
@@ -1497,7 +1544,7 @@ function renderDashboard() {
 function openDashboard(page = "overview") {
   if (!live || !frame) return;
   hover(null);
-  const pages = ["overview", "life", "analytics", "transactions"];
+  const pages = ["overview", "life", "analytics", "computer", "transactions"];
   if (canControl) pages.push("config");
   dashboardPage = pages.includes(page) ? page : "overview";
   for (const key of pages) {
@@ -1519,6 +1566,7 @@ $("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard(
 $("#transactions-tab").onclick = () => openDashboard("transactions");
 $("#life-tab").onclick = () => openDashboard("life");
 $("#analytics-tab").onclick = () => openDashboard("analytics");
+$("#computer-tab").onclick = () => openDashboard("computer");
 $("#dashboard-close").onclick = () => dashboard.close();
 dashboard.onclose = () => {
   const url = new URL(location.href);
@@ -1534,7 +1582,7 @@ if (canControl) {
     const fields = autonomy.elements;
     const settings = {enabled: fields.enabled.value === "true", hours: Number(fields.hours.value),
       goals: Number(fields.goals.value)};
-    for (const key of ["collaboration", "invention", "business", "proposals"]) settings[key] = fields[key].checked;
+    for (const key of ["collaboration", "invention", "business", "proposals", "computer"]) settings[key] = fields[key].checked;
     command("architect", {type: "set_autonomy", settings});
   };
   transfer.oninput = event => {
@@ -1678,6 +1726,8 @@ async function command(path, action) {
   const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
   const editing = ["add_explorer", "edit_explorer"].includes(action?.type);
+  const reviewing = action?.type === "review_site";
+  if (reviewing) $("#computer-result").textContent = "Saving…";
   const form = editing ? editor : action?.type === "transfer" ? transfer :
     ["open_chapter", "review_rule", "set_autonomy"].includes(action?.type) ? autonomy : null;
   if (form) {
@@ -1693,7 +1743,10 @@ async function command(path, action) {
   try {
     const response = await fetch(`/live/${path}`, request);
     const result = await response.json();
-    if (form === autonomy) {
+    if (reviewing) {
+      $("#computer-result").textContent = response.ok && result.ok ?
+        `Editorial decision recorded · Turn ${frame.turn + 1}` : result.error || "Review not saved.";
+    } else if (form === autonomy) {
       $("#autonomy-result").textContent = response.ok && result.ok ?
         `Saved · Turn ${frame.turn + 1}` : result.error || "Couldn’t apply this change.";
     } else if (form === transfer) {
@@ -1720,7 +1773,8 @@ async function command(path, action) {
       notify(`Saved · Turn ${frame.turn + 1}`);
     }
   } catch {
-    if (form) $(`#${form.id}-result`).textContent = "Couldn’t confirm the change. Check the dashboard before retrying.";
+    if (reviewing) $("#computer-result").textContent = "Couldn’t confirm the decision. Check the site status before retrying.";
+    else if (form) $(`#${form.id}-result`).textContent = "Couldn’t confirm the change. Check the dashboard before retrying.";
     else notify("Couldn’t confirm this change. Check the chronicle before retrying.", true);
   } finally {
     busy = false;

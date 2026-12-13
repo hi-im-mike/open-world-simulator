@@ -253,6 +253,7 @@
       <button id="overview-tab" aria-pressed="true">Overview</button>
       <button id="life-tab" aria-pressed="false">Goals</button>
       <button id="analytics-tab" aria-pressed="false">Analytics</button>
+      <button id="computer-tab" aria-pressed="false">Sites</button>
       <button id="transactions-tab" aria-pressed="false">Transactions</button>
       <button id="config-tab" aria-pressed="false" hidden>Rules<span> &amp; configuration</span></button>
     </div>
@@ -265,6 +266,17 @@
       <div id="overview-cards"></div>
     </section>
     <section id="analytics" hidden></section>
+    <section id="computer" hidden>
+      <h3>Town computer</h3>
+      <p class="muted">Each resident can spend 20 gold to commission a website about a completed goal, once per chapter. Two commissions per resident. Only approved sites appear in the reading room.</p>
+      <a class="link" href="/sites/" target="_blank" rel="noopener">Open the reading room ↗</a>
+      <p id="computer-result" role="status"></p>
+      <div id="editions"></div>
+      <div id="press-kit">
+        <p>Review the full proof before publishing. Approved copies are public and can be mirrored. Withdrawal removes a site from Atlas but cannot recall downloaded copies.</p>
+        <a class="link" href="/computer/kit.zip" download="millbrook-press.zip">Download GitHub Pages starter</a>
+      </div>
+    </section>
     <section id="life" hidden>
       <h3 id="chapter"></h3>
       <p id="chapter-status" class="muted"></p>
@@ -309,12 +321,13 @@
           <label><input type="checkbox" name="invention"> New builds and venues</label>
           <label><input type="checkbox" name="business"> Wages, loans and admission fees</label>
           <label><input type="checkbox" name="proposals"> Propose wage changes</label>
+          <label><input type="checkbox" name="computer"> Commission websites for review</label>
           <p>Chapters wait for exploration and current plans to finish. Goals run one at a time. Permissions govern new plans; existing agreements retain their terms. Saving uses one turn.</p>
           <button class="primary" type="submit">Save autonomy</button>
+          <p id="autonomy-result" role="status"></p>
           <button id="begin-chapter" type="button" class="secondary">Start next chapter</button>
           <p id="chapter-timing"></p>
           <div id="review-motion"></div>
-          <p id="autonomy-result" role="status"></p>
         </form>
       </div>
       <div class="summary">

@@ -119,6 +119,9 @@ function unavailable() {
 // arbitrary query strings, cookies, or even a valid owner's credentials.
 function spectatorRequest(url: URL): Request | null {
   if (url.pathname === "/") return new Request(`${ORIGIN}/spectator`);
+  if (/^\/sites\/(?:catalog\.json|[1-9][0-9]{0,11}\.html)?$/.test(url.pathname)) {
+    return new Request(ORIGIN + url.pathname);
+  }
   if (url.pathname === "/spectator/live") {
     const feed = new URL("/spectator/live", ORIGIN);
     const agent = url.searchParams.get("agent");

@@ -5,7 +5,8 @@ from threading import Lock, Thread
 from time import monotonic, time
 from uuid import uuid4
 
-from . import analytics, atlas, autonomy, commons, dashboard, designs, engine, inventions, ollama, social, transfers, village, whispers
+from . import (analytics, atlas, autonomy, commons, computer, dashboard, designs, engine, inventions,
+               ollama, social, transfers, village, whispers)
 
 
 def menu(view):
@@ -363,6 +364,8 @@ class VillageLive:
         labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c) for c in choices]
         if "atlasSeed" in self.pack:
             a = self.data["shared"]["atlas"]
+            if choices[0]["type"] == "compose_site":
+                return computer.writer_view(a, choices[0])
             p = a["people"][agent]
             god = p["god"] if p["petition"] else None
             offer = p["offer"]
@@ -475,7 +478,7 @@ class VillageLive:
                     # An intervention can invalidate an in-flight decision. Give
                     # the old request time to finish before asking the recipient.
                     return
-                creative = self.provider == "Foundry" and choices[0]["type"] in (*inventions.CREATIVE, "reflect")
+                creative = self.provider == "Foundry" and choices[0]["type"] in (*inventions.CREATIVE, "reflect", "compose_site")
                 answer = self.predict(agent, choices) if creative or len(choices) > 1 else None
                 self.pending = (agent, self.data["turn"], choices, answer, source)
             if now < self.next_at:

@@ -60,6 +60,15 @@ class ChapterTests(unittest.TestCase):
         self.assertEqual(sum(p["gold"] for p in people.values()), 480)
         self.assertEqual(people["juniper"]["mind"]["loans"], [])
 
+    def test_loan_cannot_be_repeated_while_the_first_is_outstanding(self):
+        for step in ("fulfil_plan", "abandon_plan"):
+            self.state["energy"] = 5
+            self.propose("lend")
+            self.step("juniper", "accept_plan")
+            self.step("mei", step)
+        self.assertEqual(len(self.a["people"]["juniper"]["mind"]["loans"]), 1)
+        self.assertEqual(self.a["people"]["mei"]["gold"], 112)
+
     def test_refusal_and_stale_or_forged_plans_cannot_take_assets(self):
         for fake in (("free_gold",), ("admission",), ("gather", "gather")):
             with self.assertRaises(Refused):
@@ -135,6 +144,17 @@ class ChapterTests(unittest.TestCase):
             self.assertNotIn("started", public["atlas"]["life"])
             self.assertNotIn("configuration", public)
             self.assertEqual(public["atlas"]["life"]["number"], 1)
+            self.assertEqual(public["atlas"]["sites"], [])
+            edition = frame["atlas"]["sites"][0]
+            self.assertEqual(edition["status"], "pending")
+            s.act(WORLD, "mei", {"id": "approve", "version": frame["turn"],
+                                 "action": {"type": "review_site", "id": edition["id"], "decision": "publish"}},
+                  decision="Architect", architect=True)
+            live.refresh()
+            frame = live.read()
+            self.assertEqual(spectator_frame(frame)["atlas"]["sites"], [
+                {"id": edition["id"], "author": edition["author"], "agent": edition["agent"],
+                 "status": "published", "title": edition["page"]["title"]}])
             live.tick()
             self.assertEqual(s.turn(WORLD), frame["turn"])
             with patch("simulator.live.time", return_value=frame["atlas"]["life"]["started"] + 21600):

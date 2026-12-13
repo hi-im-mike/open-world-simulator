@@ -53,7 +53,7 @@ function metrics(current, previous) {
 const achievements = {
   surveys: "Surveys", trades: "Trades", settlements: "Settlements", beacons: "Beacons",
   blocks: "Blocks", guides: "Field guides", proposed: "Proposals", designed: "Designs",
-  published: "Supply pages", supplied: "Supplies", built: "Builds",
+  published: "Supply pages", supplied: "Supplies", built: "Builds", commissions: "Site commissions",
 };
 const ambitions = {discover: "Discovery", prosper: "Trade", invent: "Invention", settle: "Settlement"};
 

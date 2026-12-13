@@ -2,12 +2,12 @@
 
 import json
 
-from . import atlas, commons, expeditions, inventions, social
+from . import atlas, commons, computer, expeditions, inventions, social
 from .engine import Refused
 
 
 DEFAULTS = {"enabled": True, "hours": 6, "goals": 3, "collaboration": True,
-            "invention": True, "business": True, "proposals": True}
+            "invention": True, "business": True, "proposals": True, "computer": True}
 CONTROL = {"set_autonomy", "open_chapter", "review_rule"}
 STEPS = {"reflect", "return_to_town", "rest_for_town", "accept_plan", "counter_plan",
          "decline_plan", "fulfil_plan", "abandon_plan", "repay_loan", "visit_venture", "stay_home"}
@@ -194,7 +194,8 @@ def visits(a, agent):
     person = a["people"][agent]
     if person["mind"]["visited"] or not policy(a)["collaboration"]:
         return []
-    choices = [{"type": "visit_venture", "id": v["id"]} for v in a["ventures"]
+    venues = sorted(a["ventures"], key=lambda v: (v["visits"], -v["chapter"]))
+    choices = [{"type": "visit_venture", "id": v["id"]} for v in venues
                if agent not in v["owners"] and person["gold"] >= v["fee"]
                and (not v["fee"] or policy(a)["business"])]
     return choices[:8] + [{"type": "stay_home"}] if choices else []
@@ -229,12 +230,13 @@ def choices(a, agent, energy):
             return []
         required = {"hire": goal["wage"], "lend": 8}.get(step, 0)
         if (p["gold"] < required or (step == "supply" and not p["inventory"].get(goal["material"]))
+                or (step == "lend" and any(d["lender"] == agent for d in partner["mind"].get("loans", [])))
                 or (step == "petition" and a.get("motion", {}).get("status") == "pending")):
             return [{"type": "abandon_plan", "id": goal["id"]}]
         return [{"type": "fulfil_plan", "id": goal["id"], "step": step}]
     if mind["remaining"]:
         return [{"type": "reflect", "chapter": a["life"]["number"]}]
-    return visits(a, agent)
+    return computer.choices(a, agent) or visits(a, agent)
 
 
 def venue(a, action):

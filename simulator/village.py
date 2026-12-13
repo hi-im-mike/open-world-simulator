@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, autonomy, commons, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
+from . import atlas, autonomy, commons, computer, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
 from .engine import Refused
 
 
@@ -315,6 +315,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        if architect and kind == "review_site":
+            return computer.review(expedition, action, turn)
         if architect and isinstance(kind, str) and kind in autonomy.CONTROL:
             return autonomy.control(expedition, action, turn)
         if architect and kind == "edit_explorer":
@@ -342,6 +344,9 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in autonomy.STEPS:
             result = autonomy.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in computer.STEPS:
+            _require("thought" not in action or kind != "compose_site", "Proofs cannot include public thoughts")
+            result = computer.resolve(roster, expedition, states[agent], agent, move, turn)
         elif kind in ("transfer", "gift", "keep_savings"):
             result = transfers.resolve(roster, expedition, states[agent], agent, move, turn, architect=architect)
         else:
@@ -591,6 +596,8 @@ def describe(world, roster, shared, action):
             return commons.describe(shared["atlas"], action)
         if action["type"] in autonomy.STEPS:
             return autonomy.describe(shared["atlas"], action)
+        if action["type"] in computer.STEPS:
+            return computer.describe(shared["atlas"], action)
         if action["type"] in ("gift", "keep_savings"):
             return transfers.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)

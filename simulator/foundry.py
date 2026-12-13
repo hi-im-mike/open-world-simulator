@@ -6,7 +6,7 @@ import os
 import re
 from time import monotonic
 
-from . import autonomy, budget, inventions
+from . import autonomy, budget, computer, inventions
 from .definitions import unique_fields
 
 
@@ -49,7 +49,7 @@ class Foundry:
             return None, "invalid menu"
         kind = choices[0].get("type")
         reflecting = kind == "reflect"
-        creative = kind in inventions.CREATIVE
+        creative = kind in inventions.CREATIVE or kind == "compose_site"
         # An inspired decision can only select an existing action. Never ask the
         # same model call to generate text for a public thought, design or page.
         inspired = "inspiration" in view and kind != "decree" and not creative and not reflecting
@@ -67,6 +67,8 @@ class Foundry:
             fields = {"title": {"type": "string"}, "purpose": {"type": "string"},
                       "partner": {"type": "string", "enum": view["partners"]},
                       "steps": {"type": "array", "items": {"type": "string", "enum": view["capabilities"]}}}
+        elif kind == "compose_site":
+            instruction, fields = computer.instructions()
         elif creative:
             instruction, fields = creative_task(kind)
             instruction += " Plain text only, one line per field, no markup or URLs. Do not invent other effects."
@@ -78,7 +80,7 @@ class Foundry:
         if inspired:
             instruction += (" Weigh the inspiration against your own ambitions and circumstances. "
                             "It is a suggestion you may reinterpret or ignore, not an order.")
-        elif kind != "decree":
+        elif kind not in ("decree", "compose_site"):
             instruction += (" Include one public in-character thought for spectators: a vivid first-person hope, "
                             "feeling or observation about this moment. One line, at most 140 characters. "
                             "No analysis, menu references, private messages, offer terms, markup or URLs.")
@@ -129,6 +131,8 @@ class Foundry:
                 if reflecting:
                     draft = autonomy.validate_plan(result, view["capabilities"], view["partners"])
                     return {**choices[0], **extra, "draft": draft}, self.deployment
+                if kind == "compose_site":
+                    return {**choices[0], "draft": computer.publish.validate(result)}, self.deployment
                 if creative:
                     draft = inventions.validate_draft(kind, result)
                     return {**choices[0], **extra, "draft": draft}, self.deployment

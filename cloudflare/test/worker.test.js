@@ -121,6 +121,8 @@ it("serves signed-out spectators only the public page, assets and per-agent feed
   const mesh = `/meshes/${"1".repeat(64)}.glb`;
   for (const [path, target] of [
     ["/?agent=mei", "/spectator"], ["/atlas.js", "/atlas.js"], ["/vendor/three.js", "/vendor/three.js"],
+    ["/analytics.js", "/analytics.js"], ["/sites/", "/sites/"], ["/sites/catalog.json", "/sites/catalog.json"],
+    ["/sites/10.html?preview=true", "/sites/10.html"],
     [mesh, mesh], ["/spectator/live?agent=mei&owner=true", "/spectator/live?agent=mei"],
     ["/spectator/live?agent=invalid/path", "/spectator/live"],
   ]) {
@@ -145,7 +147,8 @@ it("never routes public writes or owner reads to the container, even with an own
       expect(response.status).toBe(405);
     }
   }
-  for (const path of ["/live", "/live/status", "/worlds", "/replay/0", "/guide/", "/spectator", "/live/architect"]) {
+  for (const path of ["/live", "/live/status", "/worlds", "/replay/0", "/guide/", "/spectator", "/live/architect",
+                      "/computer/10.html", "/computer/kit.zip", "/sites/draft.html"]) {
     expect((await visit(owner, {url: spectator + path})).status).toBe(404);
   }
   expect((await visit(owner, {url: `${origin}/live/pause`, method: "POST",

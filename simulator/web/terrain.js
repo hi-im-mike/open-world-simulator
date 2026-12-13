@@ -232,6 +232,20 @@ function cottage(box, x, z, roof, h, snowy) {
 }
 
 const well = {at: [-7, 8], size: [3, 3]};
+const computer = {at: [7, 8], size: [3, 3]};
+
+function townComputer(box) {
+  const [x, z] = computer.at;
+  for (const dx of [-1.1, 1.1]) box(x + dx, .5, z, .22, 1, 1.35, "#74482e");
+  box(x, 1, z, 2.9, .21, 1.7, "#ad7243");
+  box(x, 1.35, z, .5, .6, .5, "#445467");
+  box(x, 1.99, z, 1.86, 1.21, .46, "#273b49");
+  box(x, 2.03, z + .235, 1.61, .91, .04, "#63c5b9");
+  for (let i = 0; i < 3; i++) box(x - .23, 2.3 - i * .21, z + .27, .85 - i * .14, .06, .05, "#ecfcda");
+  box(x, 1.16, z + .52, 1.6, .13, .48, "#e5d5b8");
+  for (const dx of [-1.25, 1.25]) box(x + dx, 2, z - .62, .14, 2.14, .14, "#74482e");
+  for (let i = 0; i < 7; i++) box(x - 1.35 + i * .45, 3.08, z, .45, .22, 2.1, i % 2 ? "#fff5cb" : "#269e8b");
+}
 
 function wishingWell(box) {
   const [x, z] = well.at;
@@ -346,6 +360,7 @@ function landscape(region, places, regionId) {
   let mill = null;
   if (home) {
     props.tagged("feature:well", wishingWell);
+    props.tagged("feature:computer", townComputer);
     props.tagged("feature:mill", box => { mill = windmill(box, -12, 1.5, -15); });
     mill.userData.objectId = "feature:mill";
     scene.add(mill);
@@ -382,7 +397,7 @@ function landscape(region, places, regionId) {
       const farm = crops && inside(x,z,-3.7,-10,2.85,2.35);
       const tower = home && inside(x,z,-12,-15,2.5,2.5);
       const crossing = settlement && Math.abs(x) <= 1 && Math.abs(z - river(0)) < 4.3;
-      const courtyard = home && inside(x, z, ...well.at, 2, 2.5);
+      const courtyard = home && (inside(x, z, ...well.at, 2, 2.5) || inside(x, z, ...computer.at, 2, 2.5));
       const reserved = platform || lot || plot || farm || tower || crossing || arrival || courtyard;
       const path = settlement && !platform && (
         (Math.abs(Math.abs(x) - 6) < 1.05 && Math.abs(z) <= 5) ||
@@ -598,6 +613,7 @@ function positions(frame, regionId, seams) {
     let place = regionId === "home" ? frame.places[frame.agents[id].location] : null;
     if (person.visiting === "place:library") place = frame.places.library;
     if (person.visiting === "feature:well") place = well;
+    if (person.visiting === "feature:computer") place = computer;
     if (!person.completed.includes(regionId) && note?.seams) {
       if (note.finished) place = "work";
       else place = seams[Math.max(0, Object.keys(region.deposits).indexOf(note.selected))];
@@ -642,7 +658,7 @@ function route(start, end, houses) {
       const x = cell.x + dx, z = cell.z + dz, key = `${x},${z}`;
       if (previous.has(key) || Math.abs(x) > 14 || Math.abs(z) > 11) continue;
       if (inside(x,z,0,0,5,4) || houses.some(([a,b]) => inside(x,z,a,b,2.5,2)) ||
-          (home && inside(x,z,...well.at,1.4,1.4))) continue;
+          (home && (inside(x,z,...well.at,1.4,1.4) || inside(x,z,...computer.at,1.4,1.2)))) continue;
       previous.set(key, cell);
       queue.push(new Vector3(x, 0, z));
     }

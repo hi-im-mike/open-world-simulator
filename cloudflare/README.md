@@ -9,11 +9,15 @@ One live world on two [Worker Custom Domains](https://developers.cloudflare.com/
   text as public, including messages recorded by the simulation. Only GET is accepted.
   The Worker forwards fixed assets, generated meshes and a separate `/spectator/live`
   feed without inboxes, full command payloads, pending offers or uncharted deposits.
+  The [reading room](https://atlas.mikegulik.com/sites/), its `catalog.json`
+  and numbered pages include only approved editions.
 - **[Owner](https://world.mikegulik.com/)** is gated by Cloudflare Access on every path.
   The public **Owner sign-in** link redirects here. Gods, Architect, private whispers, pause, resume and
   speed controls require a [verified Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
   with the expected issuer, audience, expiration and exact owner email. Only same-origin
-  commands are accepted, even for a signed-in owner.
+  commands are accepted, even for a signed-in owner. Review or withdraw sites at
+  the [editor’s desk](https://world.mikegulik.com/?dashboard=computer).
+  Private proofs and the Pages starter are served under `/computer/` on this host only.
 
 Both hosts use the same named instance on viewer port 8081. No `workers.dev` or
 preview URLs; the simulator API on 8084 stays internal.

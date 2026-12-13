@@ -420,6 +420,10 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #dashboard .tabs { flex-wrap: wrap }
 #life { display: grid; gap: 12px; padding-top: 18px }
 #analytics { display: grid; gap: 14px; padding-top: 18px }
+#computer, #press-kit { display: grid; gap: 12px; padding-top: 18px; overflow-wrap: anywhere }
+#computer a { color: var(--mint); justify-self: start }
+#editions { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); align-items: start }
+#computer-result { color: var(--gold) }
 .analytics-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)) }
 #plans, #ventures { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start }
 #plans .resident { scroll-margin-top: 110px }
