@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, designs, expeditions, inventions, landmarks
+from . import atlas, designs, expeditions, inventions, landmarks, whispers
 from .engine import Refused
 
 
@@ -309,22 +309,37 @@ def _finish(world, roster, shared, states, turn, agent, task, did):
         _announce(world, roster, shared, turn, agent, task)
 
 
-def resolve(world, roster, shared, states, agent, action, turn, *, architect=False):
+def resolve(world, roster, shared, states, agent, action, turn, *, architect=False, decision=None, replay=False):
     """Apply one legal move to isolated copies of the shared and agent states."""
     if "atlas" in shared:
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        note = None if architect else whispers.pending(shared, agent)
+        reconsider = kind in ("stay", "revisit_region")
+        if note or reconsider:
+            choices, _ = menu(world, roster, shared, agent, states[agent])
+            # Private mail isn't in the public event stream. An idle choice
+            # still has to be legal against the explorer's recorded geography.
+            if not choices and (note or replay):
+                choices = whispers.idle_choices(expedition["people"][agent])
+            if not whispers.eligible(choices):
+                note = None
         move = dict(action)
         if "thought" in move and not architect and kind != "decree":
             inventions.validate_text(move.pop("thought"), 140)
-        if not architect and isinstance(kind, str) and kind in inventions.STEPS:
+        if reconsider:
+            _require(not architect and action in choices, "No expedition to reconsider")
+            result = whispers.resume(shared, agent, roster[agent]["name"], action, turn)
+        elif not architect and isinstance(kind, str) and kind in inventions.STEPS:
             result = inventions.resolve(roster, shared, states, agent, move, turn)
         else:
             result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
         if "thought" in action:
             expedition["people"][agent]["thought"] = {"turn": turn, "text": action["thought"]}
             result["action"] = action
+        if note and move in choices:
+            note.update(resolved=turn, outcome=result["text"], decision=decision)
         landmarks.record(expedition, agent, result, turn, origin)
         return result
     _require(not architect, "Architect controls require an atlas")
@@ -545,6 +560,10 @@ def menu(world, roster, shared, agent, state):
 def describe(world, roster, shared, action):
     """Short label for a proposal, for status panels and local model menus."""
     if "atlas" in shared:
+        if action["type"] == "stay":
+            return "stay here and wait for discoveries"
+        if action["type"] == "revisit_region":
+            return "resume fieldwork at " + shared["atlas"]["regions"][action["target"]]["name"]
         if action["type"] in inventions.STEPS:
             return inventions.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)

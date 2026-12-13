@@ -87,6 +87,10 @@ class Service:
         try:
             command, expected = json.loads(row)
             world, agent = expected["world"], expected["agent"]
+            if "whisperRevision" in expected:
+                if self.whisper(world, command) != expected:
+                    raise ValueError
+                return
             if expected["version"] != self.turn(world) + 1:
                 raise ValueError
             if command["action"].get("type") == "join":
@@ -344,6 +348,24 @@ class Service:
             raise NotFound("unknown event")
         return json.loads(row[0])
 
+    def whisper(self, world, command):
+        """Persist private owner mail without spending a world turn or writing a public event."""
+        from . import whispers
+        if "atlasSeed" not in self.pack(world):
+            raise engine.Refused("Not an atlas")
+        with self._write():
+            turn, _, _, shared, _ = self._village(world)
+            if command["version"] != turn:
+                raise engine.Refused("stale version; read a new snapshot")
+            action = command["action"]
+            agent = action.get("agent")
+            revision = whispers.send(shared, agent, action, turn)
+            self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
+            receipt = {"world": world, "agent": agent, "version": turn, "whisperRevision": revision}
+            if self.journal:
+                self.journal.append(self.db, command, receipt)
+        return receipt
+
     def act(self, world, agent, command, *, decision=None, architect=False):
         if (not isinstance(command, dict) or command.keys() != {"id", "version", "action"}
                 or not isinstance(command["id"], str)
@@ -378,7 +400,7 @@ class Service:
                 _, roster, _, shared, states = self._village(world)
                 before = {a: json.dumps(s, sort_keys=True) for a, s in states.items()}
                 outcome = village.resolve(pack, roster, shared, states, agent, command["action"], turn,
-                                          architect=architect)
+                                          architect=architect, decision=decision)
                 state = states[agent]
                 self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
                 for other, other_state in states.items():

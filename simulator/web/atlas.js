@@ -867,6 +867,7 @@ function agentPanel() {
     group("summary", el("p", `Ambition · ${p.ambition}`, "eyebrow"), el("p", agent.goal),
       note(`Energy ${agent.energy}/${frame.maxEnergy} · ${agent.note || agent.waiting || (agent.next ? `Next: ${agent.next}` : agent.role)}`)));
   if (hasOffer(id)) details.append(offerCard(id));
+  if (canControl) details.append(button("Whisper to " + name(id), () => openWhispers(id), "link", "lock"));
   if (p.thought) details.append(fieldNote(id));
   details.append(tabs(["Journal", "Inventory", "Bonds", "Surveys"], profile, value => profile = value));
   if (profile === "Journal") {
@@ -946,6 +947,7 @@ function regionPanel() {
 
 function inspect() {
   document.querySelectorAll("[data-tab]").forEach(btn => pressed(btn, tab === btn.dataset.tab));
+  if (canControl) $("#council-whispers").hidden = tab !== "gods";
   details.hidden = tab === "architect";
   if (!spectator) $("#architect").hidden = !details.hidden;
   if (details.hidden) return updateForms();
@@ -969,6 +971,7 @@ function inspect() {
 
 // A draft stays addressed to the same agent and offer, even if that offer expires.
 const answer = $("#answer form");
+const whisper = $("#whispers form");
 const blocks = $('[data-action="block"]');
 let offerId, busy = false, noticeTimer;
 
@@ -979,6 +982,43 @@ function notify(text, error = false) {
   notice.textContent = text;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => notice.hidden = true, error ? 6500 : 3500);
+}
+
+function openWhispers(id) {
+  show("architect");
+  const fields = whisper.elements;
+  // Keep an unfinished draft addressed to its original recipient.
+  if (id && !fields.message.value.trim()) fields.agent.value = id;
+  $("#whispers").open = true;
+  describeWhisper();
+  $("#whispers").scrollIntoView({block: "start"});
+  if (id && fields.agent.value !== id) notify("Your draft is still addressed to " + name(fields.agent.value) + ".");
+}
+
+function describeWhisper() {
+  const {agent, voice} = whisper.elements;
+  const recipient = agent.value, last = frame.whispers?.[recipient];
+  const pending = last && last.resolved == null;
+  $("#voice-description").textContent = voice.value === "ghost" ? "An idea without a sender or divine attribution." :
+    voice.value === "direct" ? "They will hear this as advice from the Architect." :
+    `They will hear ${voice.value} speaking in their own domain.`;
+  const status = $("#whisper-status");
+  status.replaceChildren();
+  whisper.querySelector("button").disabled = busy || !recipient || !!pending;
+  if (!last) return;
+  const title = last.voice === "direct" ? "Architect" : last.voice === "ghost" ? "Ghost" : last.voice;
+  const card = group("summary", el("p", `${title} → ${name(recipient)} · Turn ${last.turn}`, "eyebrow"),
+    el("p", last.message));
+  if (pending) {
+    card.append(note(frame.paused ? "Queued · Resume to let them decide." : "Queued for the next choice."),
+      button("Withdraw whisper", () => command("architect", {type: "cancel_whisper", agent: recipient, id: last.id}), "link"));
+  } else if (last.cancelled) {
+    card.append(note(`Withdrawn · Turn ${last.resolved}`));
+  } else {
+    const label = /^(Foundry|Ollama) · /.test(last.decision) ? "Considered" : "No model response · Rules used";
+    card.append(note(`${label} · Turn ${last.resolved}`), el("p", last.outcome));
+  }
+  status.append(card);
 }
 
 function fillOffer() {
@@ -1022,6 +1062,13 @@ function stackHeight() {
 
 function updateForms() {
   $("#target").replaceChildren(icon("pin"), `Region · ${place(region)}`, icon("down"));
+  const recipient = whisper.elements.agent;
+  if (recipient.length !== frame.order.length) {
+    const prior = recipient.value;
+    recipient.replaceChildren(...frame.order.map(id => new Option(name(id), id)));
+    if (frame.order.includes(prior)) recipient.value = prior;
+  }
+  describeWhisper();
   const picker = answer.elements.agent;
   const current = picker.value;
   const choices = frame.order.map(id => new Option(`${name(id)}${hasOffer(id) ? " · Active offer" : ""}`, id));
@@ -1035,13 +1082,15 @@ function updateForms() {
 }
 
 if (canControl) {
+  $("#council-whispers").onclick = () => openWhispers();
+  whisper.onchange = describeWhisper;
   answer.elements.agent.onchange = fillOffer;
   blocks.oninput = stackHeight;
   blocks.parentElement.ontoggle = () => {
     if (blocks.parentElement.open) mapMode(false);
     stackHeight();
   };
-}
+} else $("#council-whispers").remove();
 for (const form of document.querySelectorAll("#architect form")) {
   form.onsubmit = event => {
     event.preventDefault();
@@ -1051,7 +1100,7 @@ for (const form of document.querySelectorAll("#architect form")) {
       if (!value.trim()) return notify("Enter a name or message before submitting.", true);
       action[key] = form.elements[key].type === "number" ? Number(value) : value.trim();
     }
-    if (!["weather", "answer"].includes(type)) action.region = region;
+    if (!["weather", "answer", "whisper"].includes(type)) action.region = region;
     if (event.submitter?.value === "remove") action.color = null;
     command("architect", action);
   };
@@ -1151,7 +1200,7 @@ async function refresh() {
     const next = await read(spectator ? "/spectator/live" : "/live");
     if (id !== generation) return;
     if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
-        next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer ||
+        next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer || next.whisperRevision !== frame.whisperRevision ||
         next.atlas.inventions?.length !== atlas.inventions?.length ||
         Object.values(next.objects).some(obj => obj.meshStatus !== frame.objects[obj.id]?.meshStatus)) draw(next);
     status.hidden = true;
@@ -1170,7 +1219,7 @@ async function command(path, action) {
   busy = true;
   ++generation;
   clearTimeout(timer);
-  const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button")];
+  const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
   const headers = {"X-Simulator": "live"};
   const request = {method: "POST", headers};
@@ -1185,6 +1234,14 @@ async function command(path, action) {
       notify("The world advanced. Check the latest turn and retry, or pause first.", true);
     } else if (!response.ok || result.error) {
       notify(result.error || "The world declined this change.", true);
+    } else if (action?.type === "whisper") {
+      const fields = whisper.elements;
+      if (fields.agent.value === action.agent && fields.message.value.trim() === action.message) fields.message.value = "";
+      notify(`Whisper queued for ${name(action.agent)}.`);
+    } else if (action?.type === "cancel_whisper") {
+      notify("Whisper withdrawn.");
+    } else if (typeof result.paused === "boolean") {
+      draw({...frame, paused: result.paused, pauseOnOffer: result.pauseOnOffer});
     } else if (action && action.type !== "speed") {
       notify(`Saved · Turn ${frame.turn + 1}`);
     }
@@ -1193,7 +1250,10 @@ async function command(path, action) {
   } finally {
     busy = false;
     for (const btn of buttons) btn.disabled = false;
-    if (tab === "architect") describeOffer();
+    if (tab === "architect") {
+      describeOffer();
+      describeWhisper();
+    }
     refresh();
   }
 }

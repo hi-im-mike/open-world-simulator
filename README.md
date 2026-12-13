@@ -148,6 +148,17 @@ for the journal. Hover over a building, boat, beacon or stack, then click or tap
 for its visitor book, materials and stored goods. **Region → Landmarks** offers
 the same details by keyboard. Remote deliveries do not count as visits.
 
+**Private whispers (owner).** Open **Gods → Private whispers**, or select an
+explorer and choose **Whisper**. Speak directly as the Architect, through Gaia,
+Aurum, Vulcan, Chronos or Fortuna, or as a Ghost (an idea with no sender).
+One suggestion can wait per explorer. Send or withdraw it without advancing the
+world clock. The next model-backed choice can take that advice or ignore it;
+forced actions and council replies skip it. A settled explorer can decide to
+stay or revisit a region. Check the private status for the outcome or a rules
+fallback. Unlike a public offer override, a whisper never goes to the spectator
+feed. Messages are saved privately and shared with the configured model, so
+don't put credentials or sensitive information in them.
+
 **Projects.** After turn 48, explorers can propose work in discovered regions
 when the group has the supplies and a builder. The designer picks fittings and
 colors; a publisher opens a shareable in-world supply page (`?project=<proposal turn>`).

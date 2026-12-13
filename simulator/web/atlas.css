@@ -365,6 +365,12 @@ meter::-webkit-meter-optimum-value { background: #68bea3 }
 /* Architect and region directory */
 #architect #target { display: flex; justify-content: flex-start; margin-top: -6px }
 #architect details { margin: 0; border-top: 1px solid var(--rule) }
+#council-whispers { width: 100%; margin-bottom: 16px }
+#whispers { scroll-margin-top: 180px }
+#whispers summary svg { color: var(--mint) }
+#whisper-status .summary { margin-bottom: 14px; overflow-wrap: anywhere; border-color: #87dfc044 }
+#whisper-status .link { margin-top: 12px }
+#whisper-status .eyebrow { color: var(--mint) }
 summary { list-style: none; display: flex; gap: 12px; align-items: center; font-size: 15px; font-weight: 550; padding: 16px 0 }
 summary::-webkit-details-marker { display: none }
 summary svg { color: var(--gold) }

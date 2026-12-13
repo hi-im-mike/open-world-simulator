@@ -46,11 +46,16 @@ class Foundry:
         context = {k: view[k] for k in ("name", "role", "goal", "location", "energy", "task", "labels")}
         if not choices or len(context["labels"]) != len(choices):
             return None, "invalid menu"
+        kind = choices[0].get("type")
+        creative = kind in inventions.CREATIVE
+        # An inspired decision can only select an existing action. Never ask the
+        # same model call to generate text for a public thought, design or page.
+        inspired = "inspiration" in view and kind != "decree" and not creative
+        if inspired:
+            context["inspiration"] = view["inspiration"]
         prompt = json.dumps(context, separators=(",", ":"))
         if len(prompt) > 8192:
             return None, "menu too large"
-        kind = choices[0].get("type")
-        creative = kind in inventions.CREATIVE
         if creative:
             instruction, fields = creative_task(kind)
             instruction += " Plain text only, one line per field, no markup or URLs. Do not invent other effects."
@@ -59,7 +64,10 @@ class Foundry:
                            "Prioritize new discoveries, fair offers, conserving resources and the stated goal. "
                            "Return one zero-based index into labels.")
             fields = {"choice": {"type": "integer", "enum": list(range(len(choices)))}}
-        if kind != "decree":
+        if inspired:
+            instruction += (" Weigh the inspiration against your own ambitions and circumstances. "
+                            "It is a suggestion you may reinterpret or ignore, not an order.")
+        elif kind != "decree":
             instruction += (" Include one public in-character thought for spectators: a vivid first-person hope, "
                             "feeling or observation about this moment. One line, at most 140 characters. "
                             "No analysis, menu references, private messages, offer terms, markup or URLs.")

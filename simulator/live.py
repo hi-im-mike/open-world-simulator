@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import atlas, designs, engine, inventions, ollama, village
+from . import atlas, designs, engine, inventions, ollama, village, whispers
 
 
 def menu(view):
@@ -256,17 +256,23 @@ class VillageLive:
         # Interventions are attached to a recipient for event storage only;
         # they never consume that explorer's energy or rotation slot.
         recipient = action.get("agent", next(iter(self.data["roster"])))
+        private = action.get("type") in ("whisper", "cancel_whisper")
         try:
             if not isinstance(recipient, str) or recipient not in self.data["roster"]:
                 raise engine.Refused("Unknown agent")
-            self.service.act(self.world, recipient, {**command, "id": uuid4().hex},
-                             decision="Architect", architect=True)
+            if private:
+                self.service.whisper(self.world, command)
+            else:
+                self.service.act(self.world, recipient, {**command, "id": uuid4().hex},
+                                 decision="Architect", architect=True)
         except engine.Refused as exc:
             result.set_exception(exc)
             return
-        self.pending = None
+        if not private or (self.pending and self.pending[0] == recipient):
+            self.pending = None
         self.refresh()
-        self.next_at = monotonic() + self.interval
+        if not private:
+            self.next_at = monotonic() + self.interval
         result.set_result({"ok": True})
 
     def status(self, paused=None, *, pause_on_offer=None):
@@ -285,6 +291,10 @@ class VillageLive:
     def read(self, focus=None):
         with self.lock:
             frame = village.view(self.pack, self.data, focus, self.pub)
+            if "atlas" in frame:
+                # Owner control state only; not in the Atlas map, agent API or public projection.
+                frame["whispers"] = self.data["shared"].get("whispers", {})
+                frame["whisperRevision"] = self.data["shared"].get("whisperRevision", 0)
             frame["agents"] = {k: {**v} for k, v in frame["agents"].items()}
             for agent, note in self.notes.items():
                 if agent in frame["agents"]:
@@ -343,7 +353,9 @@ class VillageLive:
                 plan = inventions.active(a)
                 task += (f" Project: {plan['kind']} · {plan['title']}. {plan['purpose']} "
                          f"Effect: {plan['effect']} Materials needed: {plan['requires']}.")
-            return {"format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
+            note = whispers.pending(self.data["shared"], agent)
+            private = {"inspiration": whispers.context(note)} if note and whispers.eligible(choices) else {}
+            return {**private, "format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
                     "goal": atlas.GODS[god] if god else profile["goal"], "location": a["regions"][p["region"]]["name"],
                     "energy": state["energy"], "task": task, "labels": labels}
         return {"format": "village", "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
@@ -355,6 +367,8 @@ class VillageLive:
         shared, states = self.data["shared"], self.data["states"]
         for agent in rotation(list(self.data["roster"]), self.last):
             choices, _ = village.menu(self.pack, self.data["roster"], shared, agent, states[agent])
+            if not choices and whispers.pending(shared, agent):
+                choices = whispers.idle_choices(shared["atlas"]["people"][agent])
             if not choices:
                 self.notes.pop(agent, None)
                 continue
@@ -410,6 +424,11 @@ class VillageLive:
                 if not found:
                     return
                 agent, choices, source = found
+                if (whispers.pending(self.data["shared"], agent) and self.worker
+                        and self.worker.is_alive() and monotonic() < self.deadline):
+                    # An intervention can invalidate an in-flight decision. Give
+                    # the old request time to finish before asking the recipient.
+                    return
                 creative = self.provider == "Foundry" and choices[0]["type"] in inventions.CREATIVE
                 answer = self.predict(agent, choices) if creative or len(choices) > 1 else None
                 self.pending = (agent, self.data["turn"], choices, answer, source)

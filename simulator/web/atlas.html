@@ -120,11 +120,35 @@
         <button data-tab="architect" aria-pressed="false" hidden><svg><use href="#i-architect"/></svg>Architect</button>
       </nav>
       <div id="panel" tabindex="0" aria-label="Inspector details">
+        <button id="council-whispers" class="secondary" hidden><svg><use href="#i-lock"/></svg>Private whispers</button>
         <section id="details"></section>
         <section id="architect" hidden>
           <h2>Architect</h2>
           <button class="link" id="target"></button>
           <p class="muted">World changes are saved. Pause to hold the current turn while you make a choice.</p>
+          <details id="whispers">
+            <summary><svg><use href="#i-lock"/></svg>Private whispers</summary>
+            <form data-action="whisper">
+              <label>Recipient<select name="agent" required></select></label>
+              <label>Voice<select name="voice">
+                <option value="direct">Direct · Architect</option>
+                <option value="ghost">Ghost · Anonymous idea</option>
+                <optgroup label="Speak through a god">
+                  <option value="Gaia">Gaia · Conservation</option>
+                  <option value="Aurum">Aurum · Trade</option>
+                  <option value="Vulcan">Vulcan · Invention</option>
+                  <option value="Chronos">Chronos · Seasons</option>
+                  <option value="Fortuna">Fortuna · Discovery</option>
+                </optgroup>
+              </select></label>
+              <p id="voice-description"></p>
+              <label>Suggestion<textarea name="message" required maxlength="280" rows="3"
+                placeholder="What if you looked for copper near the islands?"></textarea></label>
+              <p>Saved privately and sent to the model at this explorer’s next choice. They may ignore it. Spectators see only the resulting action.</p>
+              <button class="primary">Send whisper</button>
+            </form>
+            <div id="whisper-status" aria-live="polite"></div>
+          </details>
           <details id="answer">
             <summary><svg><use href="#i-mail"/></svg>Answer an offer</summary>
             <form data-action="answer">
@@ -135,7 +159,7 @@
                 <label>Gold / unit<input name="cost" type="number" min="0" max="999" value="0" required></label>
                 <label>Color<input name="color" type="color" value="#efb95e"></label>
               </div>
-              <label>Divine message<textarea name="message" required maxlength="180" rows="3" placeholder="Write your advice…"></textarea></label>
+              <label>Divine message · public chronicle<textarea name="message" required maxlength="180" rows="3" placeholder="Write your advice…"></textarea></label>
               <button class="primary">Override offer</button>
             </form>
           </details>

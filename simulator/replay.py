@@ -115,7 +115,7 @@ class VillageReplay:
             else:
                 try:
                     outcome = village.resolve(pack, roster, shared, states, agent, action, number,
-                                              architect=request.get("architect", False))
+                                              architect=request.get("architect", False), replay=True)
                 except (engine.Refused, KeyError) as exc:
                     raise ValueError(f"recording inconsistent at turn {number}") from exc
             if (event["version"] != number or event["agent"] != agent or event["world"] != pack["id"]

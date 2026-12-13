@@ -10,7 +10,7 @@ One live world on two [Worker Custom Domains](https://developers.cloudflare.com/
   The Worker forwards fixed assets, generated meshes and a separate `/spectator/live`
   feed without inboxes, full command payloads, pending offers or uncharted deposits.
 - **[Owner](https://world.mikegulik.com/)** is gated by Cloudflare Access on every path.
-  The public **Owner sign-in** link redirects here. Gods, Architect, pause, resume and
+  The public **Owner sign-in** link redirects here. Gods, Architect, private whispers, pause, resume and
   speed controls require a [verified Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
   with the expected issuer, audience, expiration and exact owner email. Only same-origin
   commands are accepted, even for a signed-in owner.
@@ -92,6 +92,13 @@ owns recipes, deadlines, inventory, travel and effects. Only validated fields
 are recorded; replay never requests inference. An invalid response or temporary outage
 uses the first legal choice and records the fallback in the journal. Network
 and HTTP errors impose a cooldown. Only live Atlas uses this provider.
+
+The owner can send private advice via **Gods → Private whispers**. It is stored
+in the Azure save and sent to Foundry only for the intended explorer's next
+eligible decision, with output limited to a legal choice index. No generated
+text from that call is published. Sending or withdrawing updates a private
+revision, not the simulation clock. Withdrawal cancels pending influence; it
+does not erase stored history or recall a request already sent to the model.
 
 ## Verify and operate
 
