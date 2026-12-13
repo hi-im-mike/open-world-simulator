@@ -111,6 +111,23 @@ it("fails closed without a signed owner assertion for this exact app", async () 
   expect(env.WORLD.getByName).not.toHaveBeenCalled();
 });
 
+it("allows both listed owner logins but does not infer other aliases", async () => {
+  const bindings = { ...env, OWNER_EMAIL: "Owner+world@example.org, owner@example.org, " };
+  const alias = await sign({ email: "owner+world@example.org" });
+  const pause = {
+    method: "POST", url: `${origin}/live/pause`, headers: { Origin: origin, "X-Simulator": "live" },
+  };
+  for (const token of [alias, owner]) {
+    expect((await visit(token, {}, bindings)).status).toBe(200);
+    expect((await visit(token, pause, bindings)).status).toBe(200);
+  }
+  expect((await visit(alias)).status).toBe(403);
+  for (const email of ["", "owner+other@example.org", "o.wner@example.org", "owner@example.org.example"]) {
+    expect((await visit(await sign({ email }), pause, bindings)).status).toBe(403);
+  }
+  expect(upstream).toHaveBeenCalledTimes(4);
+});
+
 it("serves a private response without forwarding credentials or allowing a port switch", async () => {
   const response = await visit(owner, {
     headers: { Cookie: "test", Authorization: "test", "cf-container-target-port": "8084" },

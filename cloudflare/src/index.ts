@@ -81,8 +81,10 @@ async function isOwner(request: Request, env: Env) {
     const { payload } = await jwtVerify(token, keys, {
       issuer, audience: env.ACCESS_AUD, algorithms: ["RS256"], requiredClaims: ["exp"],
     });
-    return payload.type === "app" && typeof payload.email === "string"
-      && payload.email.toLowerCase() === env.OWNER_EMAIL.trim().toLowerCase();
+    if (payload.type !== "app" || typeof payload.email !== "string" || !payload.email.trim()) return false;
+    // Keep plus tags and dots significant: each login must be explicitly listed.
+    const email = payload.email.toLowerCase();
+    return env.OWNER_EMAIL.split(",").some(address => address.trim().toLowerCase() === email);
   } catch {
     return false;
   }

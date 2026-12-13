@@ -29,8 +29,9 @@ Worker without deploying. None of these checks need production secrets.
    (especially a CNAME). The [Worker Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
    provisions DNS and TLS. Require HTTPS.
 2. **Before deploying**, create a Zero Trust Access self-hosted application
-   covering that entire hostname, all paths. Allow only the owner's exact
-   email via your identity provider. Do not add bypass policies. Copy the
+   covering that entire hostname, all paths. In one Allow policy, add each
+   owner address separately under **Include → Emails**. List both the primary
+   address and any intended `+world` alias. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
 3. [Initialize the private Azure save](../AZURE.md) or import an existing one.
    Never run a second simulator against the same store. Put the following
@@ -40,7 +41,7 @@ Worker without deploying. None of these checks need production secrets.
    | --- | --- |
    | `ACCESS_TEAM` | Team slug only, e.g. `myteam` |
    | `ACCESS_AUD` | Application Audience (AUD) tag |
-   | `OWNER_EMAIL` | One email matching the Access policy |
+   | `OWNER_EMAIL` | Same exact addresses as Access, comma-separated, e.g. `owner+world@example.org,owner@example.org`. A single address still works. |
    | `OWS_AZURE_CONTAINER_URL` | `https://account.blob.core.windows.net/container`, no query |
    | `OWS_AZURE_SAS` | Container SAS query string, not a URL |
 
@@ -66,7 +67,7 @@ Only the two Azure values reach Python alongside `OWS_STORAGE=azure`,
 ## Verify and operate
 
 - Signed out, `/` and `/live/status` should require Access, never return world
-  data. A different identity must be denied. As owner, check `/live/status`
+  data. An unlisted alias must be denied. For each listed login, check `/live/status`
   reports `millbrook-atlas`, test pause/resume, then leave it running. `/worlds`
   should return 404. Confirm the turn advances after closing all tabs for
   longer than 20 minutes and check Cron Trigger results for failures.
