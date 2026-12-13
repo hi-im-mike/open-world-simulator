@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, commons, dashboard, designs, expeditions, inventions, landmarks, social, whispers
+from . import atlas, commons, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
 from .engine import Refused
 
 
@@ -338,6 +338,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = inventions.resolve(roster, shared, states, agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in commons.STEPS:
             result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif kind in ("transfer", "gift", "keep_savings"):
+            result = transfers.resolve(roster, expedition, states[agent], agent, move, turn, architect=architect)
         else:
             result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
         if "thought" in action:
@@ -501,7 +503,8 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
         expedition = shared["atlas"]
         options = inventions.agenda(expedition, roster, agent, state["energy"])
         if not options and include_commons:
-            options = commons.choices(expedition, agent, state["energy"])
+            options = (commons.choices(expedition, agent, state["energy"])
+                       or transfers.choices(expedition, agent, state["energy"]))
         if not options:
             p = expedition["people"][agent]
             options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
@@ -580,6 +583,8 @@ def describe(world, roster, shared, action):
             return inventions.describe(shared["atlas"], action)
         if action["type"] in commons.STEPS:
             return commons.describe(shared["atlas"], action)
+        if action["type"] in ("gift", "keep_savings"):
+            return transfers.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)
     kind = action["type"]
     if kind == "travel":

@@ -61,6 +61,10 @@ class CommonsTests(unittest.TestCase):
             self.assertNotIn(book["region"], quinn["known"])
             self.assertEqual(book["readers"][-1], {"agent": "quinn", "turn": start + 1})
             self.assertEqual(spectator_frame(frame)["atlas"]["containers"], a["containers"])
+            with closing(VillageLive(s, WORLD)) as live:
+                self.assertEqual(spectator_frame(live.read())["transactions"][0], {
+                    "kind": "grant", "sender": book["author"], "recipient": "quinn",
+                    "turn": start + 1, "asset": "gold", "amount": 1})
             replay = VillageReplay(s.db, WORLD)
             self.assertEqual(replay.frame(frame["turn"])["atlas"], a)
             self.assertNotIn("containers", replay.frame(books[0]["turn"] - 1)["atlas"])

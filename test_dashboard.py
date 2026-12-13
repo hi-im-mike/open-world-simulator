@@ -88,13 +88,13 @@ class DashboardTests(unittest.TestCase):
                                       "explore_region", "list_goods", "share_discovery", "admin", "future"], 1):
                 turn = n if n < 11 else n + 490
                 ident = f"architect:{n}" if n == 11 else str(n)
-                event = {"action": {"type": kind, "private": "hidden"}, "text": f"public {n}"}
+                event = {"action": {"type": kind, "private": "hidden"}, "text": f"public {n}", "architect": n == 11}
                 db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
                            (WORLD, "mei", turn, ident, "{}", json.dumps(event)))
-        activities = dashboard.activities(db, WORLD, 501)
+        activities = dashboard.activities(dashboard.recent(db, WORLD, 501))
         self.assertEqual([item["type"] for item in activities["mei"]],
                          ["trade", "share_discovery", "list_goods", "explore_region", "craft"])
         self.assertEqual(activities["mei"][0], {"type": "trade", "count": 2, "turn": 5, "example": "public 5"})
-        self.assertEqual(dashboard.activities(db, WORLD, 500)["mei"][0]["count"], 2)
-        self.assertEqual(dashboard.activities(db, WORLD, 503)["mei"][0]["type"], "future")
+        self.assertEqual(dashboard.activities(dashboard.recent(db, WORLD, 500))["mei"][0]["count"], 2)
+        self.assertEqual(dashboard.activities(dashboard.recent(db, WORLD, 503))["mei"][0]["type"], "future")
         self.assertNotIn("hidden", json.dumps(activities))

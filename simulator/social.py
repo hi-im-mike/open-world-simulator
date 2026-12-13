@@ -137,8 +137,8 @@ def context(p, choices):
     """A short, first-person perspective, not the other explorers' private state."""
     mood = p["mood"]
     text = f" Feeling {mood['label']} ({mood['reason']}, intensity {mood['strength']}/100)."
-    if choices[0]["type"] == "share_discovery" or choices[0].get("seller"):
-        peers = dict.fromkeys(o.get("seller", o.get("target")) for o in choices)
+    if choices[0]["type"] in ("share_discovery", "keep_savings") or choices[0].get("seller"):
+        peers = dict.fromkeys(o.get("seller") or o.get("target") or o.get("other") for o in choices)
         ties = [f"{k}: {b['status']}, trust {b['trust']}, warmth {b['warmth']}"
                 for k in peers if (b := p["bonds"].get(k))]
         if ties:

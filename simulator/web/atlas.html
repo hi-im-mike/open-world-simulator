@@ -251,7 +251,8 @@
     </div>
     <div class="tabs">
       <button id="overview-tab" aria-pressed="true">Overview</button>
-      <button id="config-tab" aria-pressed="false" hidden>Rules &amp; configuration</button>
+      <button id="transactions-tab" aria-pressed="false">Transactions</button>
+      <button id="config-tab" aria-pressed="false" hidden>Rules<span> &amp; configuration</span></button>
     </div>
     <section id="overview">
       <p class="muted" id="overview-caption"></p>
@@ -260,6 +261,28 @@
         <button id="dashboard-well" class="secondary">Wishing well</button>
       </div>
       <div id="overview-cards"></div>
+    </section>
+    <section id="transactions" hidden>
+      <form id="transfer" class="summary">
+        <h3>Transfer between explorers</h3>
+        <div class="fields">
+          <label>From<select name="agent" required></select></label>
+          <label>To<select name="other" required></select></label>
+        </div>
+        <div class="fields">
+          <label>Asset<select name="asset" required></select></label>
+          <label>Units<input name="amount" type="number" required min="1" max="9999" step="1"></label>
+        </div>
+        <p id="transfer-balances"></p>
+        <p>Public owner transfer · Moves existing funds or supplies immediately and advances one turn, even while paused.</p>
+        <button type="submit" class="primary">Transfer</button>
+        <p id="transfer-result" role="status"></p>
+      </form>
+      <div>
+        <h3>Exchange ledger</h3>
+        <p class="muted">Last 500 world turns · Explorer gifts, purchases, well grants and owner transfers</p>
+        <div id="ledger"></div>
+      </div>
     </section>
     <section id="configuration" hidden>
       <div class="summary">

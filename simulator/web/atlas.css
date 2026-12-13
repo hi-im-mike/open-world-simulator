@@ -421,7 +421,7 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #commons { margin-bottom: 16px }
 .volume { display: grid; gap: 6px; border-left: 3px solid var(--gold) }
 .summary.volume p + p { margin: 0 }
-#overview-cards, #configuration { display: grid; gap: 14px }
+#overview-cards, #configuration, #transactions { display: grid; gap: 14px }
 #overview-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)) }
 .resident { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere }
 .resident .person-info { margin-bottom: 6px; align-items: flex-start }
@@ -434,7 +434,12 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 .activity span { color: var(--gold); font-variant-numeric: tabular-nums }
 .activity meter { margin: 2px 0 }
 .activity small { display: block; font-size: 12px; line-height: 1.45 }
-#configuration { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px; padding-top: 20px }
+#configuration, #transactions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px; padding-top: 20px }
+#transfer { align-self: start }
+#transactions p { overflow-wrap: anywhere }
+#transactions h3 + p { margin: 8px 0 16px }
+.ledger-row { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere }
+.ledger-row strong, #transfer-result { color: var(--mint) }
 #editor { padding: 12px 0 0 }
 #editor input:read-only { color: var(--muted) }
 #editor-result { color: var(--gold); overflow-wrap: anywhere }
@@ -508,7 +513,10 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 }
 @media (max-width: 560px) {
   #dashboard { padding-inline: 14px }
-  #dashboard .tabs { gap: 14px }
+  #dashboard .tabs { gap: 10px; flex-wrap: wrap }
+  #dashboard .tabs button { font-size: 12px; line-height: 1.3; white-space: nowrap }
+  #config-tab span { display: none }
+  #transfer .fields { display: grid; grid-template-columns: minmax(0, 1fr) }
   :root { --pad: 14px }
   h1 { font-size: 22px }
   #mode span, #state::before { display: none }

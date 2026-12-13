@@ -9,18 +9,21 @@ from .engine import Refused
 
 WINDOW = 500
 ROSTER_LIMIT = 12
-SKIP = {"join", "rest", "rest_project", "rest_home", "decree", "expire_project", "stay"}
+SKIP = {"join", "rest", "rest_project", "rest_home", "decree", "expire_project", "stay", "keep_savings"}
 
 
-def activities(db, world, turn):
-    """Aggregate the last 500 *world* turns once per refresh, not once per spectator."""
-    by_agent = {}
+def recent(db, world, turn):
+    """Read the last 500 *world* turns once per refresh, not once per spectator."""
     rows = db.execute("SELECT agent, turn, receipt FROM events WHERE world=? AND turn>? AND turn<=? "
-                      "AND action_id NOT LIKE 'architect:%' ORDER BY turn DESC", (world, turn - WINDOW, turn))
-    for agent, n, raw in rows:
-        event = json.loads(raw)
+                      "ORDER BY turn DESC", (world, turn - WINDOW, turn))
+    return [(agent, n, json.loads(raw)) for agent, n, raw in rows]
+
+
+def activities(events):
+    by_agent = {}
+    for agent, n, event in events:
         kind = event["action"]["type"]
-        if kind in SKIP:
+        if event.get("architect") or kind in SKIP:
             continue
         counts = by_agent.setdefault(agent, {})
         if kind not in counts:

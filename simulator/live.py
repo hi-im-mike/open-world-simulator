@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import atlas, commons, dashboard, designs, engine, inventions, ollama, social, village, whispers
+from . import atlas, commons, dashboard, designs, engine, inventions, ollama, social, transfers, village, whispers
 
 
 def menu(view):
@@ -225,7 +225,9 @@ class VillageLive:
         self.data = self.service.village_data(self.world)
         if "atlas" in self.data["shared"]:
             self.interval = self.base_interval / self.data["shared"]["atlas"]["speed"]
-            self.activities = dashboard.activities(self.service.db, self.world, self.data["turn"])
+            events = dashboard.recent(self.service.db, self.world, self.data["turn"])
+            self.activities = dashboard.activities(events)
+            self.transactions = transfers.ledger(events, self.data["shared"]["atlas"])
         self.pub = village.public(self.pack, self.data["roster"], self.data["joined"], self.data["shared"],
                                   self.data["states"], self.data["turn"])
         self.last = self.last or next((e["agent"] for j in self.data["journals"].values() for e in j
@@ -297,6 +299,7 @@ class VillageLive:
             frame = village.view(self.pack, self.data, focus, self.pub)
             if "atlas" in frame:
                 frame["activities"] = self.activities
+                frame["transactions"] = self.transactions
                 frame["configuration"] = dashboard.configuration(frame["atlas"])
                 # Owner control state only; not in the Atlas map, agent API or public projection.
                 frame["whispers"] = self.data["shared"].get("whispers", {})

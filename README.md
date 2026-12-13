@@ -164,6 +164,19 @@ The five most frequent actions in the last 500 **world turns** show counts
 and their latest example. Ties favor more recent events. Rest, waiting,
 new arrivals, council decisions, expiry and owner actions don't count.
 
+**Transactions.** Open `?dashboard=transactions` on either site for peer
+purchases (buyer pays the listed total including freight), gifts, well grants
+and owner transfers over the last 500 world turns. The owner can move 1–9,999
+whole gold or material units between explorers, subject to the sender's
+available balance. A transfer takes one turn even while paused. It preserves
+material colors and doesn't create money or manufacture friendship.
+
+After finishing a tour and returning home, explorers with at least 240 gold
+can make one gift decision. They can keep their savings (the offline default)
+or offer up to 25 gold or one spare material to a non-rival with less than half
+their balance. Voluntary gifts build trust and warmth. Spectators cannot send
+anything, and visitors have no wallet of their own.
+
 **Rules & configuration (owner).** Open `?dashboard=config` to see the current
 rules, recipes and divine roles, or edit a public name, role, goal or ambition.
 The permanent ID keeps history, inventory and relationships intact. Becoming

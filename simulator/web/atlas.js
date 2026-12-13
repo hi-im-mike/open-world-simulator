@@ -1179,14 +1179,19 @@ function stackHeight() {
     + (scene?.selectCell ? " Pick a square on the highlighted grid or enter coordinates." : "");
 }
 
+function explorerChoices(select, exclude) {
+  const choices = frame.order.filter(id => id !== exclude);
+  if (select.length !== choices.length || choices.some((id, i) =>
+    id !== select.options[i].value || name(id) !== select.options[i].text)) {
+    const prior = select.value;
+    select.replaceChildren(...choices.map(id => new Option(name(id), id)));
+    if (choices.includes(prior)) select.value = prior;
+  }
+}
+
 function updatePair() {
   const {agent, other} = gathering.elements;
-  const choices = frame.order.filter(id => id !== agent.value);
-  if (other.length !== choices.length || choices.some((id, i) => id !== other.options[i].value)) {
-    const prior = other.value;
-    other.replaceChildren(...choices.map(id => new Option(name(id), id)));
-    if (choices.includes(prior)) other.value = prior;
-  }
+  explorerChoices(other, agent.value);
   gathering.querySelector("button").disabled = busy || !other.value;
   const perspective = (from, to) => {
     const b = atlas.people[from].bonds?.[to];
@@ -1199,13 +1204,8 @@ function updatePair() {
 
 function updateForms() {
   $("#target").replaceChildren(icon("pin"), `Region · ${place(region)}`, icon("down"));
-  for (const recipient of [whisper.elements.agent, gathering.elements.agent]) {
-    if (recipient.length !== frame.order.length || frame.order.some((id, i) => recipient.options[i].text !== name(id))) {
-      const prior = recipient.value;
-      recipient.replaceChildren(...frame.order.map(id => new Option(name(id), id)));
-      if (frame.order.includes(prior)) recipient.value = prior;
-    }
-  }
+  explorerChoices(whisper.elements.agent);
+  explorerChoices(gathering.elements.agent);
   updatePair();
   describeWhisper();
   const picker = answer.elements.agent;
@@ -1248,8 +1248,10 @@ for (const form of document.querySelectorAll("#architect form")) {
 
 // The overview uses the existing live feed. Configuration is mounted only for owners.
 const dashboard = $("#dashboard"), editor = $("#editor"), picker = $("#choose-profile");
-let configuring = false, savedProfile, profileRevision, rulesVersion;
+const transfer = $("#transfer");
+let dashboardPage, savedProfile, profileRevision, rulesVersion;
 if (!canControl) {
+  transfer.remove();
   $("#configuration").remove();
   $("#config-tab").remove();
 }
@@ -1336,9 +1338,50 @@ function renderConfiguration() {
   }
 }
 
+function renderTransfer() {
+  const {agent, other, asset, amount} = transfer.elements;
+  explorerChoices(agent);
+  explorerChoices(other, agent.value);
+  const sender = atlas.people[agent.value], recipient = atlas.people[other.value];
+  const assets = ["gold", ...Object.keys(sender.inventory).filter(k => sender.inventory[k])];
+  // Never silently substitute gold for a material that just ran out.
+  if (asset.value && !assets.includes(asset.value)) assets.push(asset.value);
+  if (asset.length !== assets.length || assets.some((k, i) => asset.options[i].value !== k)) {
+    const prior = asset.value;
+    asset.replaceChildren(...assets.map(k => new Option(k === "gold" ? "Gold" : material(k), k)));
+    if (assets.includes(prior)) asset.value = prior;
+  }
+  const stock = p => asset.value === "gold" ? p.gold : p.inventory[asset.value] ?? 0;
+  const qty = amount.valueAsNumber;
+  amount.max = Math.min(stock(sender), 9999);
+  const valid = !!recipient && Number.isInteger(qty) && qty > 0 && qty <= Number(amount.max);
+  $("#transfer-balances").textContent = !recipient ? "Two explorers are needed." :
+    valid ? `${name(agent.value)}: ${stock(sender)} → ${stock(sender) - qty} · ${name(other.value)}: ${stock(recipient)} → ${stock(recipient) + qty}` :
+    `${stock(sender)} available · ${stock(recipient)} held by ${name(other.value)}`;
+  transfer.querySelector("button").disabled = busy || !valid;
+}
+
+function renderLedger() {
+  if (canControl) renderTransfer();
+  const rows = frame.transactions ?? [];
+  const labels = {trade: "Purchase", gift: "Gift", grant: "Well grant", transfer: "Owner transfer"};
+  const list = $("#ledger");
+  list.replaceChildren();
+  if (!rows.length) list.append(note("No transactions in this window."));
+  for (const row of rows) {
+    const title = row.kind === "trade" ? `${name(row.sender)} bought from ${name(row.recipient)}` :
+      `${name(row.sender)} → ${name(row.recipient)}`;
+    const description = row.kind === "trade" ? `1 ${material(row.asset)} · ${row.paid} gold including freight` :
+      `${row.amount} ${row.asset === "gold" ? "gold" : material(row.asset)}`;
+    list.append(group("ledger-row", el("small", `${labels[row.kind]} · Turn ${row.turn}`),
+      el("strong", title), el("span", description)));
+  }
+}
+
 function renderDashboard() {
   $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
-  if (configuring) return renderConfiguration();
+  if (dashboardPage === "config") return renderConfiguration();
+  if (dashboardPage === "transactions") return renderLedger();
   const span = frame.turn ? `Turns ${number(Math.max(1, frame.turn - 499))}–${number(frame.turn)}` : "No turns yet";
   $("#overview-caption").textContent = `${span} · Top five activities per explorer over the last 500 world turns, by count. Excludes rest, waiting, council and administrative events.`;
   const cards = $("#overview-cards");
@@ -1349,21 +1392,21 @@ function renderDashboard() {
   if (focused >= 0) cards.querySelectorAll("button")[focused]?.focus({preventScroll: true});
 }
 
-function openDashboard(config = false) {
+function openDashboard(page = "overview") {
   if (!live || !frame) return;
   hover(null);
-  configuring = config && canControl;
-  $("#overview").hidden = configuring;
-  pressed($("#overview-tab"), !configuring);
-  if (canControl) {
-    $("#configuration").hidden = !configuring;
-    pressed($("#config-tab"), configuring);
+  const pages = ["overview", "transactions"];
+  if (canControl) pages.push("config");
+  dashboardPage = pages.includes(page) ? page : "overview";
+  for (const key of pages) {
+    $(key === "config" ? "#configuration" : `#${key}`).hidden = key !== dashboardPage;
+    pressed($(`#${key}-tab`), key === dashboardPage);
   }
   renderDashboard();
   if (!dashboard.open) dashboard.showModal();
   dashboard.scrollTop = 0;
   const url = new URL(location.href);
-  url.searchParams.set("dashboard", configuring ? "config" : "1");
+  url.searchParams.set("dashboard", dashboardPage === "overview" ? "1" : dashboardPage);
   history.replaceState(null, "", url);
 }
 
@@ -1371,6 +1414,7 @@ $("#dashboard-open").hidden = !live;
 $("#dashboard-library").onclick = () => openCommons("library");
 $("#dashboard-well").onclick = () => openCommons("well");
 $("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard();
+$("#transactions-tab").onclick = () => openDashboard("transactions");
 $("#dashboard-close").onclick = () => dashboard.close();
 dashboard.onclose = () => {
   const url = new URL(location.href);
@@ -1379,7 +1423,17 @@ dashboard.onclose = () => {
 };
 if (canControl) {
   $("#config-tab").hidden = false;
-  $("#config-tab").onclick = () => openDashboard(true);
+  $("#config-tab").onclick = () => openDashboard("config");
+  transfer.oninput = event => {
+    if (event.target !== transfer.elements.amount) transfer.elements.amount.value = "";
+    $("#transfer-result").textContent = "";
+    renderTransfer();
+  };
+  transfer.onsubmit = event => {
+    event.preventDefault();
+    const action = Object.fromEntries(new FormData(transfer));
+    command("architect", {...action, type: "transfer", amount: Number(action.amount)});
+  };
   picker.onchange = loadProfile;
   editor.elements.ambition.onchange = explainAbilities;
   editor.onsubmit = event => {
@@ -1453,7 +1507,7 @@ function draw(next, playing, speed) {
   updateHUD();
   inspect();
   if (landmark.open) renderLandmark();
-  if (first && query.has("dashboard")) openDashboard(query.get("dashboard") === "config");
+  if (first && query.has("dashboard")) openDashboard(query.get("dashboard"));
   else if (first && Object.hasOwn(commons, query.get("landmark"))) openCommons(query.get("landmark"));
   else if (dashboard.open) renderDashboard();
   if (hovering) hover(hovering.id, hovering.x, hovering.y);
@@ -1510,9 +1564,10 @@ async function command(path, action) {
   const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
   const editing = ["add_explorer", "edit_explorer"].includes(action?.type);
-  if (editing) {
-    $("#editor-result").textContent = "Saving…";
-    for (const field of editor.elements) field.disabled = true;
+  const form = editing ? editor : action?.type === "transfer" ? transfer : null;
+  if (form) {
+    $(`#${form.id}-result`).textContent = "Saving…";
+    for (const field of form.elements) field.disabled = true;
   }
   const headers = {"X-Simulator": "live"};
   const request = {method: "POST", headers};
@@ -1523,7 +1578,12 @@ async function command(path, action) {
   try {
     const response = await fetch(`/live/${path}`, request);
     const result = await response.json();
-    if (editing) {
+    if (form === transfer) {
+      if (response.ok && result.ok) {
+        transfer.elements.amount.value = "";
+        $("#transfer-result").textContent = `Transfer recorded · Turn ${frame.turn + 1}`;
+      } else $("#transfer-result").textContent = result.error || "Transfer declined.";
+    } else if (editing) {
       if (response.ok && result.ok) savedProfile = action.agent;
       else $("#editor-result").textContent = result.error || "Could not save the profile.";
     } else if (response.status === 409 && /stale/i.test(result.error)) {
@@ -1542,12 +1602,13 @@ async function command(path, action) {
       notify(`Saved · Turn ${frame.turn + 1}`);
     }
   } catch {
-    if (editing) $("#editor-result").textContent = "Couldn’t confirm the change. Check the roster before retrying.";
+    if (form) $(`#${form.id}-result`).textContent = "Couldn’t confirm the change. Check the dashboard before retrying.";
     else notify("Couldn’t confirm this change. Check the chronicle before retrying.", true);
   } finally {
     busy = false;
-    if (editing) for (const field of editor.elements) field.disabled = false;
+    if (form) for (const field of form.elements) field.disabled = false;
     for (const btn of buttons) btn.disabled = false;
+    if (form === transfer) renderTransfer();
     if (tab === "architect") {
       describeOffer();
       describeWhisper();

@@ -110,6 +110,8 @@ def spectator_frame(frame):
         "atlas": view,
         "activities": {agent: [pick(item, "type", "turn", "count", "example") for item in items]
                        for agent, items in frame.get("activities", {}).items()},
+        "transactions": [pick(t, "turn", "kind", "sender", "recipient", "asset", "amount", "paid")
+                         for t in frame.get("transactions", [])],
         "agents": {key: pick(agent, "name", "role", "goal", "avatar", "color", "location", "energy", "waiting")
                    for key, agent in frame["agents"].items()},
         "objects": {key: pick(obj, "id", "revision", "region", "place", "carriedBy", "x", "z", "rotation",
