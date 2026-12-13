@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, dashboard, designs, expeditions, inventions, landmarks, social, whispers
+from . import atlas, commons, dashboard, designs, expeditions, inventions, landmarks, social, whispers
 from .engine import Refused
 
 
@@ -320,7 +320,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         note = None if architect else whispers.pending(shared, agent)
         reconsider = kind in ("stay", "revisit_region")
         if note or reconsider:
-            choices, _ = menu(world, roster, shared, agent, states[agent])
+            # Old recordings can contain an idle choice before the library opened.
+            choices, _ = menu(world, roster, shared, agent, states[agent], include_commons=not reconsider)
             # Private mail isn't in the public event stream. An idle choice
             # still has to be legal against the explorer's recorded geography.
             if not choices and (note or replay):
@@ -335,6 +336,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = whispers.resume(shared, agent, roster[agent]["name"], action, turn)
         elif not architect and isinstance(kind, str) and kind in inventions.STEPS:
             result = inventions.resolve(roster, shared, states, agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in commons.STEPS:
+            result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
         else:
             result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
         if "thought" in action:
@@ -491,14 +494,18 @@ def board(world, roster, shared, author, action):
 
 # ---- policy: purposeful next moves ---------------------------------------------------------
 
-def menu(world, roster, shared, agent, state):
+def menu(world, roster, shared, agent, state, *, include_commons=True):
     """(choices, reason). Choices are concrete legal proposals; a create choice has no design yet."""
     if "atlas" in shared:
         # Scheduling priority changes, but historical expedition commands remain legal on replay.
-        options = inventions.agenda(shared["atlas"], roster, agent, state["energy"])
+        expedition = shared["atlas"]
+        options = inventions.agenda(expedition, roster, agent, state["energy"])
+        if not options and include_commons:
+            options = commons.choices(expedition, agent, state["energy"])
         if not options:
-            options = expeditions.choices(shared["atlas"], agent, roster[agent], state["energy"])
-            options = social.prefer(shared["atlas"]["people"][agent], options)
+            p = expedition["people"][agent]
+            options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
+            options = commons.apply_lessons(expedition, p, social.prefer(p, options))
         return options, "" if options else "Atlas complete · watching for new discoveries"
     if state["energy"] == 0:
         return [{"type": "rest"}], ""
@@ -571,6 +578,8 @@ def describe(world, roster, shared, action):
             return "resume fieldwork at " + shared["atlas"]["regions"][action["target"]]["name"]
         if action["type"] in inventions.STEPS:
             return inventions.describe(shared["atlas"], action)
+        if action["type"] in commons.STEPS:
+            return commons.describe(shared["atlas"], action)
         return expeditions.describe(shared["atlas"], action)
     kind = action["type"]
     if kind == "travel":

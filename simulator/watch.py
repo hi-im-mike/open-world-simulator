@@ -82,13 +82,22 @@ def spectator_frame(frame):
               "layers": [pick(layer, "creator", "turn", "material") for layer in entry.get("layers", [])]}
         for key, entry in atlas.get("landmarks", {}).items()
     }
+    containers = atlas.get("containers", {})
+    view["containers"] = {
+        "place:library": [
+            {**pick(book, "turn", "author", "region", "material", "survey", "biome", "stock"),
+             "readers": [pick(reader, "turn", "agent") for reader in book["readers"]]}
+            for book in containers.get("place:library", [])],
+        "feature:well": [pick(wish, "turn", "author", "book", "gold", "recipient", "granted")
+                         for wish in containers.get("feature:well", [])],
+    }
     view["regions"] = {
         key: {**pick(r, "name", "seed", "biome", "lat", "lon", "discovered", "settlement", "blocks"),
               "deposits": r["deposits"] if r["discovered"] is not None else {}}
         for key, r in atlas["regions"].items()
     }
     view["people"] = {
-        key: {**pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed"),
+        key: {**pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed", "visiting"),
               "mood": pick(p["mood"], "label", "strength", "reason", "turn"),
               "bonds": {peer: {**pick(b, "trust", "warmth", "status"),
                                "recent": [pick(m, "turn", "reason") for m in b["recent"]]}

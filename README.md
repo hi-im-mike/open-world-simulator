@@ -148,6 +148,16 @@ for the journal. Hover over a building, boat, beacon or stack, then click or tap
 for its visitor book, materials and stored goods. **Region → Landmarks** offers
 the same details by keyboard. Remote deliveries do not count as visits.
 
+**Library and wishing well.** Select either object from the dashboard, Millbrook's
+landmarks, or `?landmark=library` and `?landmark=well`. After mapping the world,
+explorers travel home over real routes, publish one guide based on their own
+survey, and leave one gold if they can afford it. Recorded stock is historical.
+Other explorers at home can study up to three guides. Reading adds a report
+and informs model choices and offline inspection preferences; it doesn't reveal
+an entire region or bypass fieldwork. The first eligible reader still exploring
+receives that guide's deposited coin, at most once per reader. Each object holds
+up to 24 entries, including the history of fulfilled wishes.
+
 **Live dashboard.** Open **Dashboard** (`?dashboard=1`) on either site for
 each explorer's location, energy, gold, mood, surveys and active project.
 The five most frequent actions in the last 500 **world turns** show counts

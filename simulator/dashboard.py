@@ -9,7 +9,7 @@ from .engine import Refused
 
 WINDOW = 500
 ROSTER_LIMIT = 12
-SKIP = {"join", "rest", "rest_project", "decree", "expire_project", "stay"}
+SKIP = {"join", "rest", "rest_project", "rest_home", "decree", "expire_project", "stay"}
 
 
 def activities(db, world, turn):

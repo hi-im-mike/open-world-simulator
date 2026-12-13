@@ -418,6 +418,9 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #dashboard > .line { background: #132832; padding-bottom: 16px }
 #dashboard h2 { margin-top: 4px }
 #overview-caption { margin-block: 18px }
+#commons { margin-bottom: 16px }
+.volume { display: grid; gap: 6px; border-left: 3px solid var(--gold) }
+.summary.volume p + p { margin: 0 }
 #overview-cards, #configuration { display: grid; gap: 14px }
 #overview-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)) }
 .resident { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere }

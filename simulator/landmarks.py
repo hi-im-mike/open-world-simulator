@@ -10,6 +10,8 @@ def record(a, agent, event, turn, origin):
     kind = action["type"]
     region = event.get("region", action.get("region"))
     book = a["landmarks"]
+    if not event.get("architect"):
+        a["people"][agent].pop("visiting", None)
 
     def visit(key, activity):
         book.setdefault(key, {}).update(agent=agent, turn=turn, activity=activity)
@@ -19,7 +21,13 @@ def record(a, agent, event, turn, origin):
         book[key] = {"created": turn, "material": action.get("material")}
         if not event.get("architect"):
             visit(key, "Founded settlement")
-    elif kind in ("explore_region", "travel_project"):
+    elif kind in ("write_guide", "read_guide"):
+        a["people"][agent]["visiting"] = "place:library"
+        visit("place:library", "Published a field guide" if kind == "write_guide" else "Studied a field guide")
+    elif kind == "make_wish":
+        a["people"][agent]["visiting"] = "feature:well"
+        visit("feature:well", "Left one gold for a reader")
+    elif kind in ("explore_region", "travel_project", "return_home"):
         if "town:" + region in book:
             visit("town:" + region, "Arrived in town")
         for plan in a.get("inventions", ()):

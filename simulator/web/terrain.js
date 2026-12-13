@@ -231,6 +231,31 @@ function cottage(box, x, z, roof, h, snowy) {
   b(1.23, h + 2.22, -.95, .7, .26, .74, "#6b4940");
 }
 
+const well = {at: [-7, 8], size: [3, 3]};
+
+function wishingWell(box) {
+  const [x, z] = well.at;
+  const stone = ["#99897a", "#cabca3", "#b4a395"];
+  for (let layer = 0; layer < 3; layer++) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i + (layer % 2) * .5) * Math.PI / 6;
+      const radius = layer === 2 ? 1.13 : 1.07;
+      box(x + Math.sin(a) * radius, .2 + layer * .4, z + Math.cos(a) * radius,
+        .62, .39, layer === 2 ? .54 : .42, stone[(i + layer) % 3], 0, a);
+    }
+  }
+  box(x, .72, z, 1.72, .2, 1.72, "#38bac5");
+  for (const side of [-1, 1]) {
+    box(x + side * 1.14, 2, z, .22, 2.14, .24, "#804a2e");
+    box(x + side * .93, 3.18, z, 2.23, .22, 2.7, "#227568", -side * .38);
+  }
+  box(x, 3.64, z, .26, .24, 2.8, "#ffcb64");
+  box(x, 2.5, z, 3.1, .2, .21, "#aa7845");
+  box(x, 2, z, .06, .98, .07, "#fff0b4");
+  box(x, 1.43, z, .5, .42, .5, "#d4873c");
+  box(x, 1.61, z, .55, .09, .55, "#66402f");
+}
+
 function windmill(box, x, y, z) {
   for (let i = 0; i < 5; i++) {
     const w = 3.9 - i * .38;
@@ -320,6 +345,7 @@ function landscape(region, places, regionId) {
   };
   let mill = null;
   if (home) {
+    props.tagged("feature:well", wishingWell);
     props.tagged("feature:mill", box => { mill = windmill(box, -12, 1.5, -15); });
     mill.userData.objectId = "feature:mill";
     scene.add(mill);
@@ -356,7 +382,8 @@ function landscape(region, places, regionId) {
       const farm = crops && inside(x,z,-3.7,-10,2.85,2.35);
       const tower = home && inside(x,z,-12,-15,2.5,2.5);
       const crossing = settlement && Math.abs(x) <= 1 && Math.abs(z - river(0)) < 4.3;
-      const reserved = platform || lot || plot || farm || tower || crossing || arrival;
+      const courtyard = home && inside(x, z, ...well.at, 2, 2.5);
+      const reserved = platform || lot || plot || farm || tower || crossing || arrival || courtyard;
       const path = settlement && !platform && (
         (Math.abs(Math.abs(x) - 6) < 1.05 && Math.abs(z) <= 5) ||
         (Math.abs(z) === 5 && Math.abs(x) <= 6) ||
@@ -569,6 +596,8 @@ function positions(frame, regionId, seams) {
     // Take the footpath nearest the seam during fieldwork. Walk to the
     // building pad after gathering and return to the trailhead to depart.
     let place = regionId === "home" ? frame.places[frame.agents[id].location] : null;
+    if (person.visiting === "place:library") place = frame.places.library;
+    if (person.visiting === "feature:well") place = well;
     if (!person.completed.includes(regionId) && note?.seams) {
       if (note.finished) place = "work";
       else place = seams[Math.max(0, Object.keys(region.deposits).indexOf(note.selected))];
@@ -601,6 +630,7 @@ function positions(frame, regionId, seams) {
 // Walk around the lamp sockets, block stacks and houses, even on fast replay.
 function route(start, end, houses) {
   const first = new Vector3(Math.round(start.x), 0, Math.round(start.z));
+  const home = houses.some(h => h[4] === "library");
   const queue = [first], previous = new Map([[`${first.x},${first.z}`, null]]);
   for (const cell of queue) {
     if (cell.distanceTo(end) < .78) {
@@ -611,7 +641,8 @@ function route(start, end, houses) {
     for (const [dx,dz] of [[1,0], [-1,0], [0,-1], [0,1]]) {
       const x = cell.x + dx, z = cell.z + dz, key = `${x},${z}`;
       if (previous.has(key) || Math.abs(x) > 14 || Math.abs(z) > 11) continue;
-      if (inside(x,z,0,0,5,4) || houses.some(([a,b]) => inside(x,z,a,b,2.5,2))) continue;
+      if (inside(x,z,0,0,5,4) || houses.some(([a,b]) => inside(x,z,a,b,2.5,2)) ||
+          (home && inside(x,z,...well.at,1.4,1.4))) continue;
       previous.set(key, cell);
       queue.push(new Vector3(x, 0, z));
     }

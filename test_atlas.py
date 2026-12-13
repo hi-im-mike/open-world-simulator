@@ -150,7 +150,8 @@ class AtlasTests(unittest.TestCase):
         frame = self.s.frame(WORLD)
         a = frame["atlas"]
         self.assertTrue(frame["settled"])
-        self.assertEqual(sum(p["gold"] for p in a["people"].values()) + a["treasury"], 30480)
+        gifts = sum(w["gold"] for w in a["containers"]["feature:well"])
+        self.assertEqual(sum(p["gold"] for p in a["people"].values()) + a["treasury"] + gifts, 30480)
         for p in a["people"].values():
             self.assertEqual(set(p["completed"]), set(a["regions"]))
             self.assertGreaterEqual(p["gold"], 0)

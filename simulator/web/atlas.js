@@ -176,9 +176,20 @@ const purposes = {
   inn: "Lodging for travelers at the start of an expedition.",
   workshop: "The inventor’s home workshop.",
   pantry: "Deliveries wait here until the builder collects them.",
-  library: "Millbrook’s library and starting point for pioneers.",
+  library: "Explorers publish one field guide each after mapping the world. Visitors can study up to three guides by others.",
   postbox: "The village mail stop. Personal mail stays private.",
 };
+const books = () => atlas.containers?.["place:library"] ?? [];
+const wishes = () => atlas.containers?.["feature:well"] ?? [];
+const balance = () => wishes().reduce((total, w) => total + w.gold, 0);
+const topic = book => `${material(book.material)} in ${place(book.region)}`;
+const commons = {library: "place:library", well: "feature:well"};
+
+function contentsLabel(id) {
+  if (id === commons.library) return `${books().length} field guide${books().length === 1 ? "" : "s"}`;
+  if (id === commons.well) return `${balance()} gold waiting`;
+  return "";
+}
 
 function landmarks(area) {
   const r = atlas.regions[area], list = new Map(), book = atlas.landmarks ?? {};
@@ -194,6 +205,8 @@ function landmarks(area) {
         {plan, stored: plan ? plan.contributions : []});
     }
     add("feature:mill", "Old windmill", "Landmark", "The windmill above Millbrook’s fields.", -5, -4);
+    add(commons.well, "Wishing Well", "Community fund",
+      "Authors leave one gold for a reader still mapping the world. The first eligible reader of their guide receives the coin. Each reader can earn one grant.", -3.1, 3.5);
   } else if (r.settlement) {
     add(`town:${area}`, r.settlement.name, "Settlement", `Founded by ${name(r.settlement.founder)}`, 0, 0);
   }
@@ -253,6 +266,7 @@ function hover(id, x, y) {
       if (!item) return hover(null);
       peek.replaceChildren(el("span", item.kind, "eyebrow"), el("h3", item.title),
         note(visitLabel(item)), el("small", "Click to inspect →"));
+      if (contentsLabel(id)) peek.append(el("strong", contentsLabel(id)));
     }
     peek.hidden = false;
   }
@@ -266,6 +280,33 @@ function attachPeek(btn, id) {
   btn.onpointermove = e => { if (e.pointerType !== "touch") hover(id, e.clientX, e.clientY); };
   btn.onpointerleave = btn.onpointerdown = () => hover(null);
   return btn;
+}
+
+function renderContents(info, id) {
+  const library = id === commons.library;
+  info.append(divider(contentsLabel(id)));
+  if (library) {
+    if (!books().length) info.append(note("No published guides yet."));
+    for (const book of [...books()].reverse()) {
+      const item = atlas.materials[book.material];
+      const readers = book.readers.map(r => `${name(r.agent)} · ${r.turn}`);
+      info.append(group("summary volume", group("line heading", swatch(item.colors[0]), el("strong", topic(book))),
+        el("small", `By ${name(book.author)} · Published turn ${book.turn}`),
+        el("p", `${book.biome} · ${item.rarity} · ${item.property}`),
+        note(`Survey started on turn ${book.survey}. Recorded stock: ${book.stock} units at prospecting.`),
+        note(readers.length ? `Readers by turn: ${readers.join(", ")}` : "No readers yet.")));
+    }
+  } else {
+    if (!wishes().length) info.append(note("No wishes yet."));
+    for (const wish of [...wishes()].reverse()) {
+      const book = books().find(b => b.turn === wish.book);
+      info.append(group("summary volume", group("line", el("strong", name(wish.author)), money(wish.gold)),
+        el("small", `Turn ${wish.turn} · “May a new explorer learn about ${topic(book)}.”`),
+        note(wish.recipient ? `Granted 1 gold to ${name(wish.recipient)} · Turn ${wish.granted}` : "Waiting for a reader")));
+    }
+  }
+  info.append(button(library ? "Visit the wishing well" : "Browse Millbrook Library",
+    () => openLandmark(library ? commons.well : commons.library), "link", library ? "coin" : "book"));
 }
 
 function renderLandmark() {
@@ -290,6 +331,7 @@ function renderLandmark() {
   if (o?.material || entry?.material) info.append(note(`Built with 2 × ${material(o?.material ?? entry.material)}`));
   if (plan && o) info.append(divider("Construction"), el("p", plan.modules.join(" · ")),
     ...plan.contributions.map(c => group("line", group("line", swatch(c.color), material(c.material)), note(name(c.agent)))));
+  if (contentsLabel(id)) return renderContents(info, id);
   info.append(divider("Stored here"));
   if (!stored?.length) info.append(note("No stored goods recorded."));
   else for (const c of stored) info.append(group("line", group("line", swatch(c.color), material(c.material)),
@@ -304,10 +346,26 @@ function openLandmark(id) {
   hover(null);
   inspected = {area: region, id};
   renderLandmark();
-  landmark.showModal();
+  if (!landmark.open) landmark.showModal();
+  const key = Object.keys(commons).find(k => commons[k] === id);
+  if (key) {
+    const url = new URL(location.href);
+    url.searchParams.set("landmark", key);
+    history.replaceState(null, "", url);
+  }
   landmark.scrollTop = 0;
 }
 $("#landmark button").onclick = () => landmark.close();
+landmark.onclose = () => {
+  const url = new URL(location.href);
+  url.searchParams.delete("landmark");
+  history.replaceState(null, "", url);
+};
+function openCommons(key) {
+  if (dashboard.open) dashboard.close();
+  visit("home");
+  openLandmark(commons[key]);
+}
 window.addEventListener("scroll", () => hover(null), true);
 
 // Compact, interactive cartography for machines without a WebGL context.
@@ -946,6 +1004,10 @@ function agentPanel() {
     }
   } else {
     const known = Object.entries(p.known);
+    const lessons = books().filter(book => book.readers.some(reader => reader.agent === id));
+    if (lessons.length) details.append(divider("Library studies"),
+      ...lessons.map(b => button(`${topic(b)} · ${name(b.author)}`, () => openCommons("library"), "link", "book")),
+      divider("Personal surveys"));
     if (!known.length) details.append(note("No regions surveyed yet."));
     for (const [key, survey] of known) {
       const seams = Object.entries(survey.seams || {}).map(([k, qty]) => `${qty} ${material(k)}`);
@@ -969,6 +1031,7 @@ function regionPanel() {
     for (const [id, item] of features) {
       const row = button(item.title, () => openLandmark(id), "region landmark-row",
         item.o && item.plan ? item.plan.kind : item.colors ? "block" : "flag");
+      if (contentsLabel(id)) row.append(el("small", contentsLabel(id)));
       row.append(icon("right"));
       details.append(attachPeek(row, id));
     }
@@ -1279,6 +1342,8 @@ function renderDashboard() {
   const span = frame.turn ? `Turns ${number(Math.max(1, frame.turn - 499))}–${number(frame.turn)}` : "No turns yet";
   $("#overview-caption").textContent = `${span} · Top five activities per explorer over the last 500 world turns, by count. Excludes rest, waiting, council and administrative events.`;
   const cards = $("#overview-cards");
+  $("#dashboard-library").textContent = `Library · ${contentsLabel(commons.library)}`;
+  $("#dashboard-well").textContent = `Wishing well · ${contentsLabel(commons.well)}`;
   const focused = [...cards.querySelectorAll("button")].indexOf(document.activeElement);
   cards.replaceChildren(...frame.order.map(overviewCard));
   if (focused >= 0) cards.querySelectorAll("button")[focused]?.focus({preventScroll: true});
@@ -1303,6 +1368,8 @@ function openDashboard(config = false) {
 }
 
 $("#dashboard-open").hidden = !live;
+$("#dashboard-library").onclick = () => openCommons("library");
+$("#dashboard-well").onclick = () => openCommons("well");
 $("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard();
 $("#dashboard-close").onclick = () => dashboard.close();
 dashboard.onclose = () => {
@@ -1387,6 +1454,7 @@ function draw(next, playing, speed) {
   inspect();
   if (landmark.open) renderLandmark();
   if (first && query.has("dashboard")) openDashboard(query.get("dashboard") === "config");
+  else if (first && Object.hasOwn(commons, query.get("landmark"))) openCommons(query.get("landmark"));
   else if (dashboard.open) renderDashboard();
   if (hovering) hover(hovering.id, hovering.x, hovering.y);
   if (first && tab === "projects" && mobile.matches) $("aside").scrollIntoView();
