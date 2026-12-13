@@ -11,6 +11,10 @@ const gods = new Set(["Gaia", "Aurum", "Vulcan", "Chronos", "Fortuna"]);
 const panel = $("#panel"), details = $("#details"), directory = $("dialog");
 let frame, atlas, chronicle, region = "home", tab = "agents", profile = "Journal", archive = "Counsel";
 let selected = /^[a-z][a-z0-9-]{0,63}$/.test(query.get("agent")) ? query.get("agent") : null;
+const requestedProject = query.get("project");
+let projectId = !selected && /^\d+$/.test(requestedProject) && Number.isSafeInteger(Number(requestedProject))
+  ? Number(requestedProject) : null;
+if (projectId !== null) tab = "projects";
 let following = !!selected, nearby = false, globe = false, flat = query.get("view") === "2d";
 
 function el(tag, text = "", cls = "") {
@@ -165,6 +169,136 @@ function portrait(id) {
   return canvas;
 }
 
+// The map, directory and visitor book share the same live landmark records.
+const peek = $("#peek"), landmark = $("#landmark");
+let hovering, inspected;
+const purposes = {
+  inn: "Lodging for travelers at the start of an expedition.",
+  workshop: "The inventor’s home workshop.",
+  pantry: "Deliveries wait here until the builder collects them.",
+  library: "Millbrook’s library and starting point for pioneers.",
+  postbox: "The village mail stop. Personal mail stays private.",
+};
+
+function landmarks(area) {
+  const r = atlas.regions[area], list = new Map(), book = atlas.landmarks ?? {};
+  const plans = atlas.inventions ?? [];
+  function add(id, title, kind, description, x, z, extras = {}) {
+    const entry = book[id.startsWith("block:") ? `block:${area}:${id.slice(6)}` : id];
+    list.set(id, {title, kind, description, x, z, entry, ...extras});
+  }
+  if (area === "home") {
+    for (const [key, p] of Object.entries(frame.places)) {
+      const plan = key === "pantry" && plans.find(p => inProgress(p) && !p.collected);
+      add(`place:${key}`, p.name, "Village building", purposes[key], p.at[0] * .43, p.at[1] * .43,
+        {plan, stored: plan ? plan.contributions : []});
+    }
+    add("feature:mill", "Old windmill", "Landmark", "The windmill above Millbrook’s fields.", -5, -4);
+  } else if (r.settlement) {
+    add(`town:${area}`, r.settlement.name, "Settlement", `Founded by ${name(r.settlement.founder)}`, 0, 0);
+  }
+  if (r.settlement) add("feature:bridge", "River bridge", "Crossing", `A footbridge at ${r.settlement.name}.`, 0, 5);
+  for (const o of Object.values(frame.objects)) {
+    if (o.region !== area || o.removed) continue;
+    const plan = plans.find(p => p.object === o.id);
+    const stored = o.function === "exchange" ? atlas.market.filter(s => s.region === area) : [];
+    add(`object:${o.id}`, o.name ?? o.design.name, o.function === "lamp" ? "Beacon" : o.function,
+      plan?.effect ?? "A lit beacon for returning expeditions.", o.x, Math.min(o.z, 5), {o, plan, stored});
+  }
+  for (const [key, colors] of Object.entries(r.blocks)) {
+    const [x, z] = key.split(",").map(Number);
+    add(`block:${key}`, `Monument · ${key}`, "Block stack", `${colors.length} of 5 layers`, x, z, {colors});
+  }
+  return list;
+}
+
+function visitLabel({entry, o}) {
+  if (entry?.agent) return `${name(entry.agent)} · Turn ${entry.turn} · ${entry.activity}`;
+  if (o?.creator) return `${name(o.creator)} · Turn ${o.created} · Built here`;
+  return "No recorded visit";
+}
+
+function fieldNote(id) {
+  const thought = atlas.people[id].thought;
+  const last = thought ?? chronicle.find(e => e.agent === id && !divine(e));
+  if (!last) return note("No field notes yet.");
+  return group("field-note", el("small", `${thought ? "Last thought" : "Last action"} · Turn ${last.turn}`),
+    el("p", thought ? `“${last.text}”` : last.text));
+}
+
+function hover(id, x, y) {
+  if (!id || landmark.open || directory.open) {
+    hovering = null;
+    peek.hidden = true;
+    return;
+  }
+  if (hovering?.id !== id || hovering.turn !== frame.turn || hovering.region !== region) {
+    if (id.startsWith("agent:")) {
+      const key = id.slice(6);
+      if (!atlas.people[key]) return hover(null);
+      peek.replaceChildren(group("peek-title", portrait(key), el("strong", name(key))), fieldNote(key),
+        el("small", "Click to follow →"));
+    } else {
+      const item = landmarks(region).get(id);
+      if (!item) return hover(null);
+      peek.replaceChildren(el("span", item.kind, "eyebrow"), el("h3", item.title),
+        note(visitLabel(item)), el("small", "Click to inspect →"));
+    }
+    peek.hidden = false;
+  }
+  hovering = {id, x, y, turn: frame.turn, region};
+  const position = (pos, size, limit) => Math.max(8, pos + size + 24 < limit ? pos + 16 : pos - size - 16);
+  peek.style.left = `${position(x, peek.offsetWidth, innerWidth)}px`;
+  peek.style.top = `${position(y, peek.offsetHeight, innerHeight)}px`;
+}
+
+function attachPeek(btn, id) {
+  btn.onpointermove = e => { if (e.pointerType !== "touch") hover(id, e.clientX, e.clientY); };
+  btn.onpointerleave = btn.onpointerdown = () => hover(null);
+  return btn;
+}
+
+function renderLandmark() {
+  const {area, id} = inspected;
+  const item = landmarks(area).get(id), info = $("#landmark-info");
+  if (!item) return landmark.close();
+  const {o, plan, entry, colors, stored} = item;
+  $("#landmark-title").textContent = item.title;
+  info.replaceChildren(el("p", `${item.kind} · ${place(area)}`, "eyebrow"), el("p", item.description),
+    divider("Last recorded visit"), el("p", visitLabel(item)));
+  if (o) info.append(note(`Built by ${name(o.creator)} · Turn ${o.created} · ${o.size.join(" × ")} m`));
+  if (entry?.created) info.append(note(`Established turn ${entry.created}`));
+  if (colors) {
+    info.append(divider("Layers · base to top"));
+    colors.forEach((color, i) => {
+      const layer = entry?.layers?.[i];
+      info.append(group("line", group("line", swatch(color), material(layer?.material) ?? color),
+        note(layer ? `${name(layer.creator)} · Turn ${layer.turn}` : "Unknown builder")));
+    });
+  }
+  if (o?.material || entry?.material) info.append(note(`Built with 2 × ${material(o?.material ?? entry.material)}`));
+  if (plan && o) info.append(divider("Construction"), el("p", plan.modules.join(" · ")),
+    ...plan.contributions.map(c => group("line", group("line", swatch(c.color), material(c.material)), note(name(c.agent)))));
+  info.append(divider("Stored here"));
+  if (!stored?.length) info.append(note("No stored goods recorded."));
+  else for (const c of stored) info.append(group("line", group("line", swatch(c.color), material(c.material)),
+    note(c.seller ? `Listed by ${name(c.seller)}` : `Sent by ${name(c.agent)} · Turn ${c.turn}`)));
+  if (plan) info.append(button(plan.site ? `Supply site · ${plan.title}` : "Project board", () => {
+    landmark.close();
+    show("projects", plan.id);
+  }, "link", "projects"));
+}
+
+function openLandmark(id) {
+  hover(null);
+  inspected = {area: region, id};
+  renderLandmark();
+  landmark.showModal();
+  landmark.scrollTop = 0;
+}
+$("#landmark button").onclick = () => landmark.close();
+window.addEventListener("scroll", () => hover(null), true);
+
 // Compact, interactive cartography for machines without a WebGL context.
 function createChart(host) {
   const chart = group("chart");
@@ -245,12 +379,18 @@ function createChart(host) {
       ctx.fillStyle = r.settlement.color;
       for (let i = 0; i < 6; i++) ctx.fillRect(451 + i * 8, 322 - i * 10, 98 - i * 16, 10);
     }
+    for (const [id, item] of landmarks(region)) {
+      const btn = button("", () => openLandmark(id), "marker landmark-pin",
+        item.plan && item.o ? item.plan.kind : item.colors ? "block" : "flag");
+      btn.setAttribute("aria-label", item.title);
+      marker(...point(item.x, item.z), attachPeek(btn, id), false);
+    }
     const residents = here();
     residents.forEach((id, i) => {
       const angle = (i / residents.length + .06) * 2 * Math.PI;
       const btn = button(name(id).split(" ")[0], () => select(id), "marker");
       btn.prepend(portrait(id));
-      btn.title = name(id);
+      attachPeek(btn, `agent:${id}`);
       marker(500 + 235 * Math.cos(angle), 405 + 132 * Math.sin(angle), btn, following && selected === id);
     });
   }
@@ -286,6 +426,7 @@ function fallback(error) {
 }
 
 async function loadScene() {
+  hover(null);
   const generation = ++sceneGeneration;
   scene?.dispose();
   scene = null;
@@ -303,7 +444,7 @@ async function loadScene() {
       const module = await (globe ? import("./globe.js") : import("./terrain.js"));
       if (generation !== sceneGeneration) return;
       scene = globe ? module.createGlobe(host, {onRegion: visit}) :
-        module.createTerrain(host, {onSelect: select, onCell: pickCell});
+        module.createTerrain(host, {onSelect: select, onCell: pickCell, onHoverObject: hover, onSelectObject: openLandmark});
     } catch (error) {
       if (generation === sceneGeneration) fallback(error);
       return;
@@ -334,7 +475,7 @@ $("#local").onclick = () => mapMode(false);
 $("#globe").onclick = () => mapMode(true);
 $("#flat").onclick = () => { flat = !flat; loadScene(); };
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && !directory.open) expand(false);
+  if (e.key === "Escape" && !directory.open && !landmark.open) expand(false);
 });
 
 function coordinates(r) {
@@ -411,15 +552,18 @@ function updateHUD() {
     $("#when").textContent = `Turn ${event.turn}`;
   }
   const url = new URL(location.href);
-  if (selected && following) url.searchParams.set("agent", selected);
+  if (projectId !== null) url.searchParams.set("project", projectId);
+  else url.searchParams.delete("project");
+  if (selected && following && projectId === null) url.searchParams.set("agent", selected);
   else url.searchParams.delete("agent");
   if (url.href !== location.href) window.history.replaceState(null, "", url);
 }
 
 // Inspector. Keep the live forms mounted so polling never clears an unfinished edit.
-function show(next) {
+function show(next, project = null) {
   if (!frame || (spectator && (next === "gods" || next === "architect"))) return;
   tab = next;
+  projectId = project;
   if (tab === "architect" && following) {
     following = false; // Don't retarget a pending intervention when an agent travels.
     drawMap();
@@ -429,7 +573,7 @@ function show(next) {
   inspect();
   stackHeight();
   panel.scrollTop = 0;
-  if (mobile.matches && $("aside").getBoundingClientRect().top < $("header").offsetHeight) {
+  if (mobile.matches && (tab === "projects" || $("aside").getBoundingClientRect().top < $("header").offsetHeight)) {
     $("aside").scrollIntoView();
   }
 }
@@ -471,8 +615,7 @@ function person(id) {
     el("small", agent.role),
     group("line", group("location", icon("pin"), place(p.region)),
       hasOffer(id) ? group("gold", icon("gods"), "Offer") : icon("right"))));
-  row.title = `Follow ${agent.name}`;
-  return row;
+  return attachPeek(row, `agent:${id}`);
 }
 
 function roster() {
@@ -483,8 +626,14 @@ function roster() {
   }, "link", nearby ? "pin" : "globe");
   filter.title = nearby ? "Show every region" : `Only agents in ${place(region)}`;
   pressed(filter, nearby);
+  const active = (atlas.inventions ?? []).filter(inProgress);
+  const board = button("", () => show("projects"), "board-link", "projects");
+  const caption = el("span", "Project board");
+  caption.append(el("small", active.length ? `${active.length} underway · ${active.at(-1).title}` :
+    "Public plans & supply notices"));
+  board.append(caption, icon("right"));
   details.append(group("line heading", el("h2", "Residents"), el("span", ids.length, "count"), filter),
-    ids.length ? group("roster", ...ids.map(person)) : note(`No agents are in ${place(region)}.`));
+    board, ids.length ? group("roster", ...ids.map(person)) : note(`No agents are in ${place(region)}.`));
   if (spectator) return;
   const latest = chronicle.find(divine);
   const advice = button("", () => council("Counsel"), "advice");
@@ -495,6 +644,142 @@ function roster() {
     advice.append(el("p", "The gods are listening."), el("small", "Petitions and divine advice will appear here."));
   }
   details.append(advice);
+}
+
+// The board and the residents' published notices use the same turn's deliveries.
+const inProgress = p => p.stage !== "complete" && p.stage !== "expired";
+const projectPath = id => `${location.pathname}?project=${id}`;
+
+function projectStage(p) {
+  const steps = ["design", "publish", "collect", "build", "complete"];
+  const current = steps.indexOf(p.stage);
+  const labels = ["In design", "Preparing notice", "Collecting supplies", "Under construction", "Complete"];
+  const stamp = p.stage === "complete" ? (p.completed != null ? `Turn ${p.completed}` : "") :
+    `${p.stage === "expired" ? "Turn" : "Due turn"} ${p.expired ?? p.deadline}`;
+  const row = group("line", el("span", labels[current] ?? "Expired", "stage-label"), el("small", stamp));
+  const stages = group("stages", ...steps.map((step, i) => {
+    const item = el("span", step === "complete" ? "Done" : step, i < current ? "done" : "");
+    if (i === current) item.setAttribute("aria-current", "step");
+    return item;
+  }));
+  const status = group("project-stage", row);
+  if (current >= 0) status.append(stages);
+  else status.classList.add("expired");
+  return status;
+}
+
+function projectRoute(p) {
+  const pin = id => button(place(id), () => visit(id), "link", "pin");
+  const route = group("project-route", pin(p.region));
+  if (p.target) route.append(icon("right"), pin(p.target));
+  return route;
+}
+
+function participant(id) {
+  const link = button(name(id), () => select(id), "link", "follow");
+  link.title = `Follow ${name(id)}`;
+  return link;
+}
+
+function projectTeam(p) {
+  const team = group("project-team");
+  for (const [role, id] of [["Proposer", p.proposer], ["Designer", p.designer], ["Publisher", p.publisher]]) {
+    team.append(group("", el("small", role), participant(id)));
+  }
+  return team;
+}
+
+function supplies(p) {
+  const list = group("supplies");
+  for (const [key, needed] of Object.entries(p.requires)) {
+    const delivered = p.contributions.filter(c => c.material === key).length;
+    const meter = el("meter");
+    meter.max = needed;
+    meter.value = delivered;
+    meter.setAttribute("aria-label", `${material(key)} delivered`);
+    list.append(group("", group("line",
+      group("line", swatch(atlas.materials[key]?.colors?.[0] ?? p.color), el("span", material(key))),
+      el("strong", `${delivered} / ${needed}`)), meter));
+  }
+  return list;
+}
+
+function projectCard(p) {
+  const card = el("article", "", "project-card");
+  const title = group("project-title", icon(p.kind), el("h3", p.title));
+  card.append(title, projectRoute(p), projectStage(p), el("p", p.purpose), supplies(p), projectTeam(p));
+  const donors = new Set(p.contributions.map(c => c.agent));
+  if (donors.size) card.append(group("suppliers", el("small", "Suppliers"), ...[...donors].map(participant)));
+  card.append(group("project-effect", swatch(p.color), el("p", `Effect · ${p.effect}`)));
+  if (p.site) {
+    const link = el("a", "Open supply site", "site-link");
+    link.href = projectPath(p.id);
+    link.setAttribute("aria-label", `Open supply site for ${p.title}`);
+    link.prepend(icon("mail"));
+    link.append(icon("right"));
+    link.onclick = event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      show("projects", p.id);
+    };
+    card.append(link);
+  } else if (inProgress(p)) card.append(note("Supply site not yet published."));
+  return card;
+}
+
+async function copyProject(id) {
+  const url = new URL(projectPath(id), location.origin).href;
+  try {
+    await navigator.clipboard.writeText(url);
+    notify("Supply site link copied.");
+  } catch {
+    window.prompt("Copy supply site link", url);
+  }
+}
+
+function supplySite(p) {
+  const paper = el("article", "", "supply-site");
+  const {headline, body, turn} = p.site;
+  paper.append(group("masthead", icon(p.kind), el("span", "Millbrook · Supply notice")),
+    el("h2", headline), projectRoute(p), el("p", body, "notice-body"),
+    group("byline", "Posted by", participant(p.publisher), `· Turn ${turn}`),
+    el("h3", p.title), projectStage(p), supplies(p),
+    el("h3", "Supply updates"));
+  if (p.stage === "complete") paper.append(el("p", `Complete · ${p.effect}`, "outcome"));
+  if (p.stage === "expired") paper.append(el("p", "This request has closed.", "outcome"));
+  if (!p.contributions.length) paper.append(note("No deliveries recorded."));
+  for (const c of [...p.contributions].reverse()) {
+    paper.append(group("delivery", el("small", `Turn ${c.turn}`), participant(c.agent),
+      group("line", swatch(c.color), el("span", `+1 ${material(c.material)}`))));
+  }
+  if (p.stage !== "complete") paper.append(el("p", `Planned effect · ${p.effect}`, "outcome"));
+  paper.append(projectTeam(p));
+  return paper;
+}
+
+function projectsPanel() {
+  const projects = atlas.inventions ?? [];
+  if (projectId !== null) {
+    // Keep the link open across polls and replay seeks, even before publication.
+    const project = projects.find(p => p.id === projectId);
+    const bar = group("line", button("Project board", () => show("projects"), "link", "back"));
+    details.append(bar);
+    if (project?.site) {
+      bar.append(button("Copy link", () => copyProject(project.id), "link", "link"));
+      details.append(supplySite(project));
+    } else if (project) details.append(projectCard(project));
+    else details.append(note(`Project #${projectId} is not on the board at turn ${frame.turn}.`));
+    return;
+  }
+  const recent = [...projects].reverse();
+  const active = recent.filter(inProgress);
+  details.append(group("line heading", el("h2", "Project board"), el("span", `${active.length} active`, "count")),
+    note("Residents publish supply sites here to gather materials from one another."));
+  if (!projects.length) details.append(group("summary", el("h3", "No proposals yet"),
+    note("The first project will appear here when a resident proposes it.")));
+  for (const p of active) details.append(projectCard(p));
+  const past = recent.filter(p => !inProgress(p));
+  if (past.length) details.append(divider("Project archive"), ...past.map(projectCard));
 }
 
 function turnLink(turn) {
@@ -582,6 +867,7 @@ function agentPanel() {
     group("summary", el("p", `Ambition · ${p.ambition}`, "eyebrow"), el("p", agent.goal),
       note(`Energy ${agent.energy}/${frame.maxEnergy} · ${agent.note || agent.waiting || (agent.next ? `Next: ${agent.next}` : agent.role)}`)));
   if (hasOffer(id)) details.append(offerCard(id));
+  if (p.thought) details.append(fieldNote(id));
   details.append(tabs(["Journal", "Inventory", "Bonds", "Surveys"], profile, value => profile = value));
   if (profile === "Journal") {
     if (frame.agent !== id) return details.append(note("Opening journal…"));
@@ -621,6 +907,16 @@ function regionPanel() {
     group("line heading", swatch(town.color), el("strong", town.name)), note(`Founded by ${name(town.founder)}`)));
   const residents = here();
   if (residents.length) details.append(group("chips", ...residents.map(id => button(name(id), () => select(id), "", "agents"))));
+  const features = landmarks(region);
+  if (features.size) {
+    details.append(divider("Landmarks"));
+    for (const [id, item] of features) {
+      const row = button(item.title, () => openLandmark(id), "region landmark-row",
+        item.o && item.plan ? item.plan.kind : item.colors ? "block" : "flag");
+      row.append(icon("right"));
+      details.append(attachPeek(row, id));
+    }
+  }
   details.append(divider("Natural resources"));
   if (r.discovered == null) details.append(note(spectator ? "No discoveries here yet." :
     "Architect view · these deposits are still unknown to the explorers."));
@@ -654,10 +950,11 @@ function inspect() {
   if (!spectator) $("#architect").hidden = !details.hidden;
   if (details.hidden) return updateForms();
   const active = document.activeElement;
-  const position = [...details.querySelectorAll("button")].indexOf(active);
+  const position = [...details.querySelectorAll("button, a")].indexOf(active);
   const top = panel.scrollTop;
   details.replaceChildren();
   if (tab === "region") regionPanel();
+  else if (tab === "projects") projectsPanel();
   else if (tab === "chronicle") details.append(el("h2", "World chronicle"),
     timeline(chronicle, "The world chronicle begins with the first action."));
   else if (tab === "gods") godsPanel();
@@ -665,7 +962,7 @@ function inspect() {
   else roster();
   panel.scrollTop = top;
   if (position >= 0) {
-    const next = details.querySelectorAll("button")[position];
+    const next = details.querySelectorAll("button, a")[position];
     if (next?.textContent === active.textContent) next.focus({preventScroll: true});
   }
 }
@@ -821,6 +1118,9 @@ function draw(next, playing, speed) {
   }
   updateHUD();
   inspect();
+  if (landmark.open) renderLandmark();
+  if (hovering) hover(hovering.id, hovering.x, hovering.y);
+  if (first && tab === "projects" && mobile.matches) $("aside").scrollIntoView();
   if (first) loadScene();
   else drawMap();
 }
@@ -852,6 +1152,7 @@ async function refresh() {
     if (id !== generation) return;
     if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
         next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer ||
+        next.atlas.inventions?.length !== atlas.inventions?.length ||
         Object.values(next.objects).some(obj => obj.meshStatus !== frame.objects[obj.id]?.meshStatus)) draw(next);
     status.hidden = true;
   } catch (error) {
@@ -902,7 +1203,7 @@ if (live) {
 } else {
   const requestedAgent = selected;
   await replay.seek(0);
-  const requested = Number(query.get("turn"));
+  const requested = projectId !== null && !query.has("turn") ? frame?.total : Number(query.get("turn"));
   if (frame && Number.isInteger(requested) && requested > 0 && requested <= frame.total) {
     selected = requestedAgent;
     following = !!selected;

@@ -3,7 +3,8 @@
 One live world on two [Worker Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/):
 
 - **[Spectators](https://atlas.mikegulik.com/)** can follow explorers, read journals and the
-  chronicle, view inventories, bonds, surveys, settlements and prices. Share a focused
+  chronicle, inspect landmarks, view public thoughts, projects, supply pages,
+  inventories, bonds, surveys, settlements and prices. Share a focused
   link such as `https://atlas.mikegulik.com/?agent=mei`. Treat journal and chronicle
   text as public, including messages recorded by the simulation. Only GET is accepted.
   The Worker forwards fixed assets, generated meshes and a separate `/spectator/live`
@@ -84,8 +85,11 @@ Only the storage and inference settings reach Python alongside `OWS_STORAGE=azur
 
 For turns with multiple choices, Atlas sends the current explorer's or council
 member's name, role, goal, location, energy, task and labeled legal choices to
-Foundry. The model returns one index; the engine still validates the action.
-Required steps never call the model. An invalid response or temporary outage
+Foundry. The model selects an index and explorers may include a short public
+in-character thought. The design and supply notice steps also call Foundry:
+the model writes bounded text and picks paint and fittings, while the engine
+owns recipes, deadlines, inventory, travel and effects. Only validated fields
+are recorded; replay never requests inference. An invalid response or temporary outage
 uses the first legal choice and records the fallback in the journal. Network
 and HTTP errors impose a cooldown. Only live Atlas uses this provider.
 

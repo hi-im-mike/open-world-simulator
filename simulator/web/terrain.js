@@ -56,7 +56,7 @@ function noise(seed, x, z) {
 
 // One shared box geometry and one draw call per batch, including multicolour details.
 function boxes() {
-  const parts = [], transform = new Object3D();
+  const parts = [], objectIds = [], transform = new Object3D();
   function box(x, y, z, w, h, d, color, tilt = 0, turn = 0) {
     transform.position.set(x, y, z);
     transform.scale.set(w, h, d);
@@ -64,9 +64,16 @@ function boxes() {
     transform.updateMatrix();
     parts.push([transform.matrix.clone(), new Color(color)]);
   }
+  // Raycaster returns the instance index, even when scenery shares the batch.
+  function tagged(id, add) {
+    const first = parts.length;
+    add(box);
+    for (let i = first; i < parts.length; i++) objectIds[i] = id;
+  }
   function mesh(shadow = true, unlit = false) {
     const material = unlit ? new MeshBasicMaterial() : new MeshLambertMaterial();
     const result = new InstancedMesh(new BoxGeometry(), material, parts.length);
+    if (objectIds.length) result.userData.objectIds = objectIds;
     parts.forEach(([matrix, color], i) => {
       result.setMatrixAt(i, matrix);
       result.setColorAt(i, color);
@@ -75,7 +82,7 @@ function boxes() {
     result.receiveShadow = !unlit;
     return result;
   }
-  return {box, mesh};
+  return {box, tagged, mesh};
 }
 
 function release(root) {
@@ -181,7 +188,7 @@ function cottages(places, settlement, home) {
     const back = z - d / 2 - 2.1;
     const side = inside(x, back, 0, 0, 7.9, 6.9);
     return [side ? x + w / 2 + 2.6 : x, side ? z : back, roofs[i % roofs.length],
-      id === "inn" ? 3.85 : id === "postbox" ? 2.1 : 2.75];
+      id === "inn" ? 3.85 : id === "postbox" ? 2.1 : 2.75, id];
   });
 }
 
@@ -299,7 +306,8 @@ function skyline(scene, seed, biome, palette) {
 
 // The river curves around the village. Distances to reserved lots blend back into
 // the noise field instead of flattening the entire valley to the same height.
-function landscape(region, places, home) {
+function landscape(region, places, regionId) {
+  const home = regionId === "home";
   const {biome, seed, settlement} = region, palette = BIOMES[biome];
   const scene = new Group(), cells = new Map(), props = boxes(), details = boxes();
   const houses = cottages(places, settlement, home), plots = Object.values(places);
@@ -310,14 +318,21 @@ function landscape(region, places, home) {
     // Leave room to walk in front of the pantry before the first bridge post.
     return home ? Math.max(15 - Math.abs(x) * .42, 13.8 + bend) : 11.4 + bend;
   };
-  const mill = home ? windmill(props.box, -12, 1.5, -15) : null;
-  if (mill) scene.add(mill);
+  let mill = null;
+  if (home) {
+    props.tagged("feature:mill", box => { mill = windmill(box, -12, 1.5, -15); });
+    mill.userData.objectId = "feature:mill";
+    scene.add(mill);
+  }
   const clouds = skyline(scene, seed, biome, palette);
   const ridge = (x, z) => .65 * noise(seed, x / 10, z / 10) + .35 * noise(seed, x / 4, z / 4);
   const crops = home && !cold && !dry;
   if (crops) field(props.box, -3.7, -10, seed);
-  if (settlement) bridge(props.box, river(0));
-  for (const house of houses) cottage(props.box, ...house, cold || biome === "alpine");
+  if (settlement) props.tagged("feature:bridge", box => bridge(box, river(0)));
+  for (const [x, z, roof, h, id] of houses) {
+    props.tagged(home ? `place:${id}` : `town:${regionId}`,
+      box => cottage(box, x, z, roof, h, cold || biome === "alpine"));
+  }
   if (settlement) {
     props.box(-6.7, 1.86, -4.8, .12, 3.72, .12, "#85552e");
     props.box(-6.08, 3.18, -4.8, 1.22, .86, .09, settlement.color);
@@ -435,7 +450,9 @@ function constructions(region, materials, seams) {
   const batch = boxes(), {box} = batch;
   for (const [cell, stack] of Object.entries(region.blocks)) {
     const [x,z] = cell.split(",").map(Number);
-    stack.forEach((color, i) => box(x, i + .5, z, .992, 1, .992, color));
+    batch.tagged(`block:${cell}`, box => {
+      stack.forEach((color, i) => box(x, i + .5, z, .992, 1, .992, color));
+    });
   }
   Object.entries(region.deposits).forEach(([id, {stock, capacity}], i) => {
     if (!seams[i]) return;
@@ -617,6 +634,7 @@ function craftedObjects(scene, dirty) {
         release(model);
         model = new Group();
         model.userData.key = key;
+        model.userData.objectId = `object:${obj.id}`;
         objects.set(obj.id, model);
         const preview = partsModel(obj.design);
         model.add(preview);
@@ -640,7 +658,7 @@ function craftedObjects(scene, dirty) {
       if (model.parent !== parent || model.position.x !== x || model.position.z !== z || model.rotation.y !== turn) {
         parent.add(model);
         model.scale.setScalar(carrier ? .75 / Math.max(...obj.size, .75) : 1);
-        model.position.set(x, 0, z);
+        model.position.set(x, obj.function === "ferry" ? SEA - .09 : 0, z);
         model.rotation.y = turn;
         dirty();
       }
@@ -652,7 +670,7 @@ function craftedObjects(scene, dirty) {
       dirty();
     }
   }
-  return {update, dispose() {
+  return {update, models: objects, dispose() {
     for (const model of objects.values()) release(model);
     objects.clear();
   }};
@@ -668,7 +686,7 @@ function precipitation(seed, snow) {
   return batch.mesh(false, true);
 }
 
-export function createTerrain(host, {onSelect, onCell}) {
+export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectObject}) {
   const renderer = new WebGLRenderer({antialias: true});
   const canvas = renderer.domElement, scene = new Scene();
   canvas.style.cssText = "display:block;width:100%;height:100%;cursor:grab";
@@ -703,6 +721,7 @@ export function createTerrain(host, {onSelect, onCell}) {
 
   let dirty = true, visible = true, height = 1, defaultView = true;
   let land, landKey, regionId, builds, buildKey, weather, drops, focus;
+  let down, hoverPoint, hovered, hoverPending;
   const agents = new Map();
   function changed() {
     dirty = renderer.shadowMap.needsUpdate = true;
@@ -715,6 +734,7 @@ export function createTerrain(host, {onSelect, onCell}) {
   scene.add(tiles);
   let stacks, selection;
   function selectCell(cell) {
+    if (cell) clearHover();
     selection = cell;
     tiles.visible = !!cell;
     dirty = true;
@@ -740,6 +760,7 @@ export function createTerrain(host, {onSelect, onCell}) {
   }
   function resize() {
     if (!host.clientWidth || !host.clientHeight) return;
+    clearHover();
     height = host.clientHeight;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
     renderer.setSize(host.clientWidth, height, false);
@@ -753,11 +774,15 @@ export function createTerrain(host, {onSelect, onCell}) {
   resize();
   const visibility = new IntersectionObserver(entries => {
     visible = entries[0].isIntersecting;
+    if (!visible) clearHover();
     dirty = true;
   });
   visibility.observe(host);
   controls.addEventListener("start", () => { defaultView = false; });
-  controls.addEventListener("change", () => { dirty = true; });
+  controls.addEventListener("change", () => {
+    clearHover();
+    dirty = true;
+  });
 
   function update(frame, nextRegion, focusAgentId) {
     const {atlas} = frame, region = atlas.regions[nextRegion];
@@ -765,8 +790,9 @@ export function createTerrain(host, {onSelect, onCell}) {
     const deposits = Object.keys(region.deposits);
     const key = JSON.stringify([nextRegion, region.seed, region.biome, region.settlement, places, deposits]);
     if (landKey !== key) {
+      cancel();
       release(land?.scene);
-      land = landscape(region, places, home);
+      land = landscape(region, places, nextRegion);
       scene.add(land.scene);
       landKey = key;
       buildKey = null;
@@ -832,33 +858,84 @@ export function createTerrain(host, {onSelect, onCell}) {
   }
 
   const ray = new Raycaster(), pointer = new Vector2();
-  let down;
+  function targetAt({clientX, clientY}) {
+    if (!land) return {};
+    const rect = canvas.getBoundingClientRect();
+    pointer.set((clientX - rect.left) * 2 / rect.width - 1, 1 - (clientY - rect.top) * 2 / rect.height);
+    ray.setFromCamera(pointer, camera);
+    if (tiles.visible && onCell) {
+      return {cell: ray.intersectObject(tiles)[0]?.instanceId};
+    }
+    const targets = [...agents.values()].map(entry => entry.model);
+    let node = ray.intersectObjects(targets).find(hit => hit.object.visible)?.object;
+    while (node && !node.userData.id) node = node.parent;
+    if (node) return {agent: node.userData.id};
+    if (!onHoverObject && !onSelectObject) return {};
+
+    // Only the front surface counts. Terrain and scenery occlude objects;
+    // weather and editor overlays don't. A crafted model can swap its entire
+    // preview subtree for a GLB, so look up its stable parent.
+    const hit = ray.intersectObjects([land.scene, builds, ...objects.models.values()])[0];
+    if (!hit) return {};
+    node = hit.object;
+    const id = node.userData.objectIds?.[hit.instanceId];
+    if (id) return {object: id};
+    while (node && !node.userData.objectId) node = node.parent;
+    return {object: node?.userData.objectId};
+  }
+  function showHover(object) {
+    const previous = hovered;
+    const moved = hoverPending;
+    hovered = object;
+    hoverPending = false;
+    if (previous && previous !== object) {
+      canvas.style.cursor = "grab";
+      onHoverObject(null);
+    }
+    if (object && (moved || object !== previous)) {
+      canvas.style.cursor = "pointer";
+      onHoverObject(object, hoverPoint.clientX, hoverPoint.clientY);
+    }
+  }
+  function clearHover() {
+    hoverPoint = null;
+    showHover(null);
+  }
   function press(e) {
-    down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null;
+    clearHover();
+    down = e.isPrimary && e.button === 0 ? e : null;
     canvas.style.cursor = "grabbing";
+  }
+  function isTap(e) {
+    return down && e.pointerId === down.pointerId &&
+      Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6;
+  }
+  function move(e) {
+    if (down || e.buttons) {
+      if (!isTap(e)) down = null;
+      return;
+    }
+    if (!onHoverObject || e.pointerType === "touch" || (tiles.visible && onCell)) return;
+    hoverPoint = e;
+    hoverPending = true;
   }
   function cancel() {
     down = null;
+    clearHover();
     canvas.style.cursor = "grab";
   }
   function click(e) {
-    const tap = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6;
+    const tap = isTap(e);
     cancel();
     if (!tap) return;
-    const rect = canvas.getBoundingClientRect();
-    pointer.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
-    ray.setFromCamera(pointer, camera);
-    if (tiles.visible && onCell) {
-      const hit = ray.intersectObject(tiles)[0];
-      if (hit) onCell(hit.instanceId % 9 - 4, Math.floor(hit.instanceId / 9) - 3);
-      return;
-    }
-    const targets = [...agents.values()].map(entry => entry.model);
-    let node = ray.intersectObjects(targets)[0]?.object;
-    while (node && !node.userData.id) node = node.parent;
-    if (node) onSelect(node.userData.id);
+    const {cell, agent, object} = targetAt(e);
+    if (cell != null) onCell(cell % 9 - 4, Math.floor(cell / 9) - 3);
+    else if (agent) onSelect?.(agent);
+    else if (object) onSelectObject?.(object);
   }
   canvas.addEventListener("pointerdown", press);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerleave", cancel);
   canvas.addEventListener("pointerup", click);
   canvas.addEventListener("pointercancel", cancel);
 
@@ -910,7 +987,16 @@ export function createTerrain(host, {onSelect, onCell}) {
       }
     }
     controls.update();
-    if (!dirty && (reduced.matches || now - lastPaint < (drops ? 42 : 84))) return;
+    // Coalesce pointer moves. Render first so even newly loaded models have
+    // current world matrices when rechecking a stationary pointer.
+    const checkHover = hoverPoint && (hoverPending || dirty);
+    if (dirty || (!reduced.matches && now - lastPaint >= (drops ? 42 : 84))) paint(now);
+    if (checkHover) {
+      const {agent, object} = targetAt(hoverPoint);
+      showHover(agent ? `agent:${agent}` : object);
+    }
+  }
+  function paint(now) {
     if (!reduced.matches) {
       if (land.mill) land.mill.rotation.z = .63 - now * .00033;
       land.clouds.position.x = 6 * Math.sin(now * .00007);
@@ -924,9 +1010,12 @@ export function createTerrain(host, {onSelect, onCell}) {
   raf = requestAnimationFrame(draw);
   return {update, selectCell, dispose() {
     cancelAnimationFrame(raf);
+    cancel();
     observer.disconnect();
     visibility.disconnect();
     canvas.removeEventListener("pointerdown", press);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerleave", cancel);
     canvas.removeEventListener("pointerup", click);
     canvas.removeEventListener("pointercancel", cancel);
     controls.dispose();

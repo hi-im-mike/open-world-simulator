@@ -284,6 +284,84 @@ meter::-webkit-meter-optimum-value { background: #68bea3 }
 .offer p { margin: 6px 0 }
 .offer .link { margin-top: 9px }
 
+/* Public works and residents' printed supply notices */
+.board-link, .site-link {
+  display: flex; width: 100%; justify-content: flex-start; gap: 11px;
+  border-radius: 9px; padding: 10px 13px; text-align: left;
+  font-weight: 600; color: var(--mint); border: 1px solid #87dfc043;
+  background: linear-gradient(115deg, #87dfc01a, #87dfc006);
+}
+.board-link:hover, .site-link:hover { border-color: #f4cb8170 }
+.board-link span { min-width: 0 }
+.board-link small {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #c1d6d5; font-size: 12px; font-weight: 400;
+}
+.board-link svg:last-child, .site-link svg:last-child { margin-left: auto; width: 16px }
+.project-card, .supply-site {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 15px;
+  border: 1px solid var(--rule); border-radius: 12px; font-size: 13px;
+  background: linear-gradient(145deg, #e1fff009, #e1fff002), #142730;
+  box-shadow: 0 4px 12px #050e141c;
+}
+.project-title, .project-route, .suppliers, .byline, .delivery, .project-effect {
+  display: flex; align-items: center; gap: 8px;
+}
+.project-title > svg {
+  width: 38px; height: 38px; padding: 7px; color: var(--gold); border-radius: 9px;
+  background: #f4cb8110; border: 1px solid #f4cb812a;
+}
+.project-route, .suppliers, .byline, .delivery { flex-wrap: wrap; gap: 4px 8px }
+.project-route > svg { width: 13px; color: var(--muted) }
+.project-stage { padding-block: 10px; border-block: 1px solid var(--rule) }
+.stage-label {
+  color: var(--gold); font-weight: 650; text-transform: uppercase;
+  font-size: 11px; letter-spacing: .1em;
+}
+.expired .stage-label { color: #ffa88e }
+.stages, .project-team { display: grid; gap: 4px; text-align: center }
+.stages { margin-top: 8px; grid-template-columns: repeat(5, minmax(0, 1fr)) }
+.stages span { color: var(--muted); text-transform: capitalize; font-size: 11px; border-top: 3px solid var(--rule); padding-top: 4px }
+.stages .done { border-color: var(--mint) }
+.stages [aria-current] { border-color: currentColor; color: var(--gold); font-weight: 600 }
+.supplies { display: grid; gap: 9px }
+.supplies strong { font: 13px var(--mono); white-space: nowrap }
+.supplies meter { margin-top: 0 }
+.project-team { grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule); padding-top: 10px }
+.project-team small { display: block; font-size: 11px }
+:is(.project-team, .suppliers, .delivery, .byline) .link { font-size: 12px; gap: 4px; min-height: 26px }
+:is(.project-team, .suppliers, .delivery, .byline) svg { width: 13px; height: 13px }
+.project-effect { align-items: baseline; color: #cee1de }
+.project-effect .swatch { width: 11px; height: 11px }
+.site-link { color: var(--paper); border-color: #f4cb8145; background: #f4cb810d }
+.site-link svg { color: var(--gold) }
+
+.supply-site {
+  --muted: #695536; --rule: #71532545; --gold: #8c361d; --mint: #176150;
+  color-scheme: light; color: #31281d; border-radius: 3px; border: 1px solid #ffedbc;
+  outline: 3px double var(--rule); outline-offset: -8px; padding: 22px 19px;
+  background: radial-gradient(ellipse at top, #fff8dc, transparent 65%),
+    repeating-linear-gradient(165deg, #6f431a04 0 1px, transparent 1px 4px), #f3e3ba;
+  box-shadow: inset 0 0 23px #9a692331, 0 6px 15px #03091245;
+}
+.masthead {
+  display: flex; align-items: center; flex-direction: column; gap: 6px;
+  font: 700 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--gold); padding-bottom: 8px; border-bottom: 3px double var(--rule);
+}
+.masthead svg { width: 42px; height: 42px; padding: 7px; border: 1px solid; border-radius: 50% }
+.supply-site h2, .supply-site h3 { text-align: center }
+.supply-site .project-route, .byline { justify-content: center }
+.supply-site .notice-body { white-space: pre-line; font: 18px/1.4 var(--display) }
+.byline { padding-bottom: 12px; border-bottom: 3px double var(--rule); color: var(--muted); font-size: 12px }
+.supply-site meter::-webkit-meter-bar { background: #67471a25 }
+.supply-site meter::-webkit-meter-optimum-value { background: var(--mint) }
+.supply-site .expired .stage-label { color: var(--gold) }
+.delivery { font-size: 12px; padding-top: 6px; border-top: 1px dashed var(--rule) }
+.delivery small { font: 11px var(--mono) }
+.delivery .line { margin-left: auto; gap: 5px }
+.outcome { background: #7643130d; border-left: 2px solid var(--gold); padding: 8px 10px }
+
 /* Architect and region directory */
 #architect #target { display: flex; justify-content: flex-start; margin-top: -6px }
 #architect details { margin: 0; border-top: 1px solid var(--rule) }
@@ -314,7 +392,24 @@ dialog {
 }
 dialog::backdrop { background: #040e19a1; backdrop-filter: blur(5px) }
 dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 10px; z-index: 1 }
-#close { width: 34px; height: 34px; border-radius: 50%; background: #ffffff10 }
+#close, #landmark > .line button { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #ffffff10 }
+#landmark { width: min(410px, 94vw); overflow-wrap: anywhere; background: #1d343f }
+#landmark-info { display: grid; gap: 9px; padding-block: 6px 14px }
+#landmark-info .divider { margin: 8px 0 0 }
+#landmark-info > button { margin-top: 10px; justify-self: start }
+#peek {
+  position: fixed; z-index: 6; pointer-events: none; background: #102530f7;
+  width: min(275px, 90vw); padding: 14px 16px; border: 1px solid #ffde9980;
+  box-shadow: 0 8px 25px #03142166; border-radius: 13px; overflow-wrap: anywhere;
+  display: grid; gap: 6px;
+}
+#peek > small { color: var(--mint); font-size: 12px }
+.peek-title { display: flex; align-items: center; gap: 10px }
+.peek-title .portrait { width: 34px; height: 34px; border-radius: 8px }
+.field-note p { margin-top: 4px; font: italic 17px/1.4 var(--display); overflow-wrap: anywhere }
+#details > .field-note { padding: 2px 12px; border-left: 2px solid var(--gold); margin-block: 16px }
+.landmark-row svg:last-child { margin-left: auto }
+.marker.landmark-pin { color: var(--gold); padding: 5px; border-radius: 50% }
 #regions { margin-top: 15px }
 .region { display: flex; width: 100%; padding: 13px 8px; border-top: 1px solid var(--rule); gap: 12px; text-align: left }
 .region > span { flex: 1 }
@@ -355,7 +450,7 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
   .viewport { height: clamp(410px, 57dvh, 640px) }
   main.wide .viewport { height: calc(100dvh - 112px); min-height: 360px }
   aside { border: 0; box-shadow: none; scroll-margin-top: 112px }
-  #panel :is(button, summary, input, select, textarea) { scroll-margin-top: 180px }
+  #panel :is(button, a, summary, input, select, textarea) { scroll-margin-top: 180px }
   #panel { overflow: visible; width: 100%; max-width: 630px; margin: auto }
   nav { position: sticky; top: 110px; background: #142731; z-index: 1; box-shadow: 0 4px 12px #03091226 }
   nav button { padding: 12px 0; flex-direction: row }
@@ -391,6 +486,10 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
   h1 { font-size: 19px }
   #state, #treasury svg { display: none }
   .map-top { inset-inline: 8px }
+  nav button { font-size: 11px }
+  .stages span { font-size: 10px }
+  .project-card { padding: 12px }
+  .supply-site { padding-inline: 14px }
 }
 @media (max-height: 550px) {
   header, nav { position: relative; top: auto }

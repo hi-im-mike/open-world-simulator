@@ -312,8 +312,8 @@ def _finish(world, roster, shared, states, turn, agent, task, did):
 def resolve(world, roster, shared, states, agent, action, turn, *, architect=False):
     """Apply one legal move to isolated copies of the shared and agent states."""
     if "atlas" in shared:
-        a = shared["atlas"]
-        origin = a["people"][agent]["region"]
+        expedition = shared["atlas"]
+        origin = expedition["people"][agent]["region"]
         kind = action.get("type")
         move = dict(action)
         if "thought" in move and not architect and kind != "decree":
@@ -323,9 +323,9 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         else:
             result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
         if "thought" in action:
-            a["people"][agent]["thought"] = {"turn": turn, "text": action["thought"]}
+            expedition["people"][agent]["thought"] = {"turn": turn, "text": action["thought"]}
             result["action"] = action
-        landmarks.record(a, agent, result, turn, origin)
+        landmarks.record(expedition, agent, result, turn, origin)
         return result
     _require(not architect, "Architect controls require an atlas")
     state = states[agent]

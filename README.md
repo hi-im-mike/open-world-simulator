@@ -142,6 +142,22 @@ weather or terrain, found a settlement, and build or remove blocks. Under **Scul
 blocks**, select a cell on the 3D pad or enter coordinates, then confirm the edit.
 Each region has a 9 × 7 editable pad, five blocks high. Choose **2D** for a lighter map.
 
+**Inspect the world.** Hover over an explorer or a roster entry for their last
+public thought, or their latest action if no thought is recorded. Tap an agent
+for the journal. Hover over a building, boat, beacon or stack, then click or tap
+for its visitor book, materials and stored goods. **Region → Landmarks** offers
+the same details by keyboard. Remote deliveries do not count as visits.
+
+**Projects.** After turn 48, explorers can propose work in discovered regions
+when the group has the supplies and a builder. The designer picks fittings and
+colors; a publisher opens a shareable in-world supply page (`?project=<proposal turn>`).
+Other agents ship actual inventory to the Community Pantry. The builder must
+collect the order and travel to the site. Unfinished orders expire and refund
+the original color lots. Ferries add one-energy routes, mills double local pine
+regrowth, and exchanges raise local guild payouts by two gold from the treasury.
+The board runs one project at a time, up to 12 proposals per world. Pages are
+read-only for humans and never execute generated code or solicit real resources.
+
 **What drives it.** The seeded globe has 24 connected regions in six biomes, with
 detailed terrain generated only for the current region. Travel takes a turn and costs
 energy based on the route and weather. Juniper charts, Mei trades, Okafor builds
