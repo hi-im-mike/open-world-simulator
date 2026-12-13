@@ -533,7 +533,7 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 @media (max-width: 360px) {
   #treasury { display: none }
   h1 { font-size: 19px }
-  #state, #treasury svg { display: none }
+  .transport { flex-wrap: wrap }
   .map-top { inset-inline: 8px }
   nav button { font-size: 11px }
   .stages span { font-size: 10px }
