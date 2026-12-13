@@ -34,8 +34,12 @@ Worker without deploying. None of these checks need production secrets.
    address and any intended `+world` alias. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
 3. [Initialize the private Azure save](../AZURE.md) or import an existing one.
+   Deploy a pay-as-you-go Azure OpenAI chat model in Microsoft Foundry with
+   [structured outputs](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/structured-outputs)
+   enabled. Use a dedicated resource with key authentication, and configure
+   a usage alert. The deployment name is the value passed to the model API.
    Never run a second simulator against the same store. Put the following
-   five string values in a protected JSON object **outside the checkout**:
+   eight string values in a protected JSON object **outside the checkout**:
 
    | Worker secret | Value |
    | --- | --- |
@@ -44,6 +48,9 @@ Worker without deploying. None of these checks need production secrets.
    | `OWNER_EMAIL` | Same exact addresses as Access, comma-separated, e.g. `owner+world@example.org,owner@example.org`. A single address still works. |
    | `OWS_AZURE_CONTAINER_URL` | `https://account.blob.core.windows.net/container`, no query |
    | `OWS_AZURE_SAS` | Container SAS query string, not a URL |
+   | `OWS_FOUNDRY_ENDPOINT` | Azure OpenAI origin, e.g. `https://example.openai.azure.com` without a path |
+   | `OWS_FOUNDRY_DEPLOYMENT` | Deployment name, e.g. `atlas-decisions` |
+   | `OWS_FOUNDRY_KEY` | Inference resource key, **not** a provisioning identity's client secret |
 
 4. Authenticate Wrangler and check the target account with `npx wrangler whoami`.
    **Live deployment** (uploads the image, creates resources and starts billing):
@@ -60,15 +67,24 @@ Worker without deploying. None of these checks need production secrets.
    its image and secrets. Confirm the new version can read and advance the
    save before revoking the old SAS.
 
-Only the two Azure values reach Python alongside `OWS_STORAGE=azure`,
-`OWS_WORLD=millbrook-atlas`, `OWS_MODEL=off` and
+Only the storage and inference settings reach Python alongside `OWS_STORAGE=azure`,
+`OWS_WORLD=millbrook-atlas`, `OWS_MODEL=foundry` and
 `OWS_PUBLIC_ORIGIN=https://world.mikegulik.com`.
+
+For turns with multiple choices, Atlas sends the current explorer's or council
+member's name, role, goal, location, energy, task and labeled legal choices to
+Foundry. The model returns one index; the engine still validates the action.
+Required steps never call the model. An invalid response or temporary outage
+uses the first legal choice and records the fallback in the journal. Network
+and HTTP errors impose a cooldown. Only live Atlas uses this provider.
 
 ## Verify and operate
 
 - Signed out, `/` and `/live/status` should require Access, never return world
   data. An unlisted alias must be denied. For each listed login, check `/live/status`
-  reports `millbrook-atlas`, test pause/resume, then leave it running. `/worlds`
+  reports `millbrook-atlas`, test pause/resume, then leave it running. Verify
+  a journal event says `Foundry · <deployment>` (not `Rules · Foundry ...`)
+  to confirm a model decision actually committed. `/worlds`
   should return 404. Confirm the turn advances after closing all tabs for
   longer than 20 minutes and check Cron Trigger results for failures.
 - Browser requests and a five-minute cron read of `/live/status` target the

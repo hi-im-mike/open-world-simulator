@@ -49,7 +49,8 @@ There's no S3, R2 or local save fallback. The regular Windows launcher and
    ```
 
    The Worker supplies the Azure settings to the container at startup.
-   Cloud mode uses deterministic rules (`OWS_MODEL=off`), not paid inference.
+   The Cloudflare profile uses paid Microsoft Foundry decisions; the standalone
+   Azure Compose staging profile uses deterministic rules (`OWS_MODEL=off`).
    `show` and `watch --world millbrook-atlas` restore read-only projections;
    the live viewer's built-in story replay is still a separate sample.
 
@@ -118,7 +119,10 @@ cent in write operations). At one accepted turn every five seconds nonstop,
 and any capacity upgrades. A settled world stops writing turns, but the
 five-minute keepalive still incurs hosting costs. Remove the cron for
 on-demand operation. Budget separately for Worker and Durable Object usage,
-egress, logs, backups, other account usage and any future Foundry inference.
+egress, logs, backups, other account usage and [Foundry inference](https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/).
+The live Cloudflare profile sends at most one request per scheduled decision
+with multiple legal alternatives, capped at 256 completion tokens. Actual token
+usage depends on menus, explorer activity, clock speed and manual controls.
 
 Rates: [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/),
 [Azure Blob pricing](https://azure.microsoft.com/pricing/details/storage/blobs/),
