@@ -237,7 +237,7 @@ function feeling(id) {
 }
 
 function hover(id, x, y) {
-  if (!id || landmark.open || directory.open) {
+  if (!id || landmark.open || directory.open || dashboard.open) {
     hovering = null;
     peek.hidden = true;
     return;
@@ -1137,7 +1137,7 @@ function updatePair() {
 function updateForms() {
   $("#target").replaceChildren(icon("pin"), `Region · ${place(region)}`, icon("down"));
   for (const recipient of [whisper.elements.agent, gathering.elements.agent]) {
-    if (recipient.length !== frame.order.length) {
+    if (recipient.length !== frame.order.length || frame.order.some((id, i) => recipient.options[i].text !== name(id))) {
       const prior = recipient.value;
       recipient.replaceChildren(...frame.order.map(id => new Option(name(id), id)));
       if (frame.order.includes(prior)) recipient.value = prior;
@@ -1179,6 +1179,147 @@ for (const form of document.querySelectorAll("#architect form")) {
     }
     if (!["weather", "answer", "whisper", "gathering"].includes(type)) action.region = region;
     if (event.submitter?.value === "remove") action.color = null;
+    command("architect", action);
+  };
+}
+
+// The overview uses the existing live feed. Configuration is mounted only for owners.
+const dashboard = $("#dashboard"), editor = $("#editor"), picker = $("#choose-profile");
+let configuring = false, savedProfile, profileRevision, rulesVersion;
+if (!canControl) {
+  $("#configuration").remove();
+  $("#config-tab").remove();
+}
+
+function overviewCard(id) {
+  const agent = frame.agents[id], p = atlas.people[id];
+  const follow = button(agent.name, () => { dashboard.close(); select(id); }, "link", "follow");
+  const card = el("article", "", "summary resident");
+  card.append(group("person-info", portrait(id), group("", follow, note(agent.role), feeling(id))),
+    group("line", group("line", icon("pin"), place(p.region)), money(p.gold)),
+    group("line", note(`Energy ${agent.energy}/${frame.maxEnergy}`), note(`${p.completed.length} regions surveyed`)));
+  const plan = atlas.inventions?.find(item => inProgress(item) && [item.proposer, item.designer, item.publisher,
+    ...item.contributions.map(c => c.agent)].includes(id));
+  if (plan) card.append(note(`${plan.title} · ${plan.stage}`));
+  else if (agent.waiting) card.append(note(agent.waiting));
+  card.append(el("span", "Top activities", "eyebrow"));
+  const items = frame.activities?.[id] ?? [];
+  if (!items.length) card.append(note("No qualifying activity in this window."));
+  for (const item of items) {
+    const bar = el("meter");
+    bar.max = items[0].count;
+    bar.value = item.count;
+    const title = item.type.replaceAll("_", " ");
+    bar.setAttribute("aria-label", title);
+    card.append(group("activity", group("line", el("strong", title), el("span", `× ${item.count}`)),
+      bar, el("small", `Turn ${item.turn} · ${item.example}`)));
+  }
+  return card;
+}
+
+function loadProfile() {
+  const fields = editor.elements, id = picker.value;
+  const person = frame.agents[id];
+  fields.agent.readOnly = !!id;
+  fields.agent.value = id;
+  for (const key of ["name", "role", "goal"]) fields.namedItem(key).value = person?.[key] ?? "";
+  fields.ambition.value = atlas.people[id]?.ambition ?? "discover";
+  profileRevision = atlas.people[id]?.edited ?? 0;
+  $("#editor-result").textContent = "";
+  $("#editor button").textContent = id ? "Save explorer" : "Add explorer";
+  explainAbilities();
+}
+
+function explainAbilities() {
+  const ambition = editor.elements.ambition.value;
+  const ability = ambition === "invent" ? "Can place blocks and craft." :
+    ambition === "settle" ? "Can place blocks and found settlements." :
+    ambition === "prosper" ? "Can list goods for other explorers." : "Prioritizes new discoveries.";
+  $("#ability").textContent = ability + (picker.value ? " Existing building skills are retained." :
+    " New explorers start at Millbrook with 120 gold and can generate new model usage.");
+}
+
+function renderConfiguration() {
+  const config = frame.configuration;
+  if (!config) return;
+  const ids = frame.order;
+  if (!picker.length || ids.length + 1 !== picker.length || savedProfile ||
+      ids.some((id, i) => picker.options[i].text !== name(id))) {
+    const current = picker.value, initial = !picker.length;
+    const add = new Option("+ Add explorer", "");
+    add.disabled = ids.length >= config.limit;
+    picker.replaceChildren(...ids.map(id => new Option(name(id), id)), add);
+    picker.value = savedProfile ?? (initial ? ids[0] : current);
+    if (initial) editor.elements.ambition.replaceChildren(...config.ambitions.map(k => new Option(k, k)));
+    if (initial || savedProfile) loadProfile();
+    if (savedProfile) $("#editor-result").textContent = `Saved ${name(savedProfile)} · Turn ${frame.turn}`;
+    savedProfile = null;
+  }
+  const rules = $("#rules");
+  const version = JSON.stringify(config);
+  if (rulesVersion === version) return;
+  rulesVersion = version;
+  rules.replaceChildren(el("h3", "Current rules"), note(`${config.speed}× speed · ${frame.maxEnergy} max energy · ${config.limit} explorer limit for live additions`),
+    note(`New offers last ${config.offerLifetime} turns. One project at a time, ${config.projectGap} turns between proposals, ${config.projectLimit} proposals per world.`),
+    el("h3", "Project recipes"));
+  for (const [kind, costs] of Object.entries(config.recipes)) {
+    rules.append(group("line", group("line", icon(kind), kind),
+      note(Object.entries(costs).map(([k, n]) => `${n} × ${material(k)}`).join(" · "))));
+  }
+  rules.append(el("h3", "Divine council"));
+  for (const [god, domain] of Object.entries(config.gods)) rules.append(group("", el("strong", god), note(domain)));
+  for (const [title, tabName] of [["Open Gods", "gods"], ["Open Architect", "architect"]]) {
+    rules.append(button(title, () => { dashboard.close(); show(tabName); }, "secondary", tabName));
+  }
+}
+
+function renderDashboard() {
+  $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
+  if (configuring) return renderConfiguration();
+  const span = frame.turn ? `Turns ${number(Math.max(1, frame.turn - 499))}–${number(frame.turn)}` : "No turns yet";
+  $("#overview-caption").textContent = `${span} · Top five activities per explorer over the last 500 world turns, by count. Excludes rest, waiting, council and administrative events.`;
+  const cards = $("#overview-cards");
+  const focused = [...cards.querySelectorAll("button")].indexOf(document.activeElement);
+  cards.replaceChildren(...frame.order.map(overviewCard));
+  if (focused >= 0) cards.querySelectorAll("button")[focused]?.focus({preventScroll: true});
+}
+
+function openDashboard(config = false) {
+  if (!live || !frame) return;
+  hover(null);
+  configuring = config && canControl;
+  $("#overview").hidden = configuring;
+  pressed($("#overview-tab"), !configuring);
+  if (canControl) {
+    $("#configuration").hidden = !configuring;
+    pressed($("#config-tab"), configuring);
+  }
+  renderDashboard();
+  if (!dashboard.open) dashboard.showModal();
+  dashboard.scrollTop = 0;
+  const url = new URL(location.href);
+  url.searchParams.set("dashboard", configuring ? "config" : "1");
+  history.replaceState(null, "", url);
+}
+
+$("#dashboard-open").hidden = !live;
+$("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard();
+$("#dashboard-close").onclick = () => dashboard.close();
+dashboard.onclose = () => {
+  const url = new URL(location.href);
+  url.searchParams.delete("dashboard");
+  history.replaceState(null, "", url);
+};
+if (canControl) {
+  $("#config-tab").hidden = false;
+  $("#config-tab").onclick = () => openDashboard(true);
+  picker.onchange = loadProfile;
+  editor.elements.ambition.onchange = explainAbilities;
+  editor.onsubmit = event => {
+    event.preventDefault();
+    const action = {type: picker.value ? "edit_explorer" : "add_explorer"};
+    if (picker.value) action.revision = profileRevision;
+    for (const [key, value] of new FormData(editor)) action[key] = value.trim();
     command("architect", action);
   };
 }
@@ -1245,6 +1386,8 @@ function draw(next, playing, speed) {
   updateHUD();
   inspect();
   if (landmark.open) renderLandmark();
+  if (first && query.has("dashboard")) openDashboard(query.get("dashboard") === "config");
+  else if (dashboard.open) renderDashboard();
   if (hovering) hover(hovering.id, hovering.x, hovering.y);
   if (first && tab === "projects" && mobile.matches) $("aside").scrollIntoView();
   if (first) loadScene();
@@ -1298,6 +1441,11 @@ async function command(path, action) {
   clearTimeout(timer);
   const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
+  const editing = ["add_explorer", "edit_explorer"].includes(action?.type);
+  if (editing) {
+    $("#editor-result").textContent = "Saving…";
+    for (const field of editor.elements) field.disabled = true;
+  }
   const headers = {"X-Simulator": "live"};
   const request = {method: "POST", headers};
   if (action) {
@@ -1307,7 +1455,10 @@ async function command(path, action) {
   try {
     const response = await fetch(`/live/${path}`, request);
     const result = await response.json();
-    if (response.status === 409 && /stale/i.test(result.error)) {
+    if (editing) {
+      if (response.ok && result.ok) savedProfile = action.agent;
+      else $("#editor-result").textContent = result.error || "Could not save the profile.";
+    } else if (response.status === 409 && /stale/i.test(result.error)) {
       notify("The world advanced. Check the latest turn and retry, or pause first.", true);
     } else if (!response.ok || result.error) {
       notify(result.error || "The world declined this change.", true);
@@ -1323,9 +1474,11 @@ async function command(path, action) {
       notify(`Saved · Turn ${frame.turn + 1}`);
     }
   } catch {
-    notify("Couldn’t confirm this change. Check the chronicle before retrying.", true);
+    if (editing) $("#editor-result").textContent = "Couldn’t confirm the change. Check the roster before retrying.";
+    else notify("Couldn’t confirm this change. Check the chronicle before retrying.", true);
   } finally {
     busy = false;
+    if (editing) for (const field of editor.elements) field.disabled = false;
     for (const btn of buttons) btn.disabled = false;
     if (tab === "architect") {
       describeOffer();

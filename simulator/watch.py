@@ -99,6 +99,8 @@ def spectator_frame(frame):
     return {
         **pick(frame, "format", "world", "turn", "paused", "settled", "order", "places", "maxEnergy", "agent"),
         "atlas": view,
+        "activities": {agent: [pick(item, "type", "turn", "count", "example") for item in items]
+                       for agent, items in frame.get("activities", {}).items()},
         "agents": {key: pick(agent, "name", "role", "goal", "avatar", "color", "location", "energy", "waiting")
                    for key, agent in frame["agents"].items()},
         "objects": {key: pick(obj, "id", "revision", "region", "place", "carriedBy", "x", "z", "rotation",

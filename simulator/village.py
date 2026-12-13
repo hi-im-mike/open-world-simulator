@@ -7,7 +7,7 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, designs, expeditions, inventions, landmarks, social, whispers
+from . import atlas, dashboard, designs, expeditions, inventions, landmarks, social, whispers
 from .engine import Refused
 
 
@@ -315,6 +315,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        if architect and kind == "edit_explorer":
+            return dashboard.edit(world, roster, expedition, agent, action, turn)
         note = None if architect else whispers.pending(shared, agent)
         reconsider = kind in ("stay", "revisit_region")
         if note or reconsider:

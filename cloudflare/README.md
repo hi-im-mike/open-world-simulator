@@ -18,6 +18,13 @@ One live world on two [Worker Custom Domains](https://developers.cloudflare.com/
 Both hosts use the same named instance on viewer port 8081. No `workers.dev` or
 preview URLs; the simulator API on 8084 stays internal.
 
+The [public dashboard](https://atlas.mikegulik.com/?dashboard=1) uses the same
+read-only feed with aggregated explorer activity over 500 world turns.
+[Owner configuration](https://world.mikegulik.com/?dashboard=config) lists
+rules, god roles and recipes. Adding or editing an explorer uses the protected
+`/live/architect` command and the existing event journal. Profile fields are
+public, and new expeditions can incur further model usage.
+
 ## Check locally
 
 Use Node 22.24+ or 24 LTS, npm and a running Docker engine with buildx. From `cloudflare/`:

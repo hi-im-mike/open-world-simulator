@@ -148,6 +148,22 @@ for the journal. Hover over a building, boat, beacon or stack, then click or tap
 for its visitor book, materials and stored goods. **Region → Landmarks** offers
 the same details by keyboard. Remote deliveries do not count as visits.
 
+**Live dashboard.** Open **Dashboard** (`?dashboard=1`) on either site for
+each explorer's location, energy, gold, mood, surveys and active project.
+The five most frequent actions in the last 500 **world turns** show counts
+and their latest example. Ties favor more recent events. Rest, waiting,
+new arrivals, council decisions, expiry and owner actions don't count.
+
+**Rules & configuration (owner).** Open `?dashboard=config` to see the current
+rules, recipes and divine roles, or edit a public name, role, goal or ambition.
+The permanent ID keeps history, inventory and relationships intact. Becoming
+a settler or inventor grants the required skills; learned building skills stay
+with the explorer. Edits don't restart completed surveys. Select **+ Add explorer**
+to start another expedition from Millbrook with 120 gold (up to 12 explorers
+via the live editor). Adding or editing costs one world turn even if paused.
+New explorers can trigger further paid decisions. Profiles are public game
+data, not a place to store credentials or personal information.
+
 **Relationships and feelings.** An explorer's profile shows their current mood,
 its cause and intensity. Intensity falls four points per world turn until calm;
 strong feelings can outlast routine events. **Bonds** shows trust, warmth (both

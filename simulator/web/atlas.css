@@ -412,7 +412,32 @@ dialog {
 }
 dialog::backdrop { background: #040e19a1; backdrop-filter: blur(5px) }
 dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 10px; z-index: 1 }
-#close, #landmark > .line button { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #ffffff10 }
+#close, #dashboard-close, #landmark > .line button { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #ffffff10 }
+#dashboard-open { color: var(--mint); min-height: 34px }
+#dashboard { width: min(1160px, 96vw); max-height: 90dvh; background: #132832 }
+#dashboard > .line { background: #132832; padding-bottom: 16px }
+#dashboard h2 { margin-top: 4px }
+#overview-caption { margin-block: 18px }
+#overview-cards, #configuration { display: grid; gap: 14px }
+#overview-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)) }
+.resident { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere }
+.resident .person-info { margin-bottom: 6px; align-items: flex-start }
+.resident .portrait { width: 50px }
+.resident .link { font-size: 16px; font-weight: 600; justify-content: flex-start }
+.resident .feeling { margin-top: 6px }
+.resident .eyebrow { padding-top: 14px; border-top: 1px solid var(--rule) }
+.activity { font-size: 13px }
+.activity strong { text-transform: capitalize; font-weight: 500 }
+.activity span { color: var(--gold); font-variant-numeric: tabular-nums }
+.activity meter { margin: 2px 0 }
+.activity small { display: block; font-size: 12px; line-height: 1.45 }
+#configuration { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px; padding-top: 20px }
+#editor { padding: 12px 0 0 }
+#editor input:read-only { color: var(--muted) }
+#editor-result { color: var(--gold); overflow-wrap: anywhere }
+#rules { display: grid; align-content: start; gap: 12px }
+#rules h3:not(:first-child) { margin-top: 10px }
+#rules .line { text-transform: capitalize }
 #landmark { width: min(410px, 94vw); overflow-wrap: anywhere; background: #1d343f }
 #landmark-info { display: grid; gap: 9px; padding-block: 6px 14px }
 #landmark-info .divider { margin: 8px 0 0 }
@@ -449,6 +474,7 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 .marker:has(.portrait) { padding: 2px; flex-direction: column; gap: 3px; border-radius: 9px }
 
 @media (max-width: 1130px) {
+  #dashboard-open span { display: none }
   #treasury > span, #hint { display: none }
   .utilities { gap: 10px }
   #mode { padding-left: 12px }
@@ -478,6 +504,8 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
   .marker { font-size: 10px; padding: 3px; max-width: 15%; line-height: 1.2 }
 }
 @media (max-width: 560px) {
+  #dashboard { padding-inline: 14px }
+  #dashboard .tabs { gap: 14px }
   :root { --pad: 14px }
   h1 { font-size: 22px }
   #mode span, #state::before { display: none }
@@ -503,6 +531,7 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
   .marker .portrait { width: 25px }
 }
 @media (max-width: 360px) {
+  #treasury { display: none }
   h1 { font-size: 19px }
   #state, #treasury svg { display: none }
   .map-top { inset-inline: 8px }

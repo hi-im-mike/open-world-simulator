@@ -248,7 +248,7 @@ class Service:
         from . import village
         return village.view(self._worlds[world], self.village_data(world, history=history), focus)
 
-    def join(self, world, agent, profile):
+    def join(self, world, agent, profile, *, version=None):
         """Add a persona to a running village as a world event. Rejoining with the same profile is a no-op."""
         if not self.is_village(world):
             raise NotFound("personas join village worlds only")
@@ -256,6 +256,8 @@ class Service:
         validate_persona(self._worlds[world], agent, profile)
         pack = self._worlds[world]
         with self._write():
+            if version is not None and version != self.turn(world):
+                raise engine.Refused("stale version; read a new snapshot")
             row = self.db.execute("SELECT profile FROM roster WHERE world=? AND agent=?", (world, agent)).fetchone()
             if row:
                 if json.loads(row[0]) != profile:
@@ -398,6 +400,9 @@ class Service:
                 before = {a: json.dumps(s, sort_keys=True) for a, s in states.items()}
                 outcome = village.resolve(pack, roster, shared, states, agent, command["action"], turn,
                                           architect=architect, decision=decision)
+                if architect and command["action"]["type"] == "edit_explorer":
+                    self.db.execute("UPDATE roster SET profile=? WHERE world=? AND agent=?",
+                                    (json.dumps(roster[agent]), world, agent))
                 state = states[agent]
                 self.db.execute("UPDATE shared SET state=? WHERE world=?", (json.dumps(shared), world))
                 for other, other_state in states.items():

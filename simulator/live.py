@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from . import atlas, designs, engine, inventions, ollama, social, village, whispers
+from . import atlas, dashboard, designs, engine, inventions, ollama, social, village, whispers
 
 
 def menu(view):
@@ -225,6 +225,7 @@ class VillageLive:
         self.data = self.service.village_data(self.world)
         if "atlas" in self.data["shared"]:
             self.interval = self.base_interval / self.data["shared"]["atlas"]["speed"]
+            self.activities = dashboard.activities(self.service.db, self.world, self.data["turn"])
         self.pub = village.public(self.pack, self.data["roster"], self.data["joined"], self.data["shared"],
                                   self.data["states"], self.data["turn"])
         self.last = self.last or next((e["agent"] for j in self.data["journals"].values() for e in j
@@ -258,9 +259,12 @@ class VillageLive:
         recipient = action.get("agent", next(iter(self.data["roster"])))
         private = action.get("type") in ("whisper", "cancel_whisper")
         try:
-            if not isinstance(recipient, str) or recipient not in self.data["roster"]:
+            if action.get("type") == "add_explorer":
+                profile = dashboard.profile(self.pack, self.data["roster"], action)
+                self.service.join(self.world, recipient, profile, version=command["version"])
+            elif not isinstance(recipient, str) or recipient not in self.data["roster"]:
                 raise engine.Refused("Unknown agent")
-            if private:
+            elif private:
                 self.service.whisper(self.world, command)
             else:
                 self.service.act(self.world, recipient, {**command, "id": uuid4().hex},
@@ -292,6 +296,8 @@ class VillageLive:
         with self.lock:
             frame = village.view(self.pack, self.data, focus, self.pub)
             if "atlas" in frame:
+                frame["activities"] = self.activities
+                frame["configuration"] = dashboard.configuration(frame["atlas"])
                 # Owner control state only; not in the Atlas map, agent API or public projection.
                 frame["whispers"] = self.data["shared"].get("whispers", {})
                 frame["whisperRevision"] = self.data["shared"].get("whisperRevision", 0)

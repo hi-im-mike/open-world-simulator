@@ -16,6 +16,8 @@ RECIPES = {
 STEPS = {"propose_project", "design_project", "publish_project", "supply_project",
          "travel_project", "rest_project", "collect_project", "build_project", "expire_project"}
 CREATIVE = {"design_project", "publish_project"}
+PROJECT_LIMIT = 12
+PROJECT_GAP = 80
 
 
 def active(a):
@@ -32,7 +34,7 @@ def needed(plan):
 def proposals(a, roster):
     """Choose an unmet need in surveyed territory, not a preassigned story or cast."""
     plans = a.get("inventions", [])
-    if len(plans) >= 12 or a["turn"] < (plans[-1]["id"] + 80 if plans else 48):
+    if len(plans) >= PROJECT_LIMIT or a["turn"] < (plans[-1]["id"] + PROJECT_GAP if plans else 48):
         return []
     makers = [key for key, profile in roster.items() if {"create", "place"} <= set(profile["modify_world"])]
     if not makers or len(roster) < 2:
