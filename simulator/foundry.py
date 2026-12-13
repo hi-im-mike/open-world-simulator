@@ -6,7 +6,7 @@ import os
 import re
 from time import monotonic
 
-from . import inventions
+from . import budget, inventions
 from .definitions import unique_fields
 
 
@@ -30,7 +30,7 @@ def creative_task(kind):
 class Foundry:
     provider = "Foundry"
 
-    def __init__(self, endpoint, deployment, key):
+    def __init__(self, endpoint, deployment, key, *, meter=None):
         if not re.fullmatch(r"https://[a-z0-9][a-z0-9-]{1,62}\.openai\.azure\.com/?", endpoint):
             raise ValueError("Expected OWS_FOUNDRY_ENDPOINT to be an Azure OpenAI HTTPS origin")
         if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", deployment) or not re.fullmatch(r"[\x21-\x7e]+", key):
@@ -38,6 +38,7 @@ class Foundry:
         self.host = endpoint.removeprefix("https://").rstrip("/")
         self.deployment = deployment
         self._key = key
+        self.meter = meter
         self.retry_at = 0
 
     def __call__(self, view, choices, *, desktop=False, timeout=20):
@@ -85,6 +86,16 @@ class Foundry:
                 },
             }},
         }
+        if self.meter:
+            try:
+                reservation = self.meter.reserve(body["max_completion_tokens"])
+            except (OSError, ValueError):
+                self.retry_at = monotonic() + 30
+                return None, "budget unavailable"
+            if not reservation:
+                return None, "monthly budget reached"
+            if reservation[0] != budget.month():
+                return None, "budget month changed"
         connection = HTTPSConnection(self.host, timeout=min(timeout, 10))
         try:
             connection.request("POST", "/openai/v1/chat/completions", json.dumps(body),
@@ -96,7 +107,10 @@ class Foundry:
             raw = response.read(16385)
             if len(raw) > 16384:
                 return None, "oversized reply"
-            answer = json.loads(raw, object_pairs_hook=unique_fields)["choices"][0]
+            reply = json.loads(raw, object_pairs_hook=unique_fields)
+            if self.meter and isinstance(reply, dict):
+                self.meter.reconcile(reservation, reply.get("usage"))
+            answer = reply["choices"][0]
             if answer["finish_reason"] == "stop":
                 result = json.loads(answer["message"]["content"], object_pairs_hook=unique_fields)
                 extra = {}
@@ -119,6 +133,8 @@ class Foundry:
         return None, "invalid reply"
 
 
-def configured():
+def configured(blobs=None):
+    limit = os.getenv("OWS_FOUNDRY_BUDGET_USD")
+    meter = budget.MonthlyBudget(blobs, limit) if limit is not None else None
     return Foundry(os.getenv("OWS_FOUNDRY_ENDPOINT", ""), os.getenv("OWS_FOUNDRY_DEPLOYMENT", ""),
-                   os.getenv("OWS_FOUNDRY_KEY", ""))
+                   os.getenv("OWS_FOUNDRY_KEY", ""), meter=meter)

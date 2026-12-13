@@ -171,7 +171,7 @@ def main():
                         if os.getenv("OWS_MODEL") == "foundry":
                             if "atlasSeed" not in service.pack(world):
                                 parser.error("Foundry decisions require an Atlas world")
-                            select = foundry.configured()
+                            select = foundry.configured(blobs)
                         live = VillageLive(service, world, interval=args.interval, desktop=desktop,
                                            meshes=meshes, benches=args.benches, select=select)
                         stack.callback(live.close)

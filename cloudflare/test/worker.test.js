@@ -79,7 +79,7 @@ it("shares startup, pins 8081, and passes only simulator settings to the contain
     OWS_PUBLIC_ORIGIN: origin, OWS_AZURE_CONTAINER_URL: env.OWS_AZURE_CONTAINER_URL,
     OWS_AZURE_SAS: env.OWS_AZURE_SAS,
     OWS_FOUNDRY_ENDPOINT: env.OWS_FOUNDRY_ENDPOINT, OWS_FOUNDRY_DEPLOYMENT: env.OWS_FOUNDRY_DEPLOYMENT,
-    OWS_FOUNDRY_KEY: env.OWS_FOUNDRY_KEY,
+    OWS_FOUNDRY_KEY: env.OWS_FOUNDRY_KEY, OWS_FOUNDRY_BUDGET_USD: "100",
   });
   container.running = false;
   await visit();

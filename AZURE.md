@@ -41,7 +41,9 @@ There's no S3, R2 or local save fallback. The regular Windows launcher and
    when the village starts. Initialization never replaces an existing checkpoint.
    If a request times out, check with `show` before trying again.
 
-4. Verify and [configure the Worker and Access](cloudflare/README.md#opt-in):
+4. For the Cloudflare Foundry profile only, [initialize the private spend
+   meter](#foundry-spending-controls) before starting paid decisions.
+   Verify and [configure the Worker and Access](cloudflare/README.md#opt-in):
 
    ```bash
    python3 -m simulator show --world millbrook-atlas --agent juniper
@@ -129,6 +131,38 @@ divided by one million (uncached retail rates; verify against the current
 Use the whole time range, including partial hours. These metrics can lag;
 use Cost Management for posted charges. Actual token usage depends on menus,
 explorer activity, clock speed and manual controls.
+
+### Foundry spending controls
+
+Two independent controls apply to the deployed Atlas:
+
+- Azure Cost Management budget `atlas-foundry-monthly`: USD 100 monthly,
+  filtered by ResourceId to the dedicated Foundry account. Enabled actual-cost
+  emails at **≥50%** and **≥75%** go to the owner. These are billing alerts,
+  not an Azure spending cap; delivery depends on Azure posting and evaluating
+  charges. Provision this separately if moving to a different resource.
+- The Worker passes `OWS_FOUNDRY_BUDGET_USD=100` to the simulator. Before each
+  model call, a conditional write reserves 16,384 prompt tokens and the full
+  completion allowance at the above rates. Reported token usage replaces the
+  reservation, including invalid decisions; uncertain usage stays reserved.
+  If the next call doesn't fit or the meter cannot be read or updated, the
+  world continues with rules. A new Azure calendar month opens a fresh allowance
+  on the next request. This meter covers Atlas calls only, not other clients,
+  tax, storage or hosting. Check model and rates before switching deployments.
+
+With the storage environment from initialization, create `v1/foundry-budget.json`
+**once**, before enabling inference. Use zero only for a new account with no
+usage this month. For an existing account, substitute the month's prompt and
+completion totals from Azure Monitor (allow for reporting lag). This is a
+create-only write; never reset the meter when restoring a world.
+
+```bash
+python3 -c 'from simulator import blob, budget; blob.configured().put(budget.KEY, budget.encode(budget.month(), budget.cost(0, 0)))'
+```
+
+`spent_nusd` is the running estimate in billionths of USD, including outstanding
+reservations. A paid decision adds one Blob read and up to two writes. Offline
+profiles don't need the meter; the public viewer never receives its contents.
 
 Rates: [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/),
 [Azure Blob pricing](https://azure.microsoft.com/pricing/details/storage/blobs/),

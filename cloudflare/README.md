@@ -53,10 +53,12 @@ Worker without deploying. None of these checks need production secrets.
    address and any intended `+world` alias. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
 3. [Initialize the private Azure save](../AZURE.md) or import an existing one.
-   Deploy a pay-as-you-go Azure OpenAI chat model in Microsoft Foundry with
+   Deploy GPT-5.4 nano Global Standard in Microsoft Foundry with
    [structured outputs](https://learn.microsoft.com/azure/ai-foundry/openai/how-to/structured-outputs)
-   enabled. Use a dedicated resource with key authentication, and configure
-   a usage alert. The deployment name is the value passed to the model API.
+   enabled. Use a dedicated resource with key authentication. Configure the
+   [budget alerts and spend meter](../AZURE.md#foundry-spending-controls).
+   Without the meter the live world uses offline rules. The deployment name
+   is the value passed to the model API.
    Never run a second simulator against the same store. Put the following
    eight string values in a protected JSON object **outside the checkout**:
 

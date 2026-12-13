@@ -24,6 +24,7 @@ export class Atlas extends DurableObject<Env> {
         labels: { release },
         env: {
           OWS_WORLD: WORLD, OWS_MODEL: "foundry", OWS_PUBLIC_ORIGIN: ORIGIN, OWS_STORAGE: "azure",
+          OWS_FOUNDRY_BUDGET_USD: "100",
           OWS_FOUNDRY_ENDPOINT: this.env.OWS_FOUNDRY_ENDPOINT,
           OWS_FOUNDRY_DEPLOYMENT: this.env.OWS_FOUNDRY_DEPLOYMENT,
           OWS_FOUNDRY_KEY: this.env.OWS_FOUNDRY_KEY,
