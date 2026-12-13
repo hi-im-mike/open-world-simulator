@@ -165,9 +165,15 @@ def main():
                 if not args.replay_only:
                     desktop = os.getenv("OWS_DOCKER_DESKTOP") == "1"
                     if village_world:
+                        from . import foundry, ollama
                         from .live import VillageLive
+                        select = ollama.select
+                        if os.getenv("OWS_MODEL") == "foundry":
+                            if "atlasSeed" not in service.pack(world):
+                                parser.error("Foundry decisions require an Atlas world")
+                            select = foundry.configured()
                         live = VillageLive(service, world, interval=args.interval, desktop=desktop,
-                                           meshes=meshes, benches=args.benches)
+                                           meshes=meshes, benches=args.benches, select=select)
                         stack.callback(live.close)
                     else:
                         from .live import Live

@@ -1,4 +1,4 @@
-"""Paced decisions on the API server's thread; only local inference and design run off-thread."""
+"""Paced decisions on the API server's thread; inference and design run off-thread."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock, Thread
@@ -203,6 +203,7 @@ class VillageLive:
         self.service, self.world, self.pack = service, world, service.pack(world)
         self.interval, self.timeout = interval, 20
         self.select, self.design, self.desktop, self.meshes = select, design, desktop, meshes
+        self.provider = getattr(select, "provider", "Ollama")
         self.benches, self.attempts = benches, attempts
         self.lock = Lock()
         self.paused = False
@@ -279,7 +280,7 @@ class VillageLive:
                 self.pending = None  # discard any late prediction, even across pause/resume
                 self.next_at = monotonic() + self.interval
             return {"protocol": "millbrook-live-1", "paused": self.paused, "world": self.world,
-                    "model": self.model, "turn": self.data["turn"]}
+                    "provider": self.provider, "model": self.model, "turn": self.data["turn"]}
 
     def read(self, focus=None):
         with self.lock:
@@ -418,10 +419,10 @@ class VillageLive:
                 selected, self.model = answer.result() if answer.done() else (None, "timed out")
                 if selected is not None:
                     self.timeout = 12
-                    index, source = selected, f"Ollama · {self.model}"
+                    index, source = selected, f"{self.provider} · {self.model}"
                 else:
                     self.timeout = 20
-                    source = f"Rules · Ollama {self.model}"
+                    source = f"Rules · {self.provider} {self.model}"
             self.pending = None
             self.next_at = now + self.interval
             action = choices[index]

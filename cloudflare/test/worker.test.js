@@ -12,6 +12,9 @@ const env = {
   OWNER_EMAIL: "Owner@example.org",
   OWS_AZURE_CONTAINER_URL: "https://example.blob.core.windows.net/world",
   OWS_AZURE_SAS: "synthetic",
+  OWS_FOUNDRY_ENDPOINT: "https://example.openai.azure.com",
+  OWS_FOUNDRY_DEPLOYMENT: "atlas-decisions",
+  OWS_FOUNDRY_KEY: "synthetic-model",
   WORLD: { getByName: vi.fn(() => ({ fetch: upstream })) },
 };
 
@@ -71,9 +74,11 @@ it("shares startup, pins 8081, and passes only simulator settings to the contain
   expect(port.fetch.mock.calls[0][0]).toBe("http://container/live/status");
   expect(port.fetch.mock.calls[1][0].url).toBe("http://container/live?agent=mei");
   expect(container.start.mock.calls[0][0].env).toEqual({
-    OWS_WORLD: "millbrook-atlas", OWS_STORAGE: "azure", OWS_MODEL: "off",
+    OWS_WORLD: "millbrook-atlas", OWS_STORAGE: "azure", OWS_MODEL: "foundry",
     OWS_PUBLIC_ORIGIN: origin, OWS_AZURE_CONTAINER_URL: env.OWS_AZURE_CONTAINER_URL,
     OWS_AZURE_SAS: env.OWS_AZURE_SAS,
+    OWS_FOUNDRY_ENDPOINT: env.OWS_FOUNDRY_ENDPOINT, OWS_FOUNDRY_DEPLOYMENT: env.OWS_FOUNDRY_DEPLOYMENT,
+    OWS_FOUNDRY_KEY: env.OWS_FOUNDRY_KEY,
   });
   container.running = false;
   await visit();
@@ -168,9 +173,12 @@ it("keeps the same named viewer alive without changing simulation state", async 
   await expect(worker.scheduled({}, env)).rejects.toThrow("Atlas keepalive failed");
 });
 
-it("does not start with missing storage or relay internal failures", async () => {
+it("rejects unconfigured model or storage and hides internal failures", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  for (const change of [{ OWS_AZURE_SAS: "" }, { OWS_AZURE_CONTAINER_URL: "https://example.org/world" }]) {
+  for (const change of [
+    { OWS_AZURE_SAS: "" }, { OWS_AZURE_CONTAINER_URL: "https://example.org/world" },
+    { OWS_FOUNDRY_KEY: "" }, { OWS_FOUNDRY_DEPLOYMENT: "" }, { OWS_FOUNDRY_ENDPOINT: "https://example.org" },
+  ]) {
     expect((await visit(owner, {}, { ...env, ...change })).status).toBe(503);
   }
   expect(upstream).not.toHaveBeenCalled();

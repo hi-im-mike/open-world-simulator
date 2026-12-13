@@ -10,7 +10,8 @@
   "secrets": {
     "required": [
       "ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL",
-      "OWS_AZURE_CONTAINER_URL", "OWS_AZURE_SAS"
+      "OWS_AZURE_CONTAINER_URL", "OWS_AZURE_SAS",
+      "OWS_FOUNDRY_ENDPOINT", "OWS_FOUNDRY_DEPLOYMENT", "OWS_FOUNDRY_KEY"
     ]
   },
   "containers": [{

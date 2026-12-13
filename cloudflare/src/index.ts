@@ -19,7 +19,10 @@ export class Atlas extends DurableObject<Env> {
         image: container.images.base, instance: "basic", enableInternet: true,
         labels: { release },
         env: {
-          OWS_WORLD: WORLD, OWS_MODEL: "off", OWS_PUBLIC_ORIGIN: ORIGIN, OWS_STORAGE: "azure",
+          OWS_WORLD: WORLD, OWS_MODEL: "foundry", OWS_PUBLIC_ORIGIN: ORIGIN, OWS_STORAGE: "azure",
+          OWS_FOUNDRY_ENDPOINT: this.env.OWS_FOUNDRY_ENDPOINT,
+          OWS_FOUNDRY_DEPLOYMENT: this.env.OWS_FOUNDRY_DEPLOYMENT,
+          OWS_FOUNDRY_KEY: this.env.OWS_FOUNDRY_KEY,
           OWS_AZURE_CONTAINER_URL: this.env.OWS_AZURE_CONTAINER_URL,
           OWS_AZURE_SAS: this.env.OWS_AZURE_SAS,
         },
@@ -91,6 +94,10 @@ async function isOwner(request: Request, env: Env) {
 }
 
 function viewer(env: Env) {
+  if (!env.OWS_FOUNDRY_KEY?.trim() || !env.OWS_FOUNDRY_DEPLOYMENT?.trim() ||
+      !/^https:\/\/[a-z0-9][a-z0-9-]{1,62}\.openai\.azure\.com\/?$/.test(env.OWS_FOUNDRY_ENDPOINT)) {
+    throw new Error("Foundry is not configured");
+  }
   if (!env.OWS_AZURE_SAS?.trim() ||
       !/^https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/[a-z0-9-]{3,63}\/?$/.test(env.OWS_AZURE_CONTAINER_URL)) {
     throw new Error("Azure storage is not configured");
