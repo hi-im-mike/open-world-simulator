@@ -14,6 +14,7 @@
     <symbol id="i-region" viewBox="0 0 24 24"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></symbol>
     <symbol id="i-gods" viewBox="0 0 24 24"><path d="M10 3c1.5 7 2 8 8 10-6 1-7 3-8 9-1-6-2-8-8-9 6-2 7-3 8-10zM19 2v6m-3-3h6m-2 12v4m-2-2h4"/></symbol>
     <symbol id="i-architect" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="m11 7-7 15M13 7l7 15M3 11q9 10 18 0M12 14v4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></symbol>
@@ -64,6 +65,7 @@
     <div class="transport" aria-label="Time controls">
       <span id="state">Loading</span>
       <span class="turn">Turn <b id="turn">—</b><span id="total"></span></span>
+      <span id="spectating" hidden>Spectator</span>
       <button id="prev" hidden aria-label="Previous turn"><svg><use href="#i-prev"/></svg></button>
       <button id="play" disabled aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
       <button id="next" hidden aria-label="Next turn"><svg><use href="#i-next"/></svg></button>
@@ -107,6 +109,7 @@
       <nav aria-label="Inspector">
         <button data-tab="agents" aria-pressed="true"><svg><use href="#i-agents"/></svg>Agents</button>
         <button data-tab="region" aria-pressed="false"><svg><use href="#i-region"/></svg>Region</button>
+        <button data-tab="chronicle" aria-pressed="false" hidden><svg><use href="#i-book"/></svg>Chronicle</button>
         <button data-tab="gods" aria-pressed="false"><svg><use href="#i-gods"/></svg>Gods</button>
         <button data-tab="architect" aria-pressed="false" hidden><svg><use href="#i-architect"/></svg>Architect</button>
       </nav>

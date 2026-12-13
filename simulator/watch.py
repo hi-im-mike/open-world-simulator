@@ -60,6 +60,35 @@ def focus(query):
     return match[1] if match and FOCUS.fullmatch(match[1]) else None
 
 
+def spectator_frame(frame):
+    """Publish journal entries, not raw commands, private mail or the owner frame."""
+    def pick(record, *keys):
+        return {key: record[key] for key in keys if key in record}
+
+    atlas = frame["atlas"]
+    view = pick(atlas, "seed", "season", "weather", "treasury", "routes", "log", "market", "materials")
+    view["regions"] = {
+        key: {**pick(r, "name", "seed", "biome", "lat", "lon", "discovered", "settlement", "blocks"),
+              "deposits": r["deposits"] if r["discovered"] is not None else {}}
+        for key, r in atlas["regions"].items()
+    }
+    view["people"] = {
+        key: pick(p, "region", "ambition", "gold", "inventory", "colors", "friends", "known", "completed")
+        for key, p in atlas["people"].items()
+    }
+    return {
+        **pick(frame, "format", "world", "turn", "paused", "settled", "order", "places", "maxEnergy", "agent"),
+        "atlas": view,
+        "agents": {key: pick(agent, "name", "role", "goal", "avatar", "color", "location", "energy", "waiting")
+                   for key, agent in frame["agents"].items()},
+        "objects": {key: pick(obj, "id", "revision", "region", "place", "carriedBy", "x", "z", "rotation",
+                              "size", "design", "mesh")
+                    for key, obj in frame["objects"].items() if not obj.get("removed")},
+        "journal": [{**pick(event, "version", "agent", "text", "region", "decision"),
+                     "action": {"type": event["action"]["type"]}} for event in frame["journal"]],
+    }
+
+
 class WatchHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
@@ -133,7 +162,12 @@ class LiveHandler(WatchHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        if path == "/live":
+        if self.server.atlas and path == "/spectator":
+            page = (STATIC / "atlas.html").read_bytes()
+            self.send_data("text/html; charset=utf-8", page.replace(b"<body>", b"<body data-live data-spectator>"))
+        elif self.server.atlas and path == "/spectator/live":
+            self.send_frame(spectator_frame(self.server.live.read(focus(query))))
+        elif path == "/live":
             live = self.server.live
             self.send_frame(live.read(focus(query)) if self.server.village else live.read())
         elif path == "/live/status":

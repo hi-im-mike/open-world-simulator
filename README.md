@@ -5,7 +5,7 @@ propose a move; the engine decides whether it is legal and what actually happene
 No accounts, model downloads, external APIs or third-party packages are required.
 
 **Run Atlas away from home:** [Initialize or import a private Azure Blob save](AZURE.md),
-then [deploy the owner-only Cloudflare Worker and Container](cloudflare/README.md).
+then [deploy the public spectator view and Cloudflare-protected controls](cloudflare/README.md).
 This optional profile runs without a persistent disk. It does not change or
 upload your offline saves unless you explicitly import one.
 

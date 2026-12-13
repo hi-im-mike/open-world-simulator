@@ -65,6 +65,9 @@ header {
 #state { display: flex; align-items: center; gap: 9px; color: var(--mint) }
 #state::before { content: ""; background: currentColor; width: 7px; height: 7px; border-radius: 100%; box-shadow: 0 0 0 4px #92e8cf10, 0 0 10px currentColor }
 #state.still { color: var(--gold) }
+[data-spectator] :is(#play, #speed, [data-tab="gods"]) { display: none }
+#spectating { color: #b8cace; font-size: 13px; border-left: 1px solid var(--rule); padding-left: 14px }
+[data-spectator] .transport { min-height: 36px }
 .turn { font-size: 14px; color: #c1cfd0; margin: 0 10px 0 6px; font-variant-numeric: tabular-nums }
 .turn b { color: var(--paper) }
 .transport button { width: 34px; height: 34px; border-radius: 7px }

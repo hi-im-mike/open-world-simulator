@@ -198,6 +198,45 @@ class AtlasTests(unittest.TestCase):
         live.status(paused=False, pause_on_offer=False)
         self.assertFalse(live.read()["pauseOnOffer"])
 
+    def test_spectators_read_agent_journals_but_not_owner_frames(self):
+        for agent in ("juniper", "mei"):
+            self.act(agent)
+        live = VillageLive(self.s, WORLD)
+        self.addCleanup(live.close)
+        owner = live.read("mei")
+        with WatchServer(VillageReplay(self.s.db, WORLD), 0, live=live) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def get(path, method="GET"):
+                with closing(HTTPConnection(*server.server_address, timeout=5)) as client:
+                    client.request(method, path)
+                    response = client.getresponse()
+                    return response.status, response.read()
+
+            try:
+                self.assertIn(b"data-spectator", get("/spectator")[1])
+                self.assertNotIn(b"data-spectator", get("/")[1])
+                for agent in ("juniper", "mei"):
+                    status, body = get("/spectator/live?agent=" + agent)
+                    self.assertEqual(status, 200)
+                    frame = json.loads(body)
+                    self.assertEqual(frame["agent"], agent)
+                    self.assertEqual(frame["journal"][0]["text"], live.read(agent)["journal"][0]["text"])
+                    self.assertEqual(set(frame["journal"][0]["action"]), {"type"})
+                    self.assertNotIn("id", frame["journal"][0])
+                    self.assertFalse({"inbox", "messages", "moments", "site", "pauseOnOffer", "model"} & frame.keys())
+                    person = frame["atlas"]["people"][agent]
+                    self.assertTrue({"inventory", "gold", "friends", "known"} <= person.keys())
+                    self.assertNotIn("offer", person)
+                    self.assertEqual(frame["atlas"]["regions"]["r23"]["deposits"], {})
+                self.assertEqual(get("/spectator/live", "POST")[0], 404)
+                self.assertTrue(owner["atlas"]["regions"]["r23"]["deposits"])
+                self.assertEqual(live.read("mei"), owner)
+            finally:
+                server.shutdown()
+                worker.join()
+
     def test_public_controller_only_accepts_the_configured_https_origin(self):
         origin = "https://world.mikegulik.com"
         live = VillageLive(self.s, WORLD, interval=12)

@@ -1,10 +1,21 @@
-# Private Millbrook Atlas on Cloudflare
+# Millbrook Atlas on Cloudflare
 
-Optional hosting for **one owner, one world**. Cloudflare Access protects
-`https://world.mikegulik.com`. The Worker also [verifies the Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
-against the team's rotating keys, issuer, application audience, expiration and
-owner email. No spectator access, `workers.dev` or preview URLs. Only viewer
-port 8081 is proxied, including same-origin controls; the API on 8084 stays internal.
+One live world on two [Worker Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/):
+
+- **[Spectators](https://atlas.mikegulik.com/)** can follow explorers, read journals and the
+  chronicle, view inventories, bonds, surveys, settlements and prices. Share a focused
+  link such as `https://atlas.mikegulik.com/?agent=mei`. Treat journal and chronicle
+  text as public, including messages recorded by the simulation. Only GET is accepted.
+  The Worker forwards fixed assets, generated meshes and a separate `/spectator/live`
+  feed without inboxes, full command payloads, pending offers or uncharted deposits.
+- **[Owner](https://world.mikegulik.com/)** is gated by Cloudflare Access on every path.
+  The public **Owner sign-in** link redirects here. Gods, Architect, pause, resume and
+  speed controls require a [verified Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+  with the expected issuer, audience, expiration and exact owner email. Only same-origin
+  commands are accepted, even for a signed-in owner.
+
+Both hosts use the same named instance on viewer port 8081. No `workers.dev` or
+preview URLs; the simulator API on 8084 stays internal.
 
 ## Check locally
 
@@ -25,11 +36,11 @@ Worker without deploying. None of these checks need production secrets.
 ## Opt in
 
 1. Use a Workers Paid account with Containers and an active `mikegulik.com`
-   Cloudflare zone. Reserve `world.mikegulik.com` without a conflicting record
-   (especially a CNAME). The [Worker Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
-   provisions DNS and TLS. Require HTTPS.
+   Cloudflare zone. Reserve `world.mikegulik.com` and `atlas.mikegulik.com` without
+   conflicting records. Custom Domains provision DNS and TLS. Require HTTPS.
 2. **Before deploying**, create a Zero Trust Access self-hosted application
-   covering that entire hostname, all paths. In one Allow policy, add each
+   covering `world.mikegulik.com`, all paths. Keep `atlas.mikegulik.com` outside
+   this application. In one Allow policy, add each
    owner address separately under **Include → Emails**. List both the primary
    address and any intended `+world` alias. Do not add bypass policies. Copy the
    application's AUD tag and the team's `cloudflareaccess.com` subdomain.
@@ -80,7 +91,10 @@ and HTTP errors impose a cooldown. Only live Atlas uses this provider.
 
 ## Verify and operate
 
-- Signed out, `/` and `/live/status` should require Access, never return world
+- Signed out on the spectator host, open an agent's journal and verify the turn
+  advances. `/live` and `/replay/0` must return 404, and a POST to `/live/pause`
+  must return 405. `/admin` should redirect to the owner host.
+- Signed out on the owner host, `/` and `/live/status` should require Access, never return world
   data. An unlisted alias must be denied. For each listed login, check `/live/status`
   reports `millbrook-atlas`, test pause/resume, then leave it running. Verify
   a journal event says `Foundry · <deployment>` (not `Rules · Foundry ...`)

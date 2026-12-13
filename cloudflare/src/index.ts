@@ -2,7 +2,11 @@ import { DurableObject } from "cloudflare:workers";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const ORIGIN = "https://world.mikegulik.com";
+const SPECTATORS = "https://atlas.mikegulik.com";
 const WORLD = "millbrook-atlas";
+const PUBLIC_ASSETS = new Set([
+  "/atlas.css", "/atlas.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
+]);
 
 export class Atlas extends DurableObject<Env> {
   private starting?: Promise<void>;
@@ -110,9 +114,48 @@ function unavailable() {
   return new Response("Viewer unavailable", { status: 503 });
 }
 
+// Build a fresh GET for the public feed. Never forward the owner's /live,
+// arbitrary query strings, cookies, or even a valid owner's credentials.
+function spectatorRequest(url: URL): Request | null {
+  if (url.pathname === "/") return new Request(`${ORIGIN}/spectator`);
+  if (url.pathname === "/spectator/live") {
+    const feed = new URL("/spectator/live", ORIGIN);
+    const agent = url.searchParams.get("agent");
+    if (agent && /^[a-z][a-z0-9-]{0,63}$/.test(agent)) feed.searchParams.set("agent", agent);
+    return new Request(feed);
+  }
+  if (PUBLIC_ASSETS.has(url.pathname) || /^\/meshes\/[a-f0-9]{64}\.glb$/.test(url.pathname)) {
+    return new Request(ORIGIN + url.pathname);
+  }
+  return null;
+}
+
+async function proxy(env: Env, request: Request, cache = "private, no-store") {
+  try {
+    const response = await viewer(env).fetch(request);
+    // Do not expose startup/proxy diagnostics to the browser.
+    if (response.status >= 500 || response.status === 429) {
+      await response.body?.cancel();
+      return unavailable();
+    }
+    const result = new Response(response.body, response);
+    result.headers.set("Cache-Control", response.ok ? cache : "no-store");
+    return result;
+  } catch {
+    return unavailable();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.origin === SPECTATORS) {
+      if (request.method !== "GET") return new Response("Read only", { status: 405, headers: { Allow: "GET" } });
+      if (url.pathname === "/admin") return Response.redirect(`${ORIGIN}/`, 302);
+      const read = spectatorRequest(url);
+      if (!read) return new Response("Not found", { status: 404 });
+      return proxy(env, read, PUBLIC_ASSETS.has(url.pathname) ? "public, max-age=300" : "no-store");
+    }
     if (url.origin !== ORIGIN || !await isOwner(request, env)) {
       return new Response("Forbidden", { status: 403 });
     }
@@ -133,19 +176,7 @@ export default {
       return new Response("Method not allowed", { status: 405 });
     }
 
-    try {
-      const response = await viewer(env).fetch(new Request(request, { headers, redirect: "manual" }));
-      // Do not expose startup/proxy diagnostics to the browser.
-      if (response.status >= 500 || response.status === 429) {
-        await response.body?.cancel();
-        return unavailable();
-      }
-      const result = new Response(response.body, response);
-      result.headers.set("Cache-Control", "private, no-store");
-      return result;
-    } catch {
-      return unavailable();
-    }
+    return proxy(env, new Request(request, { headers, redirect: "manual" }));
   },
 
   async scheduled(_event, env) {

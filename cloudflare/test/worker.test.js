@@ -3,6 +3,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import worker, { Atlas } from "../src/index";
 
 const origin = "https://world.mikegulik.com";
+const spectator = "https://atlas.mikegulik.com";
 const issuer = "https://example.cloudflareaccess.com";
 const upstream = vi.fn();
 const env = {
@@ -113,6 +114,42 @@ it("fails closed without a signed owner assertion for this exact app", async () 
     expect((await visit(owner, {}, { ...env, [name]: undefined })).status).toBe(403);
   }
   expect((await visit(owner, { url: "https://preview.workers.dev/" })).status).toBe(403);
+  expect(env.WORLD.getByName).not.toHaveBeenCalled();
+});
+
+it("serves signed-out spectators only the public page, assets and per-agent feed", async () => {
+  const mesh = `/meshes/${"1".repeat(64)}.glb`;
+  for (const [path, target] of [
+    ["/?agent=mei", "/spectator"], ["/atlas.js", "/atlas.js"], ["/vendor/three.js", "/vendor/three.js"],
+    [mesh, mesh], ["/spectator/live?agent=mei&owner=true", "/spectator/live?agent=mei"],
+    ["/spectator/live?agent=invalid/path", "/spectator/live"],
+  ]) {
+    const response = await worker.fetch(new Request(spectator + path, {headers: { Cookie: "private" }}), env);
+    expect(response.status).toBe(200);
+    const [request] = upstream.mock.lastCall;
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(origin + target);
+    expect(request.headers.has("Cookie")).toBe(false);
+    if (path.startsWith("/spectator/")) expect(response.headers.get("Cache-Control")).toBe("no-store");
+  }
+  const login = await worker.fetch(new Request(`${spectator}/admin`), env);
+  expect(login.status).toBe(302);
+  expect(login.headers.get("Location")).toBe(`${origin}/`);
+});
+
+it("never routes public writes or owner reads to the container, even with an owner token", async () => {
+  for (const command of ["pause", "resume", "hold", "auto", "architect"]) {
+    const url = `${spectator}/live/${command}`;
+    for (const token of ["", owner]) {
+      const response = await visit(token, {url, method: "POST", headers: {Origin: origin, "X-Simulator": "live"}});
+      expect(response.status).toBe(405);
+    }
+  }
+  for (const path of ["/live", "/live/status", "/worlds", "/replay/0", "/guide/", "/spectator", "/live/architect"]) {
+    expect((await visit(owner, {url: spectator + path})).status).toBe(404);
+  }
+  expect((await visit(owner, {url: `${origin}/live/pause`, method: "POST",
+    headers: {Origin: spectator, "X-Simulator": "live"}})).status).toBe(403);
   expect(env.WORLD.getByName).not.toHaveBeenCalled();
 });
 

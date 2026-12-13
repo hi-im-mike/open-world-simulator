@@ -3,7 +3,9 @@ import {player} from "./player.js";
 const $ = selector => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
 const integrated = document.body.hasAttribute("data-live");
-const live = integrated && !query.has("replay") && !query.has("turn");
+const spectator = document.body.hasAttribute("data-spectator");
+const live = spectator || (integrated && !query.has("replay") && !query.has("turn"));
+const canControl = live && !spectator;
 const mobile = matchMedia("(max-width: 880px)");
 const gods = new Set(["Gaia", "Aurum", "Vulcan", "Chronos", "Fortuna"]);
 const panel = $("#panel"), details = $("#details"), directory = $("dialog");
@@ -61,6 +63,19 @@ const here = () => frame.order.filter(id => atlas.people[id].region === region);
 const hasOffer = id => atlas.people[id]?.offer?.expires > frame.turn;
 const offers = () => frame.order.filter(hasOffer);
 const divine = event => gods.has(event.from) || event.from === "Architect";
+
+if (spectator) {
+  $("#architect").remove();
+  $('[data-tab="architect"]').remove();
+  $('[data-tab="gods"]').remove();
+  $('[data-tab="chronicle"]').hidden = false;
+  $("#spectating").hidden = false;
+  const mode = $("#mode");
+  mode.href = "/admin";
+  mode.title = "Owner sign-in";
+  mode.replaceChildren(icon("lock"), el("span", mode.title));
+  $(".transport").setAttribute("aria-label", "World status");
+}
 
 // Tiny painted sprites keep portraits legible at both map and inspector scales.
 function portrait(id) {
@@ -342,7 +357,8 @@ function openDirectory() {
   directory.scrollTop = 0;
 }
 
-$("#directory").onclick = $("#target").onclick = openDirectory;
+$("#directory").onclick = openDirectory;
+if (canControl) $("#target").onclick = openDirectory;
 $("#close").onclick = () => directory.close();
 
 function visit(id) {
@@ -402,7 +418,7 @@ function updateHUD() {
 
 // Inspector. Keep the live forms mounted so polling never clears an unfinished edit.
 function show(next) {
-  if (!frame) return;
+  if (!frame || (spectator && (next === "gods" || next === "architect"))) return;
   tab = next;
   if (tab === "architect" && following) {
     following = false; // Don't retarget a pending intervention when an agent travels.
@@ -445,7 +461,7 @@ function council(section) {
   show("gods");
   if (mobile.matches) $("aside").scrollIntoView();
 }
-$("#recent").onclick = () => council("Chronicle");
+$("#recent").onclick = () => spectator ? show("chronicle") : council("Chronicle");
 
 function person(id) {
   const agent = frame.agents[id], p = atlas.people[id];
@@ -469,6 +485,7 @@ function roster() {
   pressed(filter, nearby);
   details.append(group("line heading", el("h2", "Residents"), el("span", ids.length, "count"), filter),
     ids.length ? group("roster", ...ids.map(person)) : note(`No agents are in ${place(region)}.`));
+  if (spectator) return;
   const latest = chronicle.find(divine);
   const advice = button("", () => council("Counsel"), "advice");
   advice.append(group("eyebrow", icon("gods"), "Divine council", icon("right")));
@@ -509,7 +526,7 @@ function offerCard(id) {
   const card = group("offer", group("line", el("strong", name(id)), el("small", place(p.region))),
     el("p", offerText(o)), group("line", group("chips", ...o.colors.map(swatch)), el("small", p.god)));
   if (o.message) card.append(el("p", o.message));
-  if (live) card.append(button("Override offer", () => {
+  if (canControl) card.append(button("Override offer", () => {
     show("architect");
     answer.elements.agent.value = id;
     fillOffer();
@@ -524,7 +541,7 @@ function godsPanel() {
   details.append(el("h2", "Divine council"),
     tabs(["Counsel", "Chronicle"], archive, value => archive = value));
   if (archive === "Counsel") {
-    if (live) {
+    if (canControl) {
       const hold = el("input");
       hold.type = "checkbox";
       hold.checked = frame.pauseOnOffer;
@@ -582,7 +599,7 @@ function agentPanel() {
     if (!bonds.length) details.append(note("Trades and shared discoveries build relationships."));
     for (const [other, score] of bonds) details.append(group("line",
       button(name(other), () => select(other), "link", "agents"), el("small", `Bond · ${score}`)));
-    if (frame.agent === id && frame.inbox.length) {
+    if (!spectator && frame.agent === id && frame.inbox.length) {
       details.append(divider("Inbox"), timeline([...frame.inbox].reverse().map(e => ({...e, from: name(e.from)}))));
     }
   } else {
@@ -605,7 +622,8 @@ function regionPanel() {
   const residents = here();
   if (residents.length) details.append(group("chips", ...residents.map(id => button(name(id), () => select(id), "", "agents"))));
   details.append(divider("Natural resources"));
-  if (r.discovered == null) details.append(note("Architect view · these deposits are still unknown to the explorers."));
+  if (r.discovered == null) details.append(note(spectator ? "No discoveries here yet." :
+    "Architect view · these deposits are still unknown to the explorers."));
   for (const [key, d] of Object.entries(r.deposits)) {
     const row = resource(key, ` · ${d.stock}/${d.capacity}`);
     const meter = el("meter");
@@ -633,13 +651,15 @@ function regionPanel() {
 function inspect() {
   document.querySelectorAll("[data-tab]").forEach(btn => pressed(btn, tab === btn.dataset.tab));
   details.hidden = tab === "architect";
-  $("#architect").hidden = !details.hidden;
+  if (!spectator) $("#architect").hidden = !details.hidden;
   if (details.hidden) return updateForms();
   const active = document.activeElement;
   const position = [...details.querySelectorAll("button")].indexOf(active);
   const top = panel.scrollTop;
   details.replaceChildren();
   if (tab === "region") regionPanel();
+  else if (tab === "chronicle") details.append(el("h2", "World chronicle"),
+    timeline(chronicle, "The world chronicle begins with the first action."));
   else if (tab === "gods") godsPanel();
   else if (selected) agentPanel();
   else roster();
@@ -687,13 +707,14 @@ function describeOffer() {
 }
 
 function pickCell(x, z) {
+  if (!canControl) return;
   blocks.elements.x.value = x;
   blocks.elements.z.value = z;
   stackHeight();
 }
 
 function stackHeight() {
-  if (!atlas) return;
+  if (!canControl || !atlas) return;
   const {x, z} = blocks.elements;
   const stack = atlas.regions[region].blocks[`${x.value},${z.value}`];
   const active = tab === "architect" && blocks.parentElement.open;
@@ -716,12 +737,14 @@ function updateForms() {
   stackHeight();
 }
 
-answer.elements.agent.onchange = fillOffer;
-blocks.oninput = stackHeight;
-blocks.parentElement.ontoggle = () => {
-  if (blocks.parentElement.open) mapMode(false);
-  stackHeight();
-};
+if (canControl) {
+  answer.elements.agent.onchange = fillOffer;
+  blocks.oninput = stackHeight;
+  blocks.parentElement.ontoggle = () => {
+    if (blocks.parentElement.open) mapMode(false);
+    stackHeight();
+  };
+}
 for (const form of document.querySelectorAll("#architect form")) {
   form.onsubmit = event => {
     event.preventDefault();
@@ -739,8 +762,8 @@ for (const form of document.querySelectorAll("#architect form")) {
 
 // Live updates and replay share the same renderer but never share write controls.
 const play = $("#play"), scrub = $("#scrub"), status = $("#status");
-const speeds = live ? [1, 4, 12] : [1];
-$('[data-tab="architect"]').hidden = !live;
+const speeds = spectator ? [] : live ? [1, 4, 12] : [1];
+if (canControl) $('[data-tab="architect"]').hidden = false;
 $("#prev").hidden = $("#next").hidden = scrub.hidden = live;
 $("#mode").hidden = !integrated;
 if (!live) {
@@ -781,7 +804,7 @@ function draw(next, playing, speed) {
   $("#state").classList.toggle("still", !live || frame.paused || frame.settled);
   $("#turn").textContent = number(frame.turn);
   $("#treasury b").textContent = number(atlas.treasury);
-  play.disabled = busy || (!live && !frame.total);
+  play.disabled = spectator || busy || (!live && !frame.total);
   playback(live ? frame.paused : !playing);
   for (const [i, btn] of speedButtons.entries()) {
     btn.disabled = play.disabled;
@@ -825,7 +848,7 @@ async function refresh() {
   const id = ++generation;
   clearTimeout(timer);
   try {
-    const next = await read("/live");
+    const next = await read(spectator ? "/spectator/live" : "/live");
     if (id !== generation) return;
     if (!frame || next.turn !== frame.turn || next.agent !== frame.agent || next.paused !== frame.paused ||
         next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer ||
@@ -837,12 +860,12 @@ async function refresh() {
     status.hidden = false;
     status.textContent = "Live atlas unavailable. Retrying…";
   } finally {
-    if (id === generation) timer = setTimeout(refresh, 900);
+    if (id === generation) timer = setTimeout(refresh, spectator ? (document.hidden ? 15000 : 2500) : 900);
   }
 }
 
 async function command(path, action) {
-  if (!live || busy || !frame) return;
+  if (!canControl || busy || !frame) return;
   busy = true;
   ++generation;
   clearTimeout(timer);
