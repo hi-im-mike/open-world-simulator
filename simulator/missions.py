@@ -86,6 +86,11 @@ def observe(a, agent, move, turn):
         obs["effort"] += move["energy"]
 
 
+def impact_unit(method, amount):
+    unit = METHODS[method][1]
+    return unit.removesuffix("s") if amount == 1 else unit
+
+
 def begin(a):
     """Freeze outcomes only after everyone had an opportunity to test a pilot."""
     findings = a["people"]["juniper"]["mission"].setdefault("findings", {})
@@ -106,6 +111,7 @@ def begin(a):
                                                              "uses": 0, "impact": 0, "partners": []})
                 row["uses"] += 1
                 row["impact"] += gain
+                row["unit"] = impact_unit(trial["method"], row["impact"])
                 if gain:
                     row["partners"] = sorted((set(row["partners"]) | {visitor, agent}) - {"juniper"})
             m["tested"] += 1
@@ -126,7 +132,8 @@ def need(a, method, region, obs):
     if method == "festival":
         return int(bool(r["settlement"])) * 5 + int(obs["legs"] == 1), (
             "Settlement without a show" if r["settlement"] else "No settlement")
-    return obs["effort"] / max(1, obs["legs"]), f"{obs['effort']} energy over {obs['legs']} incoming trips"
+    legs = obs["legs"]
+    return obs["effort"] / max(1, legs), f"{obs['effort']} energy over {legs} incoming {'trip' if legs == 1 else 'trips'}"
 
 
 def proposals(a, agent):
@@ -273,9 +280,10 @@ def apply_test(a, agent, state, trip, turn):
         social.feel(p, turn, "Joyful", "Visited a field show", 95)
     trial["uses"] += 1
     trial["impact"] += amount
+    trial["unit"] = impact_unit(method, trial["impact"])
     trial["visitors"].append(agent)
     trial["results"][agent] = amount
-    return f"Tested {trip['host']}’s {trial['title']}: {amount} {trial['unit']}."
+    return f"Tested {trip['host']}’s {trial['title']}: {amount} {impact_unit(method, amount)}."
 
 
 def resolve(roster, a, state, agent, action, turn):

@@ -1413,7 +1413,7 @@ function renderLife() {
   for (const v of [...(atlas.ventures ?? [])].reverse()) {
     ventures.append(group("summary", el("small", `Chapter ${v.chapter} · ${v.services.join(" + ")}`),
       el("strong", v.title), note(v.owners.map(name).join(" & ")),
-      note(`${v.fee ? `${v.fee} gold admission` : "Free entry"} · ${v.visits} visits · ${v.income} gold earned`)));
+      note(`${v.fee ? `${v.fee} gold admission` : "Free entry"} · ${v.visits} ${v.visits === 1 ? "visit" : "visits"} · ${v.income} gold earned`)));
   }
   $("#council-motion").replaceChildren(motionCard(false));
 }
