@@ -2,7 +2,7 @@
 
 import json
 
-from . import atlas, commons, computer, expeditions, inventions, social
+from . import atlas, commons, computer, expeditions, inventions, missions, social
 from .engine import Refused
 
 
@@ -39,7 +39,7 @@ def current(p):
 def ready(a):
     return (policy(a)["enabled"] and not inventions.active(a)
             and all(len(p["completed"]) == len(a["regions"]) and not p["offer"] and not p["petition"]
-                    and not current(p) and not p.get("mind", {}).get("remaining")
+                    and not current(p) and not p.get("mind", {}).get("remaining") and not p.get("mission", {}).get("trip")
                     for p in a["people"].values()))
 
 
@@ -92,6 +92,8 @@ def control(a, action, turn):
             raise Refused("Finish the active expeditions and plans before opening another chapter")
         number = a.get("life", {}).get("number", 0) + 1
         a["life"] = {"number": number, "started": action["started"], "turn": turn}
+        if a.get("missions"):
+            missions.begin(a)
         a["ventures"] = [v for v in a.get("ventures", []) if number - v["chapter"] < 2]
         for key, p in a["people"].items():
             mind = p.setdefault("mind", {"goals": [], "memories": []})

@@ -6,7 +6,7 @@ from time import monotonic, time
 from uuid import uuid4
 
 from . import (analytics, atlas, autonomy, commons, computer, dashboard, designs, engine, inventions,
-               ollama, social, transfers, village, whispers)
+               missions, newsstand, ollama, social, transfers, village, whispers)
 
 
 def menu(view):
@@ -216,6 +216,8 @@ class VillageLive:
         self.pause_on_offer = False
         self.base_interval = interval
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
+        self.edition_job = None
+        self.retry_news = 0
         self.refresh()
         self.daily = None
         if "atlas" in self.data["shared"]:
@@ -361,7 +363,7 @@ class VillageLive:
         state = self.data["states"][agent]
         profile = self.data["roster"][agent]
         claim = self.pub["agents"][agent]["claim"]
-        labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c) for c in choices]
+        labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c, agent) for c in choices]
         if "atlasSeed" in self.pack:
             a = self.data["shared"]["atlas"]
             if choices[0]["type"] == "compose_site":
@@ -373,6 +375,9 @@ class VillageLive:
                     if god else f"{p['ambition']}. {p['gold']} gold. Inventory: {p['inventory']}.")
             if not god:
                 task += social.context(p, choices)
+                if p.get("mission") and choices[0]["type"] in (
+                        "read_news", "choose_inquiry", "volunteer", "explore_region", "reflect"):
+                    task += missions.context(a, agent)
                 if choices[0]["type"] in ("inspect_material", "explore_region", "revisit_region"):
                     lessons = [commons.topic(a, b) for b in commons.studied(a, p)]
                     if lessons:
@@ -443,6 +448,31 @@ class VillageLive:
             self.worker.start()
         return answer
 
+    def refresh_news(self):
+        """Fetch at most one edition for the entire town. Keep the last good one on failure."""
+        if self.world != missions.WORLD or self.provider != "Foundry" or self.pending:
+            return False
+        a = self.data["shared"]["atlas"]
+        stamp = int(time())
+        if not a.get("missions") or not autonomy.policy(a)["enabled"]:
+            return False
+        old = a.get("newsstand", {})
+        if self.edition_job is None:
+            if stamp >= max(self.retry_news, old.get("fetched", 0) + newsstand.HOURS * 3600):
+                self.edition_job = self.pool.submit(newsstand.fetch, old.get("items", []))
+            return False
+        if not self.edition_job.done():
+            return False
+        job, self.edition_job = self.edition_job, None
+        self.retry_news = stamp + 3600
+        if job.exception() or not (items := job.result()) or items == old.get("items"):
+            return False
+        self.service.act(self.world, "juniper", {"id": f"news-{stamp}", "version": self.data["turn"],
+                         "action": {"type": "deliver_news", "items": items, "fetched": stamp}},
+                         architect=True, decision="Newsstand")
+        self.refresh()
+        return True
+
     def tick(self):
         with self.lock:
             minute = int(time()) // 60
@@ -456,7 +486,7 @@ class VillageLive:
                 self.refresh()
                 self.pending = None
                 self.next_at = monotonic() + self.interval
-            if self.paused:
+            if self.paused or self.refresh_news():
                 return
             now = monotonic()
             if self.pending is None:
@@ -504,7 +534,8 @@ class VillageLive:
                                  decision=source)
             except engine.Refused as exc:
                 # A manual writer won the race, or a draft no longer fits. Never replay a stale choice.
-                self.notes[agent] = f"Couldn't {village.describe(self.pack, self.data['roster'], self.data['shared'], action)}: {exc}"
+                label = village.describe(self.pack, self.data['roster'], self.data['shared'], action, agent)
+                self.notes[agent] = f"Couldn't {label}: {exc}"
             else:
                 self.last = agent
                 if self.pause_on_offer and action["type"] in ("decree", "counter"):

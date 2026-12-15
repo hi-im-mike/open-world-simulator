@@ -209,7 +209,7 @@ function landmarks(area) {
     add(commons.well, "Wishing Well", "Community fund",
       "Authors leave one gold for a reader still mapping the world. The first eligible reader of their guide receives the coin. Each reader can earn one grant.", -3.1, 3.5);
     add(commons.computer, "Town computer", "Millbrook Press",
-      "Turn a completed goal into a website for 20 gold. The editor reviews each proof before publishing.", 3.1, 3.5);
+      "Browse the free Newsstand or commission a website for 20 gold. Proofs need editor approval.", 3.1, 3.5);
   } else if (r.settlement) {
     add(`town:${area}`, r.settlement.name, "Settlement", `Founded by ${name(r.settlement.founder)}`, 0, 0);
   }
@@ -337,7 +337,7 @@ function renderLandmark() {
   if (id === commons.computer) {
     const count = (atlas.sites ?? []).filter(s => s.status === "published").length;
     info.append(note(`${count} published · Two commissions per explorer`));
-    if (live) info.append(button(canControl ? "Open editor’s desk" : "Browse websites", () => {
+    if (live) info.append(button("Open Newsstand & websites", () => {
       landmark.close();
       openDashboard("computer");
     }, "secondary"));
@@ -889,6 +889,7 @@ function timeline(events, empty) {
     const article = el("article", "", divine(event) ? "entry divine" : "entry");
     const actor = gods.has(event.from) ? `${event.from} → ${name(event.agent)}` : event.from;
     article.append(group("line", el("strong", actor), turnLink(event.turn)), el("p", event.text));
+    if (event.article) article.append(sourceLink(event.article));
     const meta = [];
     if (event.region) meta.push(button(place(event.region), () => visit(event.region), "link", "pin"));
     if (event.decision) meta.push(el("small", event.decision));
@@ -1326,12 +1327,50 @@ function motionCard(owner) {
   return box;
 }
 
+function sourceLink(item) {
+  const link = el("a", `${item.source} ↗`, "link");
+  if (!/^https:\/\/(www\.goodnewsnetwork\.org|reasonstobecheerful\.world)\/[a-zA-Z0-9-]{1,240}\/?$/.test(item.url)) {
+    return note(item.source);
+  }
+  link.href = item.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function renderMission(card, m) {
+  const observed = m.observed ?? Object.keys(m.observations).length;
+  card.append(el("span", "Long-term mission", "eyebrow"), el("strong", m.aim),
+    note(`${observed} regions observed · ${m.helped} of ${m.tested} concluded trials showed a benefit`));
+  if (m.lesson) card.append(note(m.lesson));
+  if (Object.keys(m.findings ?? {}).length) {
+    card.append(el("span", "Evidence · as host and visitor across all chapters", "eyebrow"));
+  }
+  for (const row of Object.values(m.findings ?? {})) {
+    card.append(group("ledger-row", el("small", row.partners.length > 1 ? "Repeated with different partners" : "Needs more evidence"),
+      el("strong", `${row.title} · ${row.uses} ${row.uses === 1 ? "test" : "tests"} · ${row.impact} ${row.unit}`),
+      note(row.partners.length ? `Benefit with ${row.partners.map(name).join(", ")}` : "No observed benefit yet.")));
+  }
+  if (m.trip) card.append(el("strong", `${m.trip.host ? `Testing ${name(m.trip.host)}’s` : "Investigating"} ${m.trip.title} · ${place(m.trip.region)}`));
+  for (const t of [m.trial, ...[...m.history].reverse()].filter(Boolean)) {
+    const row = group("ledger-row", el("small", `Chapter ${t.chapter} · ${t.verdict ?? "Open for testing"}`),
+      el("strong", `${t.title} · ${place(t.region)}`), note(t.evidence),
+      note(`${t.uses} ${t.uses === 1 ? "visit" : "visits"}${t.uses ? ` (${t.visitors.map(name).join(", ")})` : ""} · ${t.impact} ${t.unit}`));
+    if (t.inspiration) row.append(note(`Inspired by “${t.inspiration.title}”`), sourceLink(t.inspiration));
+    card.append(row);
+  }
+  if (m.readings?.length) {
+    const item = m.readings.at(-1);
+    card.append(el("span", "Latest reading", "eyebrow"), note(item.title), sourceLink(item));
+  }
+}
+
 function renderLife() {
   const life = atlas.life;
   $("#chapter").textContent = life ? `Chapter ${life.number} · Millbrook` : "Life after the expedition";
   $("#chapter-status").textContent = life ?
     `Began on turn ${number(life.turn)} · ${frame.settled ? "Between chapters" : "Live plans and agreements"} · Recent memories and outcomes` :
-    "When the expeditions finish, residents can set goals, invite partners and create services for the town.";
+    "Residents gather evidence on the first survey. After mapping the world they revisit places, run trials and decide whether to volunteer.";
   const plans = $("#plans");
   plans.replaceChildren();
   for (const id of frame.order) {
@@ -1339,7 +1378,9 @@ function renderLife() {
     const card = group("summary resident", group("person-info", portrait(id),
       group("", el("h3", name(id)), note(frame.agents[id].role), feeling(id))));
     card.id = `plan-${id}`;
-    card.append(note(frame.agents[id].goal));
+    const mission = atlas.people[id].mission;
+    if (mission) renderMission(card, mission);
+    else card.append(note(frame.agents[id].goal));
     plans.append(card);
     if (!mind) continue;
     const drives = Object.entries(mind.drives).sort((a, b) => b[1] - a[1]);
@@ -1491,7 +1532,40 @@ function renderLedger() {
   }
 }
 
+function renderNewsstand() {
+  const news = atlas.newsstand;
+  $("#newsstand").hidden = !news;
+  if (!news) return;
+  const reader = $("#news-reader");
+  const selectedReader = reader.value;
+  const roster = frame.order.map(id => new Option(name(id), id));
+  if (roster.some((o, i) => reader.options[i + 1]?.text !== o.text || reader.options[i + 1]?.value !== o.value)) {
+    reader.replaceChildren(new Option("All publications", ""), ...roster);
+    reader.value = selectedReader;
+  }
+  const favorites = atlas.people[reader.value]?.mission?.favorites ?? [];
+  const query = $("#news-query").value.toLowerCase().trim();
+  const list = $("#headlines");
+  const stamp = seconds => new Date(seconds * 1000).toLocaleDateString("en-US",
+    {timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric"});
+  const filter = reader.value ? `${name(reader.value)}’s favorites: ${favorites.join(" and ") || "none yet"}` : "Shared edition";
+  $("#edition-time").textContent = `${filter} · ${stamp(news.fetched)} · Headlines only. Links open the original publications.`;
+  list.replaceChildren();
+  for (const item of news.items) {
+    if (reader.value && !favorites.includes(item.source)) continue;
+    if (![item.source, item.title, item.topic].some(s => s.toLowerCase().includes(query))) continue;
+    const readers = frame.order.filter(id => atlas.people[id].mission?.readings?.some(r => r.url === item.url));
+    const card = group("ledger-row", el("small", `${reader.value ? "★ " : ""}${item.topic} · ${stamp(item.published)}`),
+      el("strong", item.title), sourceLink(item));
+    if (readers.length) card.append(note(`Read by ${readers.map(name).join(", ")}`));
+    list.append(card);
+  }
+  if (!list.childElementCount) list.append(note("No matches in this edition."));
+}
+$("#news-query").oninput = $("#news-reader").onchange = renderNewsstand;
+
 function renderComputer() {
+  renderNewsstand();
   const list = $("#editions");
   list.replaceChildren();
   const sites = [...(atlas.sites ?? [])].reverse();
@@ -1525,7 +1599,7 @@ function renderComputer() {
 function renderDashboard() {
   $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
   const pending = canControl && (atlas.sites ?? []).filter(s => s.status === "pending").length;
-  $("#computer-tab").textContent = pending ? `Sites (${pending})` : "Sites";
+  $("#computer-tab").textContent = pending ? `Computer (${pending})` : "Computer";
   if (dashboardPage === "computer") return renderComputer();
   if (dashboardPage === "config") return renderConfiguration();
   if (dashboardPage === "life") return renderLife();

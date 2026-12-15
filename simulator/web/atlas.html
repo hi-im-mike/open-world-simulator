@@ -253,7 +253,7 @@
       <button id="overview-tab" aria-pressed="true">Overview</button>
       <button id="life-tab" aria-pressed="false">Goals</button>
       <button id="analytics-tab" aria-pressed="false">Analytics</button>
-      <button id="computer-tab" aria-pressed="false">Sites</button>
+      <button id="computer-tab" aria-pressed="false">Computer</button>
       <button id="transactions-tab" aria-pressed="false">Transactions</button>
       <button id="config-tab" aria-pressed="false" hidden>Rules<span> &amp; configuration</span></button>
     </div>
@@ -268,6 +268,16 @@
     <section id="analytics" hidden></section>
     <section id="computer" hidden>
       <h3>Town computer</h3>
+      <div id="newsstand" hidden>
+        <div class="line"><h3>Newsstand</h3><small>Free to read</small></div>
+        <p class="muted" id="edition-time"></p>
+        <div class="fields">
+          <label>Search topics or headlines<input type="search" id="news-query" maxlength="80" placeholder="Try housing or travel"></label>
+          <label>Favorite sources<select id="news-reader"></select></label>
+        </div>
+        <div id="headlines"></div>
+      </div>
+      <h3>Websites</h3>
       <p class="muted">Each resident can spend 20 gold to commission a website about a completed goal, once per chapter. Two commissions per resident. Only approved sites appear in the reading room.</p>
       <a class="link" href="/sites/" target="_blank" rel="noopener">Open the reading room ↗</a>
       <p id="computer-result" role="status"></p>

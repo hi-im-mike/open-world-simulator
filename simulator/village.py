@@ -7,7 +7,8 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import atlas, autonomy, commons, computer, dashboard, designs, expeditions, inventions, landmarks, social, transfers, whispers
+from . import (atlas, autonomy, commons, computer, dashboard, designs, expeditions, inventions,
+               landmarks, missions, newsstand, social, transfers, whispers)
 from .engine import Refused
 
 
@@ -67,6 +68,7 @@ def initial_shared(world=None):
 def joined(shared, agent, profile, turn):
     if "atlas" in shared:
         atlas.join(shared["atlas"], agent, profile)
+        missions.enroll(shared["atlas"], agent, profile)
         landmarks.arrive(shared["atlas"], agent, profile["start"], turn)
         atlas.tick(shared["atlas"], turn, agent)
 
@@ -315,12 +317,19 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        if architect and kind == "start_missions" and world["id"] == missions.WORLD:
+            return missions.start(roster, expedition, action, turn)
+        if (architect and kind == "deliver_news" and world["id"] == missions.WORLD
+                and (replay or decision == "Newsstand")):
+            return newsstand.deliver(expedition, action, turn)
         if architect and kind == "review_site":
             return computer.review(expedition, action, turn)
         if architect and isinstance(kind, str) and kind in autonomy.CONTROL:
             return autonomy.control(expedition, action, turn)
         if architect and kind == "edit_explorer":
-            return dashboard.edit(world, roster, expedition, agent, action, turn)
+            result = dashboard.edit(world, roster, expedition, agent, action, turn)
+            missions.enroll(expedition, agent, roster[agent])
+            return result
         note = None if architect else whispers.pending(shared, agent)
         reconsider = kind in ("stay", "revisit_region")
         if note or reconsider:
@@ -342,6 +351,10 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = inventions.resolve(roster, shared, states, agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in commons.STEPS:
             result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in missions.STEPS:
+            result = missions.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in newsstand.STEPS:
+            result = newsstand.resolve(roster, expedition, agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in autonomy.STEPS:
             result = autonomy.resolve(roster, expedition, states[agent], agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in computer.STEPS:
@@ -357,6 +370,7 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         if note and move in choices:
             note.update(resolved=turn, outcome=result["text"], decision=decision)
         if not architect:
+            missions.observe(expedition, agent, move, turn)
             social.record(expedition, agent, move, turn)
         landmarks.record(expedition, agent, result, turn, origin)
         return result
@@ -512,13 +526,15 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
         expedition = shared["atlas"]
         options = inventions.agenda(expedition, roster, agent, state["energy"])
         if not options and include_commons:
-            options = (commons.choices(expedition, agent, state["energy"])
+            options = (newsstand.choices(expedition, agent)
+                       or commons.choices(expedition, agent, state["energy"])
                        or transfers.choices(expedition, agent, state["energy"])
+                       or missions.choices(expedition, agent, state["energy"])
                        or autonomy.choices(expedition, agent, state["energy"]))
         if not options:
             p = expedition["people"][agent]
             options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
-            options = commons.apply_lessons(expedition, p, social.prefer(p, options))
+            options = commons.apply_lessons(expedition, p, social.prefer(p, missions.prioritize(expedition, p, options)))
         waiting = "Between plans" if expedition.get("life") else "Atlas complete · watching for new discoveries"
         return options, "" if options else waiting
     if state["energy"] == 0:
@@ -583,7 +599,7 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
     return [], "Waiting for news"
 
 
-def describe(world, roster, shared, action):
+def describe(world, roster, shared, action, agent=None):
     """Short label for a proposal, for status panels and local model menus."""
     if "atlas" in shared:
         if action["type"] == "stay":
@@ -594,6 +610,10 @@ def describe(world, roster, shared, action):
             return inventions.describe(shared["atlas"], action)
         if action["type"] in commons.STEPS:
             return commons.describe(shared["atlas"], action)
+        if action["type"] in missions.STEPS:
+            return missions.describe(shared["atlas"], agent, action)
+        if action["type"] in newsstand.STEPS:
+            return newsstand.describe(shared["atlas"], action)
         if action["type"] in autonomy.STEPS:
             return autonomy.describe(shared["atlas"], action)
         if action["type"] in computer.STEPS:
@@ -643,7 +663,7 @@ def public(world, roster, joined, shared, states, turn):
             "avatar": profile.get("avatar"), "color": profile.get("color"), "skills": profile["skills"],
             "location": state["location"], "energy": state["energy"], "claim": claim,
             "carrying": state["carrying"], "joined": joined[agent],
-            "next": describe(world, roster, shared, choices[0]) if choices else None,
+            "next": describe(world, roster, shared, choices[0], agent) if choices else None,
             "waiting": None if choices else reason,
         }
     tasks = {}

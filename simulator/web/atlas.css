@@ -391,8 +391,8 @@ summary svg { color: var(--gold) }
 summary::after { content: ""; border: solid var(--muted); border-width: 0 2px 2px 0; width: 6px; height: 6px; margin: 0 5px 0 auto; transform: rotate(45deg) }
 details[open] summary::after { transform: rotate(225deg) }
 form { display: grid; gap: 14px; padding: 0 0 18px; grid-template-columns: minmax(0, 1fr) }
-form label, form p { color: #bbced0; font-size: 13px }
-form input, form select, textarea {
+form label, form p, #newsstand label { color: #bbced0; font-size: 13px }
+form input, form select, textarea, #newsstand :is(input, select) {
   display: block;
   font: 14px system-ui, sans-serif;
   width: 100%;
@@ -422,6 +422,13 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #analytics { display: grid; gap: 14px; padding-top: 18px }
 #computer, #press-kit { display: grid; gap: 12px; padding-top: 18px; overflow-wrap: anywhere }
 #computer a { color: var(--mint); justify-self: start }
+#newsstand { display: grid; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--rule) }
+#newsstand .fields { flex-wrap: wrap }
+#newsstand label { flex: 1 1 220px }
+#headlines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); column-gap: 18px;
+  align-items: start; max-height: 38dvh; overflow: auto; padding-right: 6px }
+#headlines .ledger-row { gap: 7px }
+#plans a, .entry a { color: var(--mint); overflow-wrap: anywhere }
 #editions { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); align-items: start }
 #computer-result { color: var(--gold) }
 .analytics-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)) }

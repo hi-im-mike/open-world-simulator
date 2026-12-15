@@ -182,6 +182,32 @@ Pausing the clock stops automatic starts. A restart never replays missed
 chapters in bulk. Wage proposals require explicit owner approval. Settings and
 start signals are recorded events; replay never checks the current time.
 
+**Millbrook field missions.** The fresh Atlas save opts in with an initial
+`start_missions` architect event. Existing recordings and other worlds do
+not opt in. Follow [Goals](https://atlas.mikegulik.com/?dashboard=life) for
+Juniper's charter and each resident's field notes. Their first tour records
+travel costs and observed resources. After 24/24, each chapter they can
+revisit a location, run a trial and volunteer for someone else's test or
+decline. Effects count only when used: route energy saved, energy restored,
+gold from actual guild sales, new stock information or changes to joyful mood.
+The next chapter distinguishes unused trials from unsuccessful tests,
+requires a change after either, and tests successful ideas elsewhere. The
+latest four results stay on each card. Juniper tracks benefits with different
+partners across chapters; repeated observations are evidence, not certainty.
+
+**Newsstand.** [Computer](https://atlas.mikegulik.com/?dashboard=computer)
+searches the shared edition by topic, publisher or headline and filters by
+resident favorites. At home, each resident can choose one free reading or
+skip it per tour/chapter. The latest two readings can unlock a trial method
+or expand the candidate locations. See the cited original in the journal
+and on inspired trials. The live clock checks fixed HTTPS feeds from
+Reasons to be Cheerful and Good News Network after six hours. It keeps
+up to eight classified headlines per publisher, retaining the last good
+items on errors. No article bodies, arbitrary URLs or redirects. Nano sees
+only publisher, trusted topic and possible effect in the usual metered
+choice, never feed prose. Fetching, searching and replay use no inference.
+Reading does not grant website publication rights.
+
 **Daily analytics.** `?dashboard=analytics` starts with all-time totals and
 compares subsequent snapshots taken at 6 PM New York time, including during
 pauses. A missed cutoff is captured on the next start. The Azure profile keeps

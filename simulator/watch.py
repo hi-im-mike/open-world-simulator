@@ -69,6 +69,18 @@ def spectator_frame(frame):
 
     atlas = frame["atlas"]
     view = pick(atlas, "seed", "season", "weather", "treasury", "routes", "log", "market", "materials")
+    def article(item):
+        return pick(item, "source", "title", "url", "published", "topic", "turn")
+
+    def trial(item):
+        result = pick(item, "title", "region", "host", "evidence", "chapter", "uses", "visitors", "impact",
+                      "unit", "verdict", "opened")
+        if "inspiration" in item:
+            result["inspiration"] = article(item["inspiration"])
+        return result
+
+    if news := atlas.get("newsstand"):
+        view["newsstand"] = {**pick(news, "turn", "fetched"), "items": [article(i) for i in news["items"]]}
     view["sites"] = [{**pick(s, "id", "author", "agent", "status"), "title": s["page"]["title"]}
                      for s in atlas.get("sites", [])
                      if s["status"] == "published"]
@@ -117,6 +129,16 @@ def spectator_frame(frame):
         for key, p in atlas["people"].items()
     }
     for key, p in atlas["people"].items():
+        if m := p.get("mission"):
+            view["people"][key]["mission"] = {
+                **pick(m, "aim", "tested", "helped", "lesson", "interests", "favorites"),
+                "observed": len(m["observations"]),
+                "readings": [article(i) for i in m.get("readings", [])],
+                "history": [trial(t) for t in m["history"]],
+                "findings": {k: pick(r, "title", "unit", "uses", "impact", "partners")
+                             for k, r in m.get("findings", {}).items()},
+                **{k: trial(m[k]) for k in ("trip", "trial") if k in m},
+            }
         if mind := p.get("mind"):
             view["people"][key]["mind"] = {
                 "drives": pick(mind["drives"], "curiosity", "wealth", "belonging", "creativity",
@@ -141,6 +163,7 @@ def spectator_frame(frame):
                               "size", "design", "mesh", "name", "function", "creator", "created", "material")
                     for key, obj in frame["objects"].items() if not obj.get("removed")},
         "journal": [{**pick(event, "version", "agent", "text", "region", "decision"),
+                     **({"article": article(event["article"])} if event.get("article") else {}),
                      "action": {"type": event["action"]["type"]}} for event in frame["journal"]],
     }
 
