@@ -804,7 +804,8 @@ function manifest(plan) {
 
 function projectImpact(p) {
   const level = ["shelter", "waystation", "inn"].indexOf(p.kind) + 1;
-  const stats = group("ledger-row", el("small", `${level ? tier({tier: level}) : p.kind} · ${p.retired ? "Upgraded" : p.stage}`));
+  const status = p.retired ? `Replaced by ${tier({tier: level + 1})}` : p.stage;
+  const stats = group("ledger-row", el("small", `${level ? tier({tier: level}) : p.kind} · ${status}`));
   if (p.opens) stats.append(note(`Three-day build · ${Math.min(72, Math.floor(((p.finishedAt ?? frame.town?.clock ?? p.startedAt) - p.startedAt) / 2))}/72h · ${new Set(p.contributions.map(c => c.agent)).size} suppliers`));
   stats.append(note(`${p.uses} uses · ${p.saved}h saved · +${p.benefit} ${p.need}`));
   if (p.ratings.length) {
