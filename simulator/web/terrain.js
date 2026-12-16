@@ -333,7 +333,9 @@ function skyline(scene, seed, biome, palette) {
         w, h / 6, w, snow ? SNOW : shade(palette.rock, .75 + j * .12));
     }
     if (i % 3) continue;
-    const x = 37 * Math.cos(a), y = 9 + 2 * n, z = 37 * Math.sin(a);
+    // Beyond the overview camera even at portrait zoom: a nearby cloud
+    // otherwise becomes an opaque white wall between the viewer and the dock.
+    const x = 82 * Math.cos(a), y = 20 + 2 * n, z = 82 * Math.sin(a);
     sky.box(x, y, z, 7 + n * 6, 1.15, 4, "#edf8ff");
     sky.box(x + 1, y + 1, z, 4 + n * 3, 1.6, 3.6, "#ffffff");
     sky.box(x - 1, y + 1.7, z, 3.6, 1.5, 3, "#ffffff");
@@ -839,9 +841,13 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     tiles.computeBoundingSphere();
   }
   const objects = craftedObjects(scene, changed);
+  let frameWharf = false;
   function overview() {
-    const distance = Math.max(39, Math.min(62, 39 / camera.aspect));
-    controls.target.set(0, 1.42, 0);
+    // Leave room above the chronicle for the wharf and around the western
+    // postbox for a full name tag, even with the inspector open.
+    const distance = Math.max(39, Math.min(62, (frameWharf ? 43 : 39) / camera.aspect));
+    if (frameWharf) controls.target.set(-.8, 1.15, 3.5);
+    else controls.target.set(0, 1.42, 0);
     camera.position.setFromSphericalCoords(distance, 1.08, .35).add(controls.target);
     controls.update();
     defaultView = true;
@@ -878,6 +884,11 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
   function update(frame, nextRegion, focusAgentId, live) {
     const {atlas} = frame, region = atlas.regions[nextRegion];
     const home = nextRegion === "home", places = home ? frame.places : {};
+    const wharf = home && Object.values(frame.objects).some(o =>
+      o.region === "home" && o.function === "ferry" && !o.removed && !o.carriedBy);
+    const reframe = defaultView && frameWharf !== wharf && regionId === nextRegion;
+    frameWharf = wharf;
+    if (reframe) overview();
     const advance = lastTurn != null && frame.turn > lastTurn;
     lastTurn = frame.turn;
     moving = !reduced.matches && !frame.paused;
