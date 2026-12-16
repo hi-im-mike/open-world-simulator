@@ -24,6 +24,9 @@ def record(a, agent, event, turn, origin):
     elif kind in ("claim_request", "choose_route") and a["people"][agent]["region"] == "home":
         a["people"][agent]["visiting"] = "feature:computer"
         visit("feature:computer", "Claimed a request" if kind == "claim_request" else "Planned a delivery")
+    elif kind == "review_needs":
+        a["people"][agent]["visiting"] = "feature:computer"
+        visit("feature:computer", "Checked seasonal demand")
     elif kind == "gather_supply":
         visit("place:pantry", "Collected a delivery")
     elif kind == "read_news":

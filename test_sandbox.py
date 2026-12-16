@@ -1,5 +1,6 @@
 from collections import Counter
 from contextlib import closing
+from copy import deepcopy
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -104,6 +105,47 @@ class SandboxTests(TestCase):
             self.assertEqual(live.read()["town"]["watch"], 1)
         with self.assertRaises(Refused):
             act(self.s, {"type": "town_watch", "watch": 2})
+
+    def test_idle_steward_can_prevent_shortages_without_fake_work_or_rewards(self):
+        a, t = self.a, self.t
+        t["requests"].clear()
+        for person in t["folk"].values():
+            person["scores"] = dict.fromkeys(townsfolk.NEEDS, 100)
+        self.assertFalse(sandbox.review(a, "juniper", 5))
+        for p in a["people"].values():
+            p["completed"] = list(a["regions"])
+        t["folk"]["Bea"]["scores"]["food"] = 51
+        steward = sorted(a["people"])[0]
+        action, = sandbox.review(a, steward, 5)
+        self.assertFalse(sandbox.review(a, steward, 0))
+        t["settings"]["board"] = False
+        self.assertFalse(sandbox.review(a, steward, 5))
+        t["settings"]["board"] = True
+        # An exchange can cover this forecast; its simulated use must not count.
+        a["inventions"] = [dict(id=1, stage="complete", region="home", kind="exchange", gain=10,
+                                need="food", uses=0, benefit=0, ratings=[])]
+        before = deepcopy(a)
+        self.assertEqual(townsfolk.anticipate(a), 0)
+        self.assertEqual(a, before)
+        a["inventions"] = []
+        sandbox.resolve(self.roster, a, {"energy": 5}, steward, action, 5)
+        row, = t["requests"]
+        self.assertEqual((row["person"], row["need"], row["due"]), ("Bea", "food", 2))
+        self.assertEqual(t["folk"], before["town"]["folk"])
+        self.assertEqual(t["stats"]["served"], 0)
+        self.assertEqual(t["watch"], 0)
+        t["requests"].clear()
+        with self.assertRaises(Refused):
+            sandbox.resolve(self.roster, a, {"energy": 5}, steward, action, 6)
+
+    def test_idle_countdown_is_live_only_and_stops_on_pause(self):
+        with closing(VillageLive(self.s, WORLD)) as live:
+            live.pub["settled"] = True
+            live.town_elapsed = 30
+            self.assertEqual(spectator_frame(live.read())["watchIn"], townsfolk.INTERVAL - 30)
+            live.status(paused=True)
+            self.assertNotIn("watchIn", spectator_frame(live.read()))
+            self.assertNotIn("watchIn", spectator_frame(self.s.frame(WORLD)))
 
     def test_real_cost_route_revalidation_and_storm(self):
         a = self.a

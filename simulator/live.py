@@ -321,6 +321,10 @@ class VillageLive:
                 frame["configuration"] = dashboard.configuration(frame["atlas"])
                 if "town" in frame["atlas"]:
                     frame["town"] = sandbox.dashboard(frame["atlas"], owner=True)
+                    if (self.pub["settled"] and not self.paused and sandbox.active(frame["atlas"])
+                            and autonomy.policy(frame["atlas"])["enabled"]):
+                        frame["watchIn"] = max(0, round((townsfolk.INTERVAL - self.town_elapsed)
+                                                       / frame["atlas"]["speed"]))
                 # Owner control state only; not in the Atlas map, agent API or public projection.
                 frame["whispers"] = self.data["shared"].get("whispers", {})
                 frame["whisperRevision"] = self.data["shared"].get("whisperRevision", 0)

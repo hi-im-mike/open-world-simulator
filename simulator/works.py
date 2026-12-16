@@ -51,7 +51,7 @@ def travel(a, agent, origin, dest, receipt):
     town = a["town"]
     agenda = town["agendas"][agent]
     if origin == dest:
-        place = {"read_news": "computer", "compose_site": "computer", "commission_site": "computer",
+        place = {"read_news": "computer", "review_needs": "computer", "compose_site": "computer", "commission_site": "computer",
                  "gather_supply": "pantry", "collect_project": "pantry", "deliver_supply": "household",
                  "serve_neighbor": "household", "write_guide": "library", "read_guide": "library",
                  "make_wish": "well"}.get(receipt["action"]["type"])

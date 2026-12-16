@@ -7,7 +7,7 @@ from .engine import Refused
 
 
 CONTROL = {"start_sandbox", "town_watch", "set_town", "publish_app"}
-STEPS = {"claim_request", "pass_board", "choose_route", "travel_delivery", "rest_delivery",
+STEPS = {"review_needs", "claim_request", "pass_board", "choose_route", "travel_delivery", "rest_delivery",
          "gather_supply", "recover_load", "deliver_supply", "serve_neighbor", "release_claim", "help_repair"}
 FIT = {"trail": "travel", "market": "food", "festival": "company", "shelter": "warmth", "stock": "repairs"}
 
@@ -222,6 +222,25 @@ def stock(a, supply):
     return a["town"]["meals"]
 
 
+def review(a, agent, energy):
+    """One rotating steward checks for preventable shortages between commitments."""
+    if not active(a) or not energy or not autonomy.policy(a)["enabled"]:
+        return []
+    t = a["town"]
+    if (not t["settings"]["board"] or not t["settings"]["needs"] or t["requests"]
+            or t.get("reviewed") == t["watch"] or inventions.active(a)):
+        return []
+    people = a["people"]
+    if (any(len(p["completed"]) != len(a["regions"]) for p in people.values())
+            or agent != sorted(people)[t["watch"] % len(people)]):
+        return []
+    p = people[agent]
+    if (p["region"] != "home" or p["offer"] or p["petition"] or p["mission"].get("trip")
+            or autonomy.current(p) or p.get("mind", {}).get("remaining")):
+        return []
+    return [{"type": "review_needs", "watch": t["watch"]}]
+
+
 def choices(a, agent, energy):
     t = a.get("town")
     if not t or not autonomy.policy(a)["enabled"]:
@@ -258,6 +277,8 @@ def choices(a, agent, energy):
 
 def describe(a, action):
     kind = action["type"]
+    if kind == "review_needs":
+        return "Check the town computer for shortages expected over the next season"
     if kind == "pass_board":
         return "Leave these requests to others and reconsider next watch"
     if kind == "choose_route":
@@ -299,8 +320,9 @@ def finish(a, row, action, turn):
 
 
 def resolve(roster, a, state, agent, action, turn):
+    menu = review if action["type"] == "review_needs" else choices
     if not any(json.dumps(action, sort_keys=True) == json.dumps(option, sort_keys=True)
-               for option in choices(a, agent, state["energy"])):
+               for option in menu(a, agent, state["energy"])):
         raise Refused("Service no longer available")
     t, p, kind = a["town"], a["people"][agent], action["type"]
     ag, row = t["agendas"][agent], request(t, action.get("id"))
@@ -310,7 +332,11 @@ def resolve(roster, a, state, agent, action, turn):
         row["rests"] += 1
     else:
         state["energy"] -= action.get("energy", 1)
-    if kind == "claim_request":
+    if kind == "review_needs":
+        t["reviewed"] = t["watch"]
+        count = townsfolk.anticipate(a)
+        text = f"Checked seasonal demand against local services. Advance requests on Mei’s board: {count}."
+    elif kind == "claim_request":
         ag.update(claim=row["id"], wait=f"Delivering #{row['id']} · {row['need']}")
         row.update(lead=agent, lease=t["watch"] + 3, cargo=row.get("cargo", 0), mode=None,
                    energy=0, rests=0, baseline=0, escorting=False)

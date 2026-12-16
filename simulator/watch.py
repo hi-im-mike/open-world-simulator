@@ -153,7 +153,7 @@ def spectator_frame(frame):
                 "remaining": mind["remaining"],
             }
     return {
-        **pick(frame, "format", "world", "turn", "paused", "settled", "order", "places", "maxEnergy", "agent"),
+        **pick(frame, "format", "world", "turn", "paused", "settled", "watchIn", "order", "places", "maxEnergy", "agent"),
         "atlas": view,
         **({"town": sandbox.dashboard(atlas, owner=False)} if "town" in atlas else {}),
         "analytics": frame.get("analytics", {}),

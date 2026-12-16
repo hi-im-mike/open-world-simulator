@@ -549,6 +549,8 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
             p = expedition["people"][agent]
             options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
             options = commons.apply_lessons(expedition, p, social.prefer(p, missions.prioritize(expedition, p, options)))
+        if not options and include_commons:
+            options = sandbox.review(expedition, agent, state["energy"])
         waiting = "Between plans" if expedition.get("life") else "Atlas complete · watching for new discoveries"
         return options, "" if options else waiting
     if state["energy"] == 0:

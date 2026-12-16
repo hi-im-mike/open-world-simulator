@@ -1,5 +1,6 @@
 """Millbrook households, seasons and service outages. Only recorded events advance time."""
 
+from copy import deepcopy
 from statistics import median
 
 from . import atlas, civic_apps, works
@@ -45,10 +46,13 @@ def wellbeing(town):
             "categories": {k: round(sum(f["scores"][k] for f in folk) / len(folk), 1) for k in NEEDS}}
 
 
-def post(town):
+def post(town, *, forecast=None):
     for name, person in town["folk"].items():
         for need, score in person["scores"].items():
-            if score >= 45:
+            if forecast is not None:
+                if (name, need) not in forecast:
+                    continue
+            elif score >= 45:
                 continue
             row = next((r for r in town["requests"] if r["person"] == name and r["need"] == need), None)
             damage = next((d for d in town["damage"] if d["person"] == name and need == "repairs"), None)
@@ -60,9 +64,33 @@ def post(town):
                        "delivered": 0, "lead": None, "attempts": 0}
                 town["requests"].append(row)
                 town["next"] += 1
+                if forecast:
+                    row["due"] = forecast[name, need]
             row.update(urgent=urgent, affected=damage["affected"] if damage else 1)
             if damage:
                 row.update(region=damage["region"], asset=damage["asset"])
+
+
+def anticipate(a):
+    """Review one season of consumption, allowing for existing buildings and their capacity.
+
+    No foreknowledge of storms, speculative rewards or updates to real ratings/stock.
+    Post at most three near-term shortages; only a real delivery can fulfill them.
+    """
+    town = a["town"]
+    projection = {"town": deepcopy(town), "inventions": deepcopy(works.built(a))}
+    future = projection["town"]
+    forecast = {}
+    for _ in range(SEASON):
+        future["watch"] += 1
+        consume(projection)
+        post(future)
+        for row in future["requests"]:
+            key = row["person"], row["need"]
+            if town["folk"][key[0]]["scores"][key[1]] <= 60 and len(forecast) < 3:
+                forecast.setdefault(key, future["watch"])
+    post(town, forecast=forecast)
+    return len(forecast)
 
 
 def storm(a):
@@ -101,6 +129,18 @@ def restore(town, a, row):
     town["stats"]["repairs"] += 1
 
 
+def consume(a):
+    town = a["town"]
+    now = town["watch"]
+    season = atlas.SEASONS[(now // SEASON) % 4]
+    for f in town["folk"].values():
+        decay = {"food": 5, "warmth": (9 if season == "Winter" else 3) - f["insulation"],
+                 "repairs": 2, "travel": 8 if now % SEASON == 1 else 2, "company": 4}
+        for need, loss in decay.items():
+            f["scores"][need] = max(0, f["scores"][need] - loss - int(f["preference"] == need))
+    works.household_use(a)
+
+
 def advance(a):
     town = a["town"]
     town["watch"] += 1
@@ -131,12 +171,8 @@ def advance(a):
         if i and f["home"] == "home" and not any(r["person"] == name for r in town["requests"]):
             if len(settlements) > 1:
                 f["home"] = settlements[1 + (i - 1) % (len(settlements) - 1)]
-        decay = {"food": 5, "warmth": (9 if season == "Winter" else 3) - f["insulation"],
-                 "repairs": 2, "travel": 8 if now % SEASON == 1 else 2, "company": 4}
-        for need, loss in decay.items():
-            f["scores"][need] = max(0, f["scores"][need] - loss - int(f["preference"] == need))
+    consume(a)
     damage = None
-    works.household_use(a)
     if town["settings"]["storms"] and now % (SEASON * 2) == SEASON:
         a["weather"] = "Snow" if season == "Winter" else "Rain"
         town["storm"] = True
