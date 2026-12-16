@@ -141,7 +141,9 @@ def canonical(design, function=None, *, limits=None):
     if function is not None and kind != function:
         raise DesignError(f"this request needs a {function}, not a {kind}")
     # Atlas blueprints have their own build pads and do not grant village verbs.
-    if kind not in FUNCTIONS and not (limits and kind in ("ferry", "mill", "exchange")):
+    if kind not in FUNCTIONS and not (limits and kind in (
+            "ferry", "mill", "exchange", "shelter", "waystation", "inn",
+            "road", "bridge", "lighthouse", "festival-hall")):
         raise DesignError(f"function must be one of {', '.join(FUNCTIONS)}")
     raw_parts = design.get("parts")
     if not isinstance(raw_parts, list) or not 1 <= len(raw_parts) <= MAX_PARTS:

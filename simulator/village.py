@@ -8,7 +8,7 @@ starts from a request or a finished step, so when every task is done the village
 import math
 
 from . import (atlas, autonomy, commons, computer, dashboard, designs, expeditions, inventions,
-               landmarks, missions, newsstand, social, transfers, whispers)
+               landmarks, missions, newsstand, sandbox, social, transfers, whispers, works)
 from .engine import Refused
 
 
@@ -69,6 +69,7 @@ def joined(shared, agent, profile, turn):
     if "atlas" in shared:
         atlas.join(shared["atlas"], agent, profile)
         missions.enroll(shared["atlas"], agent, profile)
+        sandbox.enroll(shared["atlas"], agent)
         landmarks.arrive(shared["atlas"], agent, profile["start"], turn)
         atlas.tick(shared["atlas"], turn, agent)
 
@@ -317,6 +318,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         expedition = shared["atlas"]
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
+        if architect and world["id"] == missions.WORLD and isinstance(kind, str) and kind in sandbox.CONTROL:
+            return sandbox.control(expedition, action, turn, chronos=replay and kind == "town_watch" or decision == "Chronos")
         if architect and kind == "start_missions" and world["id"] == missions.WORLD:
             return missions.start(roster, expedition, action, turn)
         if (architect and kind == "deliver_news" and world["id"] == missions.WORLD
@@ -355,6 +358,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
             result = missions.resolve(roster, expedition, states[agent], agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in newsstand.STEPS:
             result = newsstand.resolve(roster, expedition, agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in sandbox.STEPS:
+            result = sandbox.resolve(roster, expedition, states[agent], agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in autonomy.STEPS:
             result = autonomy.resolve(roster, expedition, states[agent], agent, move, turn)
         elif not architect and isinstance(kind, str) and kind in computer.STEPS:
@@ -370,7 +375,12 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         if note and move in choices:
             note.update(resolved=turn, outcome=result["text"], decision=decision)
         if not architect:
+            if sandbox.active(expedition):
+                expedition["town"]["clock"] += 1
+                works.travel(expedition, agent, origin, expedition["people"][agent]["region"], result)
             missions.observe(expedition, agent, move, turn)
+            if kind == "complete_survey":
+                sandbox.renew(expedition, agent, turn)
             social.record(expedition, agent, move, turn)
         landmarks.record(expedition, agent, result, turn, origin)
         return result
@@ -524,9 +534,12 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
     if "atlas" in shared:
         # Scheduling priority changes, but historical expedition commands remain legal on replay.
         expedition = shared["atlas"]
-        options = inventions.agenda(expedition, roster, agent, state["energy"])
+        on_delivery = expedition.get("town", {}).get("agendas", {}).get(agent, {}).get("claim")
+        options = (sandbox.choices(expedition, agent, state["energy"]) if on_delivery else
+                   inventions.agenda(expedition, roster, agent, state["energy"]))
         if not options and include_commons:
             options = (newsstand.choices(expedition, agent)
+                       or sandbox.choices(expedition, agent, state["energy"])
                        or commons.choices(expedition, agent, state["energy"])
                        or transfers.choices(expedition, agent, state["energy"])
                        or missions.choices(expedition, agent, state["energy"])
@@ -602,6 +615,11 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
 def describe(world, roster, shared, action, agent=None):
     """Short label for a proposal, for status panels and local model menus."""
     if "atlas" in shared:
+        a = shared["atlas"]
+        if (agent and sandbox.active(a) and "energy" in action and action.get("target") in a["regions"]):
+            hours, saved = works.duration(a, a["people"][agent]["region"], action["target"])
+            return (f"{action['type'].replace('_', ' ')} to {a['regions'][action['target']]['name']} · "
+                    f"{hours}h ({sum(saved.values())}h saved) · {action['energy']} energy")
         if action["type"] == "stay":
             return "stay here and wait for discoveries"
         if action["type"] == "revisit_region":
@@ -614,6 +632,8 @@ def describe(world, roster, shared, action, agent=None):
             return missions.describe(shared["atlas"], agent, action)
         if action["type"] in newsstand.STEPS:
             return newsstand.describe(shared["atlas"], action)
+        if action["type"] in sandbox.STEPS:
+            return sandbox.describe(shared["atlas"], action)
         if action["type"] in autonomy.STEPS:
             return autonomy.describe(shared["atlas"], action)
         if action["type"] in computer.STEPS:
@@ -698,7 +718,8 @@ def view(world, data, focus=None, pub=None):
     wanted = {n for e in journal for n in e["sources"]} | set(letter["sources"] if letter else ())
     return {
         "world": world["id"], "worldName": world["name"], "turn": data["turn"],
-        "minutes": data["turn"] * world["minutesPerTurn"], "recipient": world["recipient"], "post": world["post"],
+        "minutes": shared.get("atlas", {}).get("town", {}).get("clock", data["turn"]) * world["minutesPerTurn"],
+        "recipient": world["recipient"], "post": world["post"],
         "places": world["places"], "maxEnergy": MAX_ENERGY,
         "needs": {k: {"title": n["title"], "place": n["place"], "function": n["function"]}
                   for k, n in world["needs"].items()},

@@ -38,12 +38,15 @@ def current(p):
 
 def ready(a):
     return (policy(a)["enabled"] and not inventions.active(a)
+            and not any(ag.get("claim") for ag in a.get("town", {}).get("agendas", {}).values())
             and all(len(p["completed"]) == len(a["regions"]) and not p["offer"] and not p["petition"]
                     and not current(p) and not p.get("mind", {}).get("remaining") and not p.get("mission", {}).get("trip")
                     for p in a["people"].values()))
 
 
 def due(a, now):
+    if a.get("town", {}).get("settings", {}).get("sandbox"):
+        return False
     life = a.get("life", {})
     hours = policy(a)["hours"]
     return bool(hours and now >= life.get("started", 0) + hours * 3600 and ready(a))
@@ -133,6 +136,15 @@ def capabilities(a, agent):
                 available.append("lend")
             if config["invention"]:
                 available.append("admission")
+    if a.get("town", {}).get("settings", {}).get("sandbox"):
+        # A new title alone isn't a new plan. Rotate one recently used capability.
+        goals = p["mind"]["goals"]
+        if goals:
+            used = [s for s in goals[-1]["steps"] if s in available]
+            if used and len(available) > 2:
+                available.remove(used[goals[-1]["id"] % len(used)])
+            if "admission" in available and not {"gather", "teach"}.intersection(available):
+                available.remove("admission")
     return available
 
 
@@ -157,7 +169,7 @@ def default_plan(a, agent):
     ranked = sorted(DRIVES, key=lambda k: -mind["drives"][k])
     steps = [preferred[k] for k in ranked if preferred[k] in options][:2]
     if "admission" in steps and "gather" not in steps and "teach" not in steps:
-        steps.insert(0, "gather")
+        steps.insert(0, "gather" if "gather" in options else "teach")
     partners = peers(a, agent)
     partner = min(partners, key=lambda k: (a["people"][k]["gold"], k)) if partners else agent
     return {"title": " & ".join(s.title() for s in steps), "purpose": CAPABILITIES[steps[0]].capitalize() + ".",
@@ -383,6 +395,8 @@ def resolve(roster, a, state, agent, action, turn):
         plan = validate_plan(plan, capabilities(a, agent), peers(a, agent) or [agent])
         goal = {**plan, "id": turn, "chapter": a["life"]["number"], "progress": 0, "results": [],
                 "wage": a.get("wage", 4), "status": "working"}
+        if a.get("town", {}).get("settings", {}).get("sandbox"):
+            goal["until"] = a["town"]["watch"] + 4
         if PAIRED.intersection(plan["steps"]):
             goal["status"] = "invited"
         else:

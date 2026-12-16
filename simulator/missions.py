@@ -91,10 +91,12 @@ def impact_unit(method, amount):
     return unit.removesuffix("s") if amount == 1 else unit
 
 
-def begin(a):
+def begin(a, only=None):
     """Freeze outcomes only after everyone had an opportunity to test a pilot."""
     findings = a["people"]["juniper"]["mission"].setdefault("findings", {})
     for agent, p in a["people"].items():
+        if only and agent != only:
+            continue
         m = p["mission"]
         trial = m.pop("trial", None)
         if trial:
@@ -199,7 +201,8 @@ def choices(a, agent, energy):
     if m["responded"] or not policy.get("collaboration", True):
         return []
     # Wait until the other investigators have had a chance to open their trials.
-    if any("trial" not in other["mission"] and proposals(a, key)
+    if not a.get("town", {}).get("settings", {}).get("sandbox") and any(
+           "trial" not in other["mission"] and proposals(a, key)
            for key, other in a["people"].items() if "responded" in other["mission"]):
         return []
     options = []

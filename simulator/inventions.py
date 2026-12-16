@@ -3,7 +3,7 @@
 from collections import Counter, deque
 import json
 
-from . import atlas, designs, expeditions
+from . import atlas, designs, expeditions, works
 from .engine import Refused
 
 
@@ -85,6 +85,8 @@ def proposals(a, roster):
 
 def effect(a, action):
     region = a["regions"][action["region"]]["name"]
+    if "wood" in action:
+        return f"{region}: {works.benefit(action)}."
     if action["kind"] == "ferry":
         target = a["regions"][action["target"]]["name"]
         return f"Open a one-energy ferry route between {region} and {target}."
@@ -115,6 +117,8 @@ def agenda(a, roster, agent, energy):
         return []
     plan = active(a)
     if not plan:
+        if works.enabled(a):
+            return works.proposals(a, roster, agent)
         return proposals(a, roster)
     step = {"project": plan["id"]}
     if a["turn"] >= plan["deadline"]:
@@ -127,6 +131,15 @@ def agenda(a, roster, agent, energy):
     if stage == "collect":
         # The published page is the actual order book. Ship only its open lines.
         missing = needed(plan)
+        if "wood" in plan:
+            donors = {c["agent"] for c in plan["contributions"]}
+            if plan["kind"] in works.LANDMARKS and agent in donors and len(donors) == 1:
+                return []
+            if not p["inventory"].get("pine"):
+                # Dispatch a local load from the common lumberyard, not a free grant.
+                if a["regions"]["home"]["deposits"]["pine"]["stock"] <= 2:
+                    return []
+                return [{"type": "supply_project", **step, "material": "pine", "yard": True}]
         available = [{"type": "supply_project", **step, "material": key}
                      for key in missing if p["inventory"].get(key)]
         if available:
@@ -136,6 +149,8 @@ def agenda(a, roster, agent, energy):
             if all(len(other["completed"]) == len(a["regions"]) for other in a["people"].values()):
                 return [{"type": "expire_project", **step}]
     if stage == "build" and agent == plan["designer"]:
+        if "opens" in plan and a["town"]["clock"] < plan["opens"]:
+            return []
         goal = plan["region"] if "collected" in plan else "home"
         if p["region"] == goal:
             return [{"type": "build_project" if "collected" in plan else "collect_project", **step}]
@@ -202,11 +217,25 @@ def build(shared, plan, turn):
         "creator": plan["designer"], "revision": 1, "created": turn, "placed": turn, "state": {},
     }
     if kind == "ferry":
+        if "wood" in plan:
+            a["routes"] = [pair for pair in a["routes"] if set(pair) != {key, plan["target"]}]
         a["routes"].append([key, plan["target"]])
     elif kind == "mill":
         region["mill"] = oid
-    else:
+    elif kind == "exchange":
         region["exchange"] = oid
+    if "wood" in plan:
+        plan["finishedAt"] = a["town"]["clock"]
+        occupied = [p for p in works.built(a) if p["region"] == key]
+        obj = shared["objects"][oid]
+        obj.update(x=5.8 - 3 * (len(occupied) % 4), z=7.5 + 3 * (len(occupied) // 4))
+        if kind in works.TIERS:
+            region["tier"] = works.TIERS.index(kind) + 1
+            for old in occupied:
+                if old["kind"] in works.TIERS:
+                    old["retired"] = turn
+                    prior = shared["objects"].pop(old["object"])
+                    obj.update(x=prior["x"], z=prior["z"])
     for material, amount in plan["requires"].items():
         a["materials"][material]["demand"] += amount
         atlas.price(a, material)
@@ -227,9 +256,14 @@ def resolve(roster, shared, states, agent, action, turn):
     if kind == "propose_project":
         site, design = action["region"], action["kind"]
         title = f"{a['regions'][site]['name']} {design}"
+        supplies = {"pine": action["wood"]} if "wood" in action else RECIPES[design].copy()
         plan = {**action, "id": turn, "title": title, "proposer": agent, "stage": "design",
                 "effect": effect(a, action), "purpose": effect(a, action), "color": "#e3aa47",
-                "requires": RECIPES[design].copy(), "contributions": [], "deadline": turn + max(64, 24 * len(roster))}
+                "requires": supplies, "contributions": [], "deadline": turn + max(64, 24 * len(roster))}
+        if "wood" in action:
+            plan.update(startedAt=a["town"]["clock"], uses=0, saved=0, benefit=0, ratings=[])
+            if design in works.LANDMARKS:
+                plan.update(opens=plan["startedAt"] + 3 * 48, deadline=turn + 480)
         del plan["type"]
         a.setdefault("inventions", []).append(plan)
         text = f"Proposed {title}. {plan['effect']} Asked {roster[plan['designer']]['name']} to design it."
@@ -243,8 +277,16 @@ def resolve(roster, shared, states, agent, action, turn):
         text = f"Published a supply page for {plan['title']}: requesting {order}."
     elif kind == "supply_project":
         key = action["material"]
-        color = expeditions.take(p, key)
-        plan["contributions"].append({"turn": turn, "agent": agent, "material": key, "color": color})
+        if action.get("yard"):
+            a["regions"]["home"]["deposits"]["pine"]["stock"] -= 1
+            color = a["materials"]["pine"]["colors"][0]
+            atlas.price(a, "pine")
+        else:
+            color = expeditions.take(p, key)
+        contribution = {"turn": turn, "agent": agent, "material": key, "color": color}
+        if action.get("yard"):
+            contribution["yard"] = True
+        plan["contributions"].append(contribution)
         if not needed(plan):
             plan["stage"] = "build"
         text = f"Sent one {a['materials'][key]['name']} to {plan['title']} through the supply page."
@@ -264,7 +306,12 @@ def resolve(roster, shared, states, agent, action, turn):
         text = f"Completed {plan['title']}. {plan['effect']}"
     else:
         for c in plan["contributions"]:
-            expeditions.give(a["people"][c["agent"]], c["material"], c["color"])
+            if c.get("yard"):
+                pine = a["regions"]["home"]["deposits"]["pine"]
+                pine["stock"] = min(pine["capacity"], pine["stock"] + 1)
+                atlas.price(a, "pine")
+            else:
+                expeditions.give(a["people"][c["agent"]], c["material"], c["color"])
         plan.update(stage="expired", expired=turn)
         text = f"Closed {plan['title']} and returned all unused supplies."
     region = p["region"] if kind in ("travel_project", "rest_project", "collect_project") else plan["region"]

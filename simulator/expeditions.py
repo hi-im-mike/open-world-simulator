@@ -8,7 +8,7 @@ keep requesting a quotation or circling an already mapped island.
 from collections import deque
 import json
 
-from . import atlas, designs
+from . import atlas, designs, works
 from .engine import MAX_ENERGY, Refused
 
 
@@ -49,11 +49,12 @@ def frontier(a, p, agent):
 
 
 def travel_cost(a, here, dest):
+    storm = int(works.enabled(a) and a["town"]["storm"])
     if any(plan["kind"] == "ferry" and plan["stage"] == "complete"
            and {plan["region"], plan["target"]} == {here, dest} for plan in a.get("inventions", ())):
-        return 1
+        return 1 + storm
     polar = abs(a["regions"][dest]["lat"]) > 60
-    return 1 + int(polar) + int(a["weather"] in ("Snow", "Rain")) + int(
+    return 1 + storm + int(polar) + int(a["weather"] in ("Snow", "Rain")) + int(
         a["regions"][here]["lat"] != a["regions"][dest]["lat"])
 
 
@@ -91,6 +92,14 @@ def projects(a, p, agent, profile):
             continue
         use = {"material": key, "color": p["colors"][key]}
         pair = p["lots"][key].count(use["color"]) >= 2
+        if works.enabled(a):
+            # Reserve construction for actual demand. Never spend the expedition
+            # on decorative block stacks or duplicate lamps in a sandbox.
+            if (motive == "settle" and not r["settlement"] and pair
+                    and sum(bool(s["settlement"]) for s in a["regions"].values()) < len(a["town"]["folk"])
+                    and any(f["home"] == "home" for f in a["town"]["folk"].values())):
+                options.append({"type": "establish_settlement", **use})
+            continue
         if here not in p["projects"] and motive == "settle" and not r["settlement"] and pair:
             options.append({"type": "establish_settlement", **use})
         if here not in p["projects"] and "create" in profile["modify_world"] and pair and r.get("lamps", 0) < 12:
@@ -102,7 +111,7 @@ def projects(a, p, agent, profile):
             if len(r["blocks"].get(f"{x},{z}", [])) < 5:
                 options.append({"type": "place_block", "x": x, "z": z, **use})
                 break
-    return sorted(options, key=lambda o: o["type"] == "place_block")[:8]
+    return sorted(options, key=lambda o: o["type"] == "place_block")[:3 if works.enabled(a) else 8]
 
 
 def trading(a, p, agent):
@@ -184,6 +193,8 @@ def describe(a, action):
     if kind == "explore_region":
         target = a["regions"][action["target"]]
         return f"travel to {target['name']} · {action['energy']} energy"
+    if works.enabled(a) and kind == "establish_settlement":
+        return f"Spend 2 {mat} to house a Millbrook household at a new settlement"
     if kind == "share_discovery":
         return f"tell {action['target']} about {mat}"
     if kind == "consult_god":

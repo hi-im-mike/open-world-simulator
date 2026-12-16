@@ -115,7 +115,7 @@ def price(a, key):
 def tick(a, turn, agent):
     a["turn"] = turn
     social.fade(a, turn)
-    if turn % 48 == 0:
+    if turn % 48 == 0 and not a.get("town", {}).get("settings", {}).get("sandbox"):
         a["season"] = SEASONS[(turn // 48) % 4]
         a["weather"] = WEATHER[number(a["seed"], turn) % 4]
         for r in a["regions"].values():

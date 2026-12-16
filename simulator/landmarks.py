@@ -21,6 +21,11 @@ def record(a, agent, event, turn, origin):
         book[key] = {"created": turn, "material": action.get("material")}
         if not event.get("architect"):
             visit(key, "Founded settlement")
+    elif kind in ("claim_request", "choose_route") and a["people"][agent]["region"] == "home":
+        a["people"][agent]["visiting"] = "feature:computer"
+        visit("feature:computer", "Claimed a request" if kind == "claim_request" else "Planned a delivery")
+    elif kind == "gather_supply":
+        visit("place:pantry", "Collected a delivery")
     elif kind == "read_news":
         a["people"][agent]["visiting"] = "feature:computer"
         visit("feature:computer", "Read the Newsstand")
@@ -33,7 +38,7 @@ def record(a, agent, event, turn, origin):
     elif kind == "make_wish":
         a["people"][agent]["visiting"] = "feature:well"
         visit("feature:well", "Left one gold for a reader")
-    elif kind in ("explore_region", "travel_project", "return_home", "return_to_town", "field_trip"):
+    elif kind in ("explore_region", "travel_project", "return_home", "return_to_town", "field_trip", "travel_delivery"):
         if "town:" + region in book:
             visit("town:" + region, "Arrived in town")
         for plan in a.get("inventions", ()):

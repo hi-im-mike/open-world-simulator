@@ -6,7 +6,7 @@ from time import monotonic, time
 from uuid import uuid4
 
 from . import (analytics, atlas, autonomy, commons, computer, dashboard, designs, engine, inventions,
-               missions, newsstand, ollama, social, transfers, village, whispers)
+               missions, newsstand, ollama, sandbox, social, townsfolk, transfers, village, whispers)
 
 
 def menu(view):
@@ -218,6 +218,8 @@ class VillageLive:
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
         self.edition_job = None
         self.retry_news = 0
+        self.town_elapsed = 0
+        self.town_tick = monotonic()
         self.refresh()
         self.daily = None
         if "atlas" in self.data["shared"]:
@@ -303,6 +305,7 @@ class VillageLive:
                     paused = True
             if paused is not None and paused != self.paused:
                 self.paused = paused
+                self.town_tick = monotonic()
                 self.pending = None  # discard any late prediction, even across pause/resume
                 self.next_at = monotonic() + self.interval
             return {"protocol": "millbrook-live-1", "paused": self.paused, "world": self.world,
@@ -316,6 +319,8 @@ class VillageLive:
                 frame["analytics"] = self.report
                 frame["transactions"] = self.transactions
                 frame["configuration"] = dashboard.configuration(frame["atlas"])
+                if "town" in frame["atlas"]:
+                    frame["town"] = sandbox.dashboard(frame["atlas"], owner=True)
                 # Owner control state only; not in the Atlas map, agent API or public projection.
                 frame["whispers"] = self.data["shared"].get("whispers", {})
                 frame["whisperRevision"] = self.data["shared"].get("whisperRevision", 0)
@@ -376,8 +381,16 @@ class VillageLive:
             if not god:
                 task += social.context(p, choices)
                 if p.get("mission") and choices[0]["type"] in (
-                        "read_news", "choose_inquiry", "volunteer", "explore_region", "reflect"):
+                        "read_news", "choose_inquiry", "volunteer", "explore_region", "reflect", "claim_request"):
                     task += missions.context(a, agent)
+                if sandbox.active(a) and choices[0]["type"] in ("claim_request", "reflect", "help_repair", "choose_route"):
+                    town = a["town"]
+                    ag = town["agendas"][agent]
+                    task += (f" Watch {town['watch']}. Satisfaction: {townsfolk.wellbeing(town)['categories']}. "
+                             f"Recent service: {ag['recent'][-2:]}. Favor urgent needs and measurable improvement. "
+                             "Choose an affordable trip or freely decline work.")
+                    if ag.get("failed"):
+                        task += f" Request #{ag['failed']} failed previously. Try a different approach."
                 if choices[0]["type"] in ("inspect_material", "explore_region", "revisit_region"):
                     lessons = [commons.topic(a, b) for b in commons.studied(a, p)]
                     if lessons:
@@ -486,7 +499,25 @@ class VillageLive:
                 self.refresh()
                 self.pending = None
                 self.next_at = monotonic() + self.interval
-            if self.paused or self.refresh_news():
+            clock = monotonic()
+            town = self.data["shared"].get("atlas")
+            running = (town and sandbox.active(town) and autonomy.policy(town)["enabled"])
+            if running and not self.paused:
+                self.town_elapsed += (clock - self.town_tick) * town["speed"]
+            self.town_tick = clock
+            if self.paused:
+                return
+            if running and not self.pending and (self.town_elapsed >= townsfolk.INTERVAL or
+                    town["town"]["clock"] - town["town"]["watchStart"] >= 144):
+                # One recorded weather/needs transition, never a backlog on restart.
+                self.service.act(self.world, "juniper", {
+                    "id": f"watch-{self.data['turn']}", "version": self.data["turn"],
+                    "action": {"type": "town_watch", "watch": town["town"]["watch"] + 1},
+                }, decision="Chronos", architect=True)
+                self.town_elapsed = 0
+                self.refresh()
+                return
+            if self.refresh_news():
                 return
             now = monotonic()
             if self.pending is None:

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from . import computer
+from . import computer, sandbox
 from .definitions import unique_fields
 from .engine import Refused
 
@@ -94,7 +94,10 @@ def spectator_frame(frame):
     for plan in atlas.get("inventions", []):
         summary = pick(plan, "id", "kind", "region", "target", "title", "purpose", "effect", "color", "modules",
                        "proposer", "designer", "publisher", "stage", "requires", "deadline", "collected",
-                       "completed", "expired", "object")
+                       "completed", "expired", "object", "startedAt", "finishedAt", "opens", "retired",
+                       "need", "reason", "gain", "estimate", "uses", "saved", "benefit", "wood")
+        if "ratings" in plan:
+            summary["ratings"] = [pick(r, "person", "stars", "watch") for r in plan["ratings"]]
         summary["contributions"] = [pick(c, "agent", "material", "turn", "color") for c in plan["contributions"]]
         if "site" in plan:
             summary["site"] = pick(plan["site"], "headline", "body", "turn")
@@ -115,7 +118,7 @@ def spectator_frame(frame):
                          for wish in containers.get("feature:well", [])],
     }
     view["regions"] = {
-        key: {**pick(r, "name", "seed", "biome", "lat", "lon", "discovered", "settlement", "blocks"),
+        key: {**pick(r, "name", "seed", "biome", "lat", "lon", "discovered", "settlement", "blocks", "tier"),
               "deposits": r["deposits"] if r["discovered"] is not None else {}}
         for key, r in atlas["regions"].items()
     }
@@ -152,6 +155,7 @@ def spectator_frame(frame):
     return {
         **pick(frame, "format", "world", "turn", "paused", "settled", "order", "places", "maxEnergy", "agent"),
         "atlas": view,
+        **({"town": sandbox.dashboard(atlas, owner=False)} if "town" in atlas else {}),
         "analytics": frame.get("analytics", {}),
         "activities": {agent: [pick(item, "type", "turn", "count", "example") for item in items]
                        for agent, items in frame.get("activities", {}).items()},
@@ -162,7 +166,7 @@ def spectator_frame(frame):
         "objects": {key: pick(obj, "id", "revision", "region", "place", "carriedBy", "x", "z", "rotation",
                               "size", "design", "mesh", "name", "function", "creator", "created", "material")
                     for key, obj in frame["objects"].items() if not obj.get("removed")},
-        "journal": [{**pick(event, "version", "agent", "text", "region", "decision"),
+        "journal": [{**pick(event, "version", "agent", "text", "region", "decision", "hours", "savedHours"),
                      **({"article": article(event["article"])} if event.get("article") else {}),
                      "action": {"type": event["action"]["type"]}} for event in frame["journal"]],
     }

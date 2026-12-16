@@ -152,13 +152,45 @@ def _exchange(paint, accents, modules):
                             cargo=(1.25, 0, .38), finial=(-.96, 2.54, -.78))
 
 
+def _civic(kind, paint, accent):
+    if kind == "lighthouse":
+        return [_cone("tower", .73, .43, 2.1, [0, 1.05, 0], LINEN),
+                _cylinder("stripe", .64, .33, [0, .99, 0], paint),
+                _cylinder("gallery", .65, .14, [0, 2.08, 0], TIMBER),
+                _cylinder("lens", .39, .53, [0, 2.4, 0], BRASS),
+                _cone("cap", .57, .04, .37, [0, 2.82, 0], paint)]
+    if kind in ("road", "bridge"):
+        parts = [_box("deck", [3, .16, 1.12], [0, .12, 0], accent)]
+        for i in range(7):
+            parts.append(_box(f"plank-{i}", [.36, .1, 1.15], [i * .42 - 1.26, .2, 0], WOOD))
+        if kind == "bridge":
+            for i, z in enumerate((-.51, .51)):
+                for j, x in enumerate((-1.25, 1.25)):
+                    parts.append(_box(f"post-{i}-{j}", [.12, .76, .12], [x, .38, z], TIMBER))
+                parts.append(_box(f"rail-{i}", [2.8, .12, .1], [0, .72, z], paint))
+        return parts
+    height = {"shelter": .95, "waystation": 1.35, "inn": 2.05, "festival-hall": 1.7}[kind]
+    parts = [_box("walls", [2.3, height, 1.48], [0, height / 2, 0], LINEN),
+             _box("door", [.49, .79, .12], [0, .39, .75], TIMBER)]
+    for i, x in enumerate((-.67, .67)):
+        parts.append(_box(f"roof-{i}", [1.55, .18, 1.8], [x, height + .21, 0], paint,
+                          [0, 0, 23 if not i else -23]))
+        parts.append(_box(f"window-{i}", [.39, .39, .12], [x, height - .39, .74], BRASS))
+    if kind != "shelter":
+        parts.append(_box("awning", [1.36, .13, .55], [0, .91, .92], accent))
+    if kind == "festival-hall":
+        parts.append(_sphere("crest", .22, [0, 1.38, .78], CORAL))
+    return parts
+
+
 def design(project):
     """Give contributors paint slots in arrival order, even on the bare hull or building."""
     kind = project["kind"]
-    build = {"ferry": _ferry, "mill": _mill, "exchange": _exchange}[kind]
+    build = {"ferry": _ferry, "mill": _mill, "exchange": _exchange}.get(kind)
     accents = [CORAL, TEAL, BRASS, TEAL, CORAL]
     for i, contribution in enumerate(project["contributions"][:len(accents)]):
         accents[i] = contribution["color"]
-    parts = build(project["color"], accents, project["modules"][:3])
+    parts = (build(project["color"], accents, project["modules"][:3]) if build
+             else _civic(kind, project["color"], accents[0]))
     return designs.canonical({"name": project["title"], "function": kind, "parts": parts},
                              limits=(3.2, 3.2, 2.2))
