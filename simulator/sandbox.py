@@ -2,7 +2,7 @@
 
 import json
 
-from . import atlas, autonomy, civic_apps, expeditions, missions, townsfolk, works
+from . import atlas, autonomy, civic_apps, expeditions, inventions, missions, townsfolk, works
 from .engine import Refused
 
 
@@ -101,6 +101,8 @@ def control(a, action, turn, *, chronos=False):
         if (set(action) != {"type", "feature", "enabled"} or type(action["enabled"]) is not bool
                 or not isinstance(key, str) or key not in t["settings"]):
             raise Refused("Unknown town setting")
+        if key == "sandbox" and not action["enabled"] and (inventions.active(a) or t["damage"]):
+            raise Refused("Finish active construction and storm repairs before returning to chapters")
         t["settings"][key] = action["enabled"]
         if key == "storms" and not action["enabled"]:
             t["storm"] = False

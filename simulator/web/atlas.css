@@ -391,8 +391,8 @@ summary svg { color: var(--gold) }
 summary::after { content: ""; border: solid var(--muted); border-width: 0 2px 2px 0; width: 6px; height: 6px; margin: 0 5px 0 auto; transform: rotate(45deg) }
 details[open] summary::after { transform: rotate(225deg) }
 form { display: grid; gap: 14px; padding: 0 0 18px; grid-template-columns: minmax(0, 1fr) }
-form label, form p, #newsstand label { color: #bbced0; font-size: 13px }
-form input, form select, textarea, #newsstand :is(input, select) {
+form label, form p, #newsstand label, #civic-apps label { color: #bbced0; font-size: 13px }
+form input, form select, textarea, #newsstand :is(input, select), #civic-apps select {
   display: block;
   font: 14px system-ui, sans-serif;
   width: 100%;
@@ -418,6 +418,20 @@ dialog > .line { position: sticky; top: 0; background: #1d343f; padding: 20px 0 
 #dashboard > .line { background: #132832; padding-bottom: 16px }
 #dashboard h2 { margin-top: 4px }
 #dashboard .tabs { flex-wrap: wrap }
+#town, #town-switches, #civic-apps, .town-stack { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere }
+#town, #town-switches { padding-top: 18px }
+#town .town-stat { display: grid; gap: 6px; border-top: 2px solid var(--mint) }
+#town .town-stat strong { color: var(--paper); font-size: 26px; font-variant-numeric: tabular-nums }
+#town meter { width: 100%; height: 12px; accent-color: var(--mint) }
+#town meter::-webkit-meter-optimum-value { background: var(--mint) }
+#town .town-alert, #civic-apps .town-alert { color: var(--gold) }
+#civic-apps { border-bottom: 1px solid var(--rule); padding-bottom: 14px }
+#civic-apps .fields { flex-wrap: wrap }
+#civic-apps .line { flex-wrap: wrap }
+#civic-apps .app-author { white-space: nowrap }
+#civic-apps label { flex: 1 1 160px; min-width: 0 }
+#civic-apps .requests { max-height: 42dvh; overflow: auto; align-items: start; padding-right: 5px }
+#civic-apps .ledger-row { gap: 7px; min-width: 0 }
 #life { display: grid; gap: 12px; padding-top: 18px }
 #analytics { display: grid; gap: 14px; padding-top: 18px }
 #computer, #press-kit { display: grid; gap: 12px; padding-top: 18px; overflow-wrap: anywhere }

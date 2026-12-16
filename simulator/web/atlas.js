@@ -26,6 +26,7 @@ function el(tag, text = "", cls = "") {
 }
 
 function icon(id) {
+  if (["shelter", "waystation", "inn", "festival-hall", "bridge", "road", "lighthouse"].includes(id)) id = "flag";
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS(svg.namespaceURI, "use");
   use.setAttribute("href", `#i-${id}`);
@@ -59,6 +60,7 @@ function swatch(color) {
 
 const name = id => frame.agents[id]?.name ?? id;
 const place = id => atlas.regions[id]?.name ?? id;
+const tier = r => ["", "Shelter · Tier 1", "Waystation · Tier 2", "Inn · Tier 3"][r.tier ?? 0];
 const material = id => atlas.materials[id]?.name ?? id;
 const divider = title => el("h3", title, "divider");
 const note = text => el("p", text, "muted");
@@ -218,7 +220,8 @@ function landmarks(area) {
     if (o.region !== area || o.removed) continue;
     const plan = plans.find(p => p.object === o.id);
     const stored = o.function === "exchange" ? atlas.market.filter(s => s.region === area) : [];
-    add(`object:${o.id}`, o.name ?? o.design.name, o.function === "lamp" ? "Beacon" : o.function,
+    const kind = ["shelter", "waystation", "inn"].includes(o.function) ? tier(r) : o.function;
+    add(`object:${o.id}`, o.name ?? o.design.name, o.function === "lamp" ? "Beacon" : kind,
       plan?.effect ?? "A lit beacon for returning expeditions.", o.x, Math.min(o.z, 5), {o, plan, stored});
   }
   for (const [key, colors] of Object.entries(r.blocks)) {
@@ -322,6 +325,7 @@ function renderLandmark() {
     divider("Last recorded visit"), el("p", visitLabel(item)));
   if (o) info.append(note(`Built by ${name(o.creator)} · Turn ${o.created} · ${o.size.join(" × ")} m`));
   if (plan?.kind === "ferry" && o) info.append(manifest(plan));
+  if (plan?.wood && o) info.append(projectImpact(plan));
   if (entry?.created) info.append(note(`Established turn ${entry.created}`));
   if (colors) {
     info.append(divider("Layers · base to top"));
@@ -413,7 +417,7 @@ function createChart(host) {
       ctx.beginPath();
       ctx.arc(x, y, 54, 0, 2 * Math.PI);
       ctx.fill();
-      marker(x, y, button(r.name, () => visit(id), "marker"), id === region);
+      marker(x, y, button(r.name + (r.tier ? ` · ${tier(r)}` : ""), () => visit(id), "marker"), id === region);
     }
   }
   function local() {
@@ -461,7 +465,7 @@ function createChart(host) {
       for (let i = 0; i < 6; i++) ctx.fillRect(451 + i * 8, 322 - i * 10, 98 - i * 16, 10);
     }
     for (const [id, item] of landmarks(region)) {
-      const btn = button("", () => openLandmark(id), "marker landmark-pin",
+      const btn = button(["shelter", "waystation", "inn"].includes(item.o?.function) ? tier(r) : "", () => openLandmark(id), "marker landmark-pin",
         item.plan && item.o ? item.plan.kind : item.colors ? "block" : "flag");
       btn.setAttribute("aria-label", item.title);
       marker(...point(item.x, item.z), attachPeek(btn, id), false);
@@ -570,7 +574,7 @@ function openDirectory() {
   $("#regions").replaceChildren(...regions.map(([id, r]) => {
     const row = button("", () => visit(id), "region", r.settlement ? "flag" : "local");
     const caption = el("span", r.name);
-    caption.append(el("small", `${r.biome} · ${coordinates(r)}`));
+    caption.append(el("small", `${r.biome} · ${coordinates(r)}${r.tier ? ` · ${tier(r)}` : ""}`));
     row.append(caption, el("small", r.discovered == null ? "Uncharted" : `Turn ${r.discovered}`), icon("right"));
     pressed(row, id === region);
     return row;
@@ -798,6 +802,18 @@ function manifest(plan) {
   return list;
 }
 
+function projectImpact(p) {
+  const level = ["shelter", "waystation", "inn"].indexOf(p.kind) + 1;
+  const stats = group("ledger-row", el("small", `${level ? tier({tier: level}) : p.kind} · ${p.retired ? "Upgraded" : p.stage}`));
+  if (p.opens) stats.append(note(`Three-day build · ${Math.min(72, Math.floor(((p.finishedAt ?? frame.town?.clock ?? p.startedAt) - p.startedAt) / 2))}/72h · ${new Set(p.contributions.map(c => c.agent)).size} suppliers`));
+  stats.append(note(`${p.uses} uses · ${p.saved}h saved · +${p.benefit} ${p.need}`));
+  if (p.ratings.length) {
+    const latest = new Map(p.ratings.map(r => [r.person, r.stars]));
+    stats.append(el("small", `Latest ratings · ${[...latest].slice(-3).map(([person, stars]) => `${person} ${stars}/5`).join(" · ")}`));
+  }
+  return stats;
+}
+
 function projectCard(p) {
   const card = el("article", "", "project-card");
   const title = group("project-title", icon(p.kind), el("h3", p.title));
@@ -805,6 +821,7 @@ function projectCard(p) {
   const donors = new Set(p.contributions.map(c => c.agent));
   if (donors.size) card.append(group("suppliers", el("small", "Suppliers"), ...[...donors].map(participant)));
   card.append(group("project-effect", swatch(p.color), el("p", `Effect · ${p.effect}`)));
+  if (p.wood) card.append(projectImpact(p));
   if (p.kind === "ferry" && p.object) card.append(manifest(p));
   if (p.site) {
     const link = el("a", "Open supply site", "site-link");
@@ -1037,6 +1054,7 @@ function regionPanel() {
     note(`${r.biome} · ${coordinates(r)} · ${r.discovered == null ? "Uncharted" : `Discovered turn ${r.discovered}`}`));
   if (town) details.append(group("summary",
     group("line heading", swatch(town.color), el("strong", town.name)), note(`Founded by ${name(town.founder)}`)));
+  if (r.tier) details.append(note(`Lodging · ${tier(r)}`));
   const residents = here();
   if (residents.length) details.append(group("chips", ...residents.map(id => button(name(id), () => select(id), "", "agents"))));
   const features = landmarks(region);
@@ -1371,6 +1389,10 @@ function renderLife() {
   $("#chapter-status").textContent = life ?
     `Began on turn ${number(life.turn)} · ${frame.settled ? "Between chapters" : "Live plans and agreements"} · Recent memories and outcomes` :
     "Residents gather evidence on the first survey. After mapping the world they revisit places, run trials and decide whether to volunteer.";
+  if (frame.town?.active) {
+    $("#chapter").textContent = `Independent goals · Watch ${frame.town.watch}`;
+    $("#chapter-status").textContent = "Requests and personal goals run independently. Chapters summarize activity without holding up the town.";
+  }
   const plans = $("#plans");
   plans.replaceChildren();
   for (const id of frame.order) {
@@ -1378,6 +1400,8 @@ function renderLife() {
     const card = group("summary resident", group("person-info", portrait(id),
       group("", el("h3", name(id)), note(frame.agents[id].role), feeling(id))));
     card.id = `plan-${id}`;
+    const agenda = frame.town?.agendas[id];
+    if (agenda) card.append(note(`${agenda.wait} · ${agenda.served} fulfilled · ${agenda.hours ?? 0}h travelled · ${agenda.saved ?? 0}h saved`));
     const mission = atlas.people[id].mission;
     if (mission) renderMission(card, mission);
     else card.append(note(frame.agents[id].goal));
@@ -1444,6 +1468,17 @@ function renderConfiguration() {
   const config = frame.configuration;
   if (!config) return;
   const settings = config.autonomy;
+  const switches = $("#town-switches");
+  switches.hidden = !frame.town;
+  if (frame.town) {
+    switches.replaceChildren(el("h3", "Town systems"), note("Turning off sandbox restores chapter scheduling. Accepted deliveries can finish. Turning off an app withdraws its public view."));
+    const labels = {sandbox: "Sandbox", needs: "Household needs", storms: "Severe weather", board: "Request board", routes: "Route planner"};
+    for (const [feature, enabled] of Object.entries(frame.town.settings)) {
+      switches.append(group("line", el("strong", labels[feature]), button(enabled ? "Turn off" : "Turn on", () => {
+        if (confirm(`${enabled ? "Disable" : "Enable"} ${labels[feature]}?`)) command("architect", {type: "set_town", feature, enabled: !enabled});
+      }, "secondary")));
+    }
+  }
   if (policyVersion !== JSON.stringify(settings)) {
     for (const [key, value] of Object.entries(settings)) {
       const field = autonomy.elements.namedItem(key);
@@ -1454,6 +1489,7 @@ function renderConfiguration() {
   }
   $("#begin-chapter").disabled = !config.chapterReady || !frame.settled || busy;
   $("#chapter-timing").textContent = !settings.enabled ? "Personal goals are on hold." :
+    frame.town?.active ? "Independent scheduling is on. One watch is three simulated days or 20 active minutes at 1×, whichever comes first." :
     !frame.settled ? "Finish the current work before opening a chapter." :
     !settings.hours ? "Manual start only." : atlas.life ?
     `Next chapter eligible ${new Date((atlas.life.started + settings.hours * 3600) * 1000)
@@ -1564,7 +1600,167 @@ function renderNewsstand() {
 }
 $("#news-query").oninput = $("#news-reader").onchange = renderNewsstand;
 
+function renderTown() {
+  const t = frame.town, h = t.health, s = t.stats, root = $("#town");
+  const works = (atlas.inventions ?? []).filter(p => p.wood);
+  const metric = (title, value, caption) => group("summary town-stat", el("small", title), el("strong", value), note(caption));
+  const due = t.due ? `${Math.round(100 * t.onTime / t.due)}%` : "—";
+  root.replaceChildren(group("line", el("h3", `Millbrook · Day ${Math.floor(t.clock / 48) + 1}`),
+    el("small", `Watch ${t.watch} · ${t.storm ? "Severe storm" : atlas.weather}`)),
+    group("analytics-grid",
+      metric("Town wellbeing", `${h.score} / 100`, `${t.people} townsfolk · ${h.critical} with a need below 25`),
+      metric("Requests on time", due, `${t.onTime} of ${t.due} due this season · ${t.service.late} overdue`),
+      metric("Requests fulfilled", s.served, `${t.open} outstanding · ${s.claims} claims · ${s.reopened} reopened`),
+      metric("Public works", `${works.filter(p => p.completed).length} / ${works.length}`, "Completed / started"),
+      metric("Travel time saved", `${s.saved}h`, `${s.hours}h travelled · same trips without improvements: ${s.hours + s.saved}h`),
+      metric("Storm recovery", `${s.storms} storms`, `${s.repairs} repairs · ${s.outageWatches} watches lost to resolved outages`)),
+    note(`Wellbeing averages all five needs for every townsperson. Lowest: ${place(h.lowest)} (${h.places[h.lowest]}). Elves ${h.communities.Elf} · Humans ${h.communities.Human}.`),
+    note(`Recent watch scores · ${t.trend.slice(-8).join(" → ")}`));
+  for (const d of t.damage) root.append(el("strong", `${d.asset} out of service at ${place(d.region)} since watch ${d.watch}`, "town-alert"));
+  const needs = group("analytics-grid");
+  for (const [key, value] of Object.entries(h.categories)) {
+    const bar = el("meter");
+    bar.max = 100;
+    bar.value = value;
+    bar.setAttribute("aria-label", key);
+    needs.append(group("summary", group("line", el("strong", key), el("small", value)), bar));
+  }
+  root.append(needs, note(`Median wait: ${t.service.wait ?? "—"} watches · ${t.service.stars ?? "—"}/5 after follow-up. Latest 96 deliveries.`));
+  if (t.seasons.length) root.append(note(`Past seasons · on time / due: ${t.seasons.slice(-4).map(r => `${r.onTime}/${r.due}`).join(" · ")}`));
+  for (const [key, app] of Object.entries(t.apps)) {
+    root.append(button(`${app.title} →`, () => openDashboard(key), "secondary"));
+  }
+  if (works.length) root.append(el("h3", "Expected vs. measured benefits"));
+  const list = group("analytics-grid");
+  for (const p of works.reverse()) {
+    list.append(group("summary resident", el("strong", p.title), note(p.effect), projectImpact(p),
+      button("Inspect project", () => { dashboard.close(); show("projects", p.id); })));
+  }
+  root.append(list);
+}
+
+const appFilters = {};
+function filterField(key, label, options, refresh) {
+  const select = el("select");
+  select.append(...options.map(([value, text]) => new Option(text, value)));
+  if (options.some(o => o[0] === appFilters[key])) select.value = appFilters[key];
+  appFilters[key] = select.value;
+  select.onchange = () => { appFilters[key] = select.value; refresh(); };
+  const field = el("label", label);
+  field.append(select);
+  return field;
+}
+
+function renderBoard(root, t) {
+  const list = group("requests analytics-grid");
+  const rows = [...t.requests, ...t.history.slice().reverse()];
+  function refreshBoard() {
+    list.replaceChildren();
+    for (const r of rows) {
+      if (appFilters.urgency === "urgent" && (!r.urgent || r.finished != null)) continue;
+      if (appFilters.urgency === "open" && r.finished != null) continue;
+      if (appFilters.urgency === "done" && r.finished == null) continue;
+      if (appFilters.region && appFilters.region !== r.region) continue;
+      if (appFilters.supply && appFilters.supply !== (r.supply ?? "service")) continue;
+      const done = r.finished != null;
+      const state = done ? (r.finished <= r.due ? "On time" : "Late") : r.urgent ? "Urgent" : "Open";
+      const card = group("ledger-row", el("small", `#${r.id} · ${state} · ${place(r.region)}`, !done && r.urgent ? "town-alert" : ""),
+        el("strong", `${r.person} · ${r.asset ?? r.need}`),
+        note(`${r.lead ? name(r.lead) : "Unclaimed"}${r.helper ? ` + ${name(r.helper)}` : ""} · due watch ${r.due}`));
+      if (r.supply) card.append(note(`${r.delivered}/${r.quantity} ${r.supply} delivered`));
+      if (r.destination) card.append(note(`To ${place(r.destination)}`));
+      if (done) card.append(el("small", `+${r.gain} ${r.need} · ${r.rating ? `${r.rating}/5` : "Awaiting follow-up"}`));
+      list.append(card);
+    }
+    if (!list.childElementCount) list.append(note("No matching requests."));
+  }
+  root.append(group("fields",
+    filterField("urgency", "Requests", [["", "All"], ["open", "Outstanding"], ["urgent", "Urgent"], ["done", "Fulfilled"]], refreshBoard),
+    filterField("region", "Destination", [["", "Everywhere"], ...[...new Set(rows.map(r => r.region))].map(k => [k, place(k)])], refreshBoard),
+    filterField("supply", "Supply", [["", "Any"], ["meal", "Meals"], ["pine", "Pine"], ["service", "Service only"]], refreshBoard)), list);
+  refreshBoard();
+}
+
+// Local read-only route comparisons over the same directed, surveyed edges as Frostlight.
+function itinerary(network, origin, target, metric) {
+  const queue = [{at: origin, steps: [], energy: 0, hours: 0, hops: 0}], seen = new Set();
+  while (queue.length) {
+    queue.sort((a, b) => a[metric] - b[metric]);
+    const current = queue.shift();
+    if (current.at === target) return current;
+    if (seen.has(current.at)) continue;
+    seen.add(current.at);
+    for (const [from, to, energy, hours] of network) {
+      if (from !== current.at || seen.has(to)) continue;
+      queue.push({at: to, energy: current.energy + energy, hours: current.hours + hours,
+        steps: [...current.steps, to], hops: current.hops + 1});
+    }
+  }
+}
+
+function renderRoutes(root, t) {
+  const result = group("analytics-grid");
+  const places = [...new Set(["home", ...t.network.map(edge => edge[0])])].map(k => [k, place(k)]);
+  function refreshRoutes() {
+    result.replaceChildren();
+    for (const [metric, label] of [["hops", "Fewest legs"], ["energy", "Least energy"], ["hours", "Fastest"]]) {
+      const first = itinerary(t.network, appFilters.from, appFilters.pickup || appFilters.to, metric);
+      const second = itinerary(t.network, appFilters.pickup || appFilters.to, appFilters.to, metric);
+      if (!first || !second) return result.replaceChildren(note("No open surveyed route."));
+      result.append(group("ledger-row", el("small", label), el("strong", `${first.hours + second.hours}h · ${first.energy + second.energy} energy`),
+        note([appFilters.from, ...first.steps, ...second.steps].map(place).join(" → "))));
+    }
+  }
+  const s = t.stats;
+  root.append(note(`${s.searches} searches · ${s.adopted} energy-saving choices · ${s.routed} completed · ${s.rests} rests · ${s.failed} interrupted`),
+    note(`${s.energy} energy spent on routed trips vs. ${s.baseline} estimated at departure by fewest legs. Weather can change.`));
+  if (places.length < 2) return root.append(note("Waiting for a second surveyed place."));
+  if (!appFilters.to) appFilters.to = places[1][0];
+  root.append(group("fields", filterField("from", "From", places, refreshRoutes),
+    filterField("pickup", "Pickup", [["", "No pickup"], ...places], refreshRoutes),
+    filterField("to", "Destination", places, refreshRoutes)), result);
+  refreshRoutes();
+}
+
+function renderApps(page) {
+  const t = frame.town, root = $("#civic-apps");
+  root.hidden = !t || !Object.keys(t.apps).length;
+  if (root.hidden) return root.replaceChildren();
+  const stamp = `${frame.turn}:${page}`;
+  if (root.dataset.stamp === stamp) return;
+  root.dataset.stamp = stamp;
+  root.replaceChildren();
+  for (const [key, app] of Object.entries(t.apps)) {
+    if (page !== "computer" && key !== page) continue;
+    const box = group("summary town-stack", group("line", el("h3", app.title), el("small", name(app.author), "app-author")), note(app.access));
+    if (canControl) {
+      const publish = !app.published;
+      const review = button(publish ? "Approve & publish" : "Withdraw public view", () => {
+        if (confirm(`${review.textContent} · ${app.title} (${app.version})?`)) {
+          command("architect", {type: "publish_app", app: key, version: app.version, publish});
+        }
+      }, "secondary");
+      review.disabled = !t.settings[key];
+      box.append(group("line", note(`${app.version} · ${!t.settings[key] ? "Off" : app.published ? "Public" : "In-world only"}`), review));
+    }
+    if (page === "computer") box.append(button("Open app →", () => openDashboard(key)));
+    else {
+      box.append(button("← Town computer", () => openDashboard("computer")));
+      if (key === "board") renderBoard(box, t);
+      else renderRoutes(box, t);
+    }
+    root.append(box);
+  }
+}
+
 function renderComputer() {
+  renderApps(dashboardPage);
+  for (const child of $("#computer").children) {
+    if (child.id !== "civic-apps" && child.id !== "computer-result") {
+      child.hidden = dashboardPage !== "computer" || (child.id === "press-kit" && !canControl);
+    }
+  }
+  if (dashboardPage !== "computer") return;
   renderNewsstand();
   const list = $("#editions");
   list.replaceChildren();
@@ -1600,7 +1796,9 @@ function renderDashboard() {
   $("#dashboard-turn").textContent = `${$("#state").textContent} · Turn ${number(frame.turn)} · ${atlas.season}`;
   const pending = canControl && (atlas.sites ?? []).filter(s => s.status === "pending").length;
   $("#computer-tab").textContent = pending ? `Computer (${pending})` : "Computer";
-  if (dashboardPage === "computer") return renderComputer();
+  if (dashboardPage === "town") return renderTown();
+  if (["board", "routes"].includes(dashboardPage) && !frame.town?.apps[dashboardPage]) return openDashboard("computer");
+  if (["computer", "board", "routes"].includes(dashboardPage)) return renderComputer();
   if (dashboardPage === "config") return renderConfiguration();
   if (dashboardPage === "life") return renderLife();
   if (dashboardPage === "analytics") return renderAnalytics($("#analytics"), frame.analytics, name);
@@ -1619,11 +1817,13 @@ function openDashboard(page = "overview") {
   if (!live || !frame) return;
   hover(null);
   const pages = ["overview", "life", "analytics", "computer", "transactions"];
+  if (frame.town) pages.push("town");
   if (canControl) pages.push("config");
-  dashboardPage = pages.includes(page) ? page : "overview";
+  dashboardPage = pages.includes(page) || ["board", "routes"].includes(page) && frame.town?.apps[page] ? page : "overview";
   for (const key of pages) {
-    $(key === "config" ? "#configuration" : `#${key}`).hidden = key !== dashboardPage;
-    pressed($(`#${key}-tab`), key === dashboardPage);
+    const current = key === dashboardPage || (key === "computer" && ["board", "routes"].includes(dashboardPage));
+    $(key === "config" ? "#configuration" : `#${key}`).hidden = !current;
+    pressed($(`#${key}-tab`), current);
   }
   renderDashboard();
   if (!dashboard.open) dashboard.showModal();
@@ -1639,6 +1839,7 @@ $("#dashboard-well").onclick = () => openCommons("well");
 $("#dashboard-open").onclick = $("#overview-tab").onclick = () => openDashboard();
 $("#transactions-tab").onclick = () => openDashboard("transactions");
 $("#life-tab").onclick = () => openDashboard("life");
+$("#town-tab").onclick = () => openDashboard("town");
 $("#analytics-tab").onclick = () => openDashboard("analytics");
 $("#computer-tab").onclick = () => openDashboard("computer");
 $("#dashboard-close").onclick = () => dashboard.close();
@@ -1720,7 +1921,8 @@ function draw(next, playing, speed) {
   }
   if (following) region = atlas.people[selected].region;
   status.hidden = true;
-  $("#state").textContent = !live ? "Replay" : frame.paused ? "Paused" : frame.settled ? "Settled" : "Live";
+  $("#town-tab").hidden = !frame.town;
+  $("#state").textContent = !live ? "Replay" : frame.paused ? "Paused" : frame.settled ? (frame.town?.active ? "Between needs" : "Settled") : "Live";
   $("#state").classList.toggle("still", !live || frame.paused || frame.settled);
   $("#turn").textContent = number(frame.turn);
   $("#treasury b").textContent = number(atlas.treasury);
@@ -1800,7 +2002,7 @@ async function command(path, action) {
   const buttons = [play, ...speedButtons, ...document.querySelectorAll("form button, #whisper-status button")];
   for (const btn of buttons) btn.disabled = true;
   const editing = ["add_explorer", "edit_explorer"].includes(action?.type);
-  const reviewing = action?.type === "review_site";
+  const reviewing = ["review_site", "publish_app"].includes(action?.type);
   if (reviewing) $("#computer-result").textContent = "Saving…";
   const form = editing ? editor : action?.type === "transfer" ? transfer :
     ["open_chapter", "review_rule", "set_autonomy"].includes(action?.type) ? autonomy : null;

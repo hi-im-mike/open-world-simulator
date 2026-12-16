@@ -195,6 +195,31 @@ requires a change after either, and tests successful ideas elsewhere. The
 latest four results stay on each card. Juniper tracks benefits with different
 partners across chapters; repeated observations are evidence, not certainty.
 
+**Millbrook sandbox.** A fresh Millbrook Atlas with missions may opt in via
+the recorded `start_sandbox` event. [Town life](https://atlas.mikegulik.com/?dashboard=town)
+tracks eight households, evolving food, warmth, repair, travel and company
+scores, their average wellbeing, overdue work and the fraction served by the
+deadline. Requests can be claimed, passed over or reassigned; delivery
+requires reaching the household with the right supplies. Ratings follow
+consumption and weather at the next watch. Storms can damage a roof or close
+a ferry until repaired. Severe weather increases travel hours and energy.
+Journeys accrue simulated time; traffic justifies shortcuts, and actual trips
+credit time saved only once. Proposals show up to three relevant options with
+stock costs and estimates. Shelter → waystation → inn upgrades replace the
+prior tier. Festival halls and lighthouses require multiple suppliers and
+several simulated days; household use, gains and ratings are recorded.
+
+Each explorer renews goals independently, even after the survey ends.
+A watch advances after three simulated days or 20 active minutes at 1×,
+whichever comes first. Pauses never queue missed watches. The owner can
+adjust town rules or revert to chapters after construction and damage clear.
+At **Computer**, preview Mei's Request Board and Mr. Okafor's Route Planner.
+These are built-in, rules-only apps (one site slot per author), usable by
+explorers without public release or extra model calls. Publish or withdraw
+each version independently to control its read-only view and `/sites/` link.
+Static paid commissions still require separate approval. No form submitted
+by a spectator can claim work, move an explorer or change a route.
+
 **Newsstand.** [Computer](https://atlas.mikegulik.com/?dashboard=computer)
 searches the shared edition by topic, publisher or headline and filters by
 resident favorites. At home, each resident can choose one free reading or

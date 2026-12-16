@@ -251,6 +251,7 @@
     </div>
     <div class="tabs">
       <button id="overview-tab" aria-pressed="true">Overview</button>
+      <button id="town-tab" aria-pressed="false" hidden>Town life</button>
       <button id="life-tab" aria-pressed="false">Goals</button>
       <button id="analytics-tab" aria-pressed="false">Analytics</button>
       <button id="computer-tab" aria-pressed="false">Computer</button>
@@ -266,8 +267,10 @@
       <div id="overview-cards"></div>
     </section>
     <section id="analytics" hidden></section>
+    <section id="town" hidden></section>
     <section id="computer" hidden>
       <h3>Town computer</h3>
+      <div id="civic-apps" hidden></div>
       <div id="newsstand" hidden>
         <div class="line"><h3>Newsstand</h3><small>Free to read</small></div>
         <p class="muted" id="edition-time"></p>
@@ -319,6 +322,7 @@
       </div>
     </section>
     <section id="configuration" hidden>
+      <div id="town-switches" hidden></div>
       <div class="summary">
         <h3>Autonomy</h3>
         <form id="autonomy">

@@ -21,11 +21,12 @@ def choices(a, agent):
     if not mind or p["region"] != "home" or p["petition"] or p["offer"]:
         return []
     sites = [s for s in a.get("sites", []) if s["agent"] == agent]
+    reserved = sum(app["author"] == agent for app in a.get("town", {}).get("apps", {}).values())
     job = next((s for s in sites if s["status"] == "queued"), None)
     if job:
         return [{"type": "compose_site", "id": job["id"]}]
     if (mind["remaining"] or any(g["status"] not in ("completed", "abandoned") for g in mind["goals"])
-            or not a.get("policy", {}).get("computer", True) or p["gold"] < PRICE or len(sites) >= LIMIT
+            or not a.get("policy", {}).get("computer", True) or p["gold"] < PRICE or len(sites) + reserved >= LIMIT
             or mind.get("computer") == a["life"]["number"]):
         return []
     options = [{"type": "commission_site", "goal": g["id"]} for g in reversed(mind["goals"])

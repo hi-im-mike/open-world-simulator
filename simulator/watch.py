@@ -260,6 +260,11 @@ class LiveHandler(WatchHandler):
                 return self.send_data("application/json", json.dumps(computer.catalog(a)).encode())
             elif path == "/sites/":
                 html = computer.publish.index(computer.catalog(a))
+                links = "".join(f'<article><a href="/?dashboard={key}">{app["title"]}</a></article>'
+                                for key, app in sandbox.civic_apps.APPS.items()
+                                if a.get("town", {}).get("apps", {}).get(key, {}).get("published"))
+                if links:
+                    html = html.replace("<footer>", links + "<footer>")
             elif match := re.fullmatch(r"/sites/([1-9][0-9]{0,11})\.html", path):
                 site = computer.find(a, int(match[1]))
                 if not site or site["status"] != "published":

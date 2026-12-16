@@ -65,12 +65,12 @@ def travel(a, agent, origin, dest, receipt):
         hours, savings = duration(a, origin, dest)
         edge = ":".join(sorted((origin, dest)))
         town["traffic"][edge] = town["traffic"].get(edge, 0) + 1
-    town["clock"] += hours * 2 - 1  # atlas.tick already counted half an hour
+    town["clock"] += hours * 2 - 1  # the normal action already counted half an hour
     saved = sum(savings.values())
     for plan in built(a):
         if plan["id"] in savings:
-            plan["uses"] += 1
-            plan["saved"] += savings[plan["id"]]
+            plan["uses"] = plan.get("uses", 0) + 1
+            plan["saved"] = plan.get("saved", 0) + savings[plan["id"]]
     for account in (town["stats"], town["agendas"][agent]):
         account["hours"] = account.get("hours", 0) + hours
         account["saved"] = account.get("saved", 0) + saved
@@ -100,6 +100,11 @@ def proposals(a, roster, agent):
 
     def offer(kind, place, reason, weight, target=None):
         if (place, kind) in built_here or WOOD[kind] > stock - 2:
+            return
+        if kind in LANDMARKS and (not a.get("policy", {}).get("collaboration", True)
+                                  or sum(k == kind for _, k in built_here) >= 2):
+            return
+        if kind == "exchange" and not a.get("policy", {}).get("business", True):
             return
         if target and frozenset((place, target)) in used_edges:
             return
@@ -159,8 +164,10 @@ def household_use(a):
     for plan in built(a):
         if not plan.get("gain"):
             continue
-        for name, f in a["town"]["folk"].items():
-            need = plan["need"]
+        # Serve the worst-off household first. A venue has finite capacity.
+        need = plan["need"]
+        folk = sorted(a["town"]["folk"].items(), key=lambda item: item[1]["scores"][need])
+        for name, f in folk:
             if f["home"] != plan["region"] or f["scores"][need] >= 60:
                 continue
             if any(r["person"] == name and r["need"] == need for r in a["town"]["requests"]):
@@ -172,3 +179,4 @@ def household_use(a):
             stars = min(5, 2 + amount // 6)
             plan["ratings"].append({"person": name, "stars": stars, "watch": a["town"]["watch"]})
             del plan["ratings"][:-8]
+            break

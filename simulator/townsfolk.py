@@ -77,7 +77,8 @@ def storm(a):
     # Only suspend a shortcut after the base land network is fully surveyed.
     ferries = [p for p in a.get("inventions", []) if p["kind"] == "ferry" and p["stage"] == "complete"
                and [p["region"], p["target"]] in a["routes"]]
-    if ferries and all(r["discovered"] is not None for r in a["regions"].values()):
+    if ferries and not any("edge" in d for d in town["damage"]) and all(
+            r["discovered"] is not None for r in a["regions"].values()):
         ferry = ferries[town["stats"]["storms"] % len(ferries)]
         edge = [ferry["region"], ferry["target"]]
         a["routes"].remove(edge)
@@ -115,11 +116,6 @@ def advance(a):
         if pine := r["deposits"].get("pine"):
             pine["stock"] = min(pine["capacity"], pine["stock"] + (4 if r.get("mill") else 2))
     atlas.price(a, "pine")
-    # A completed service must still be effective one watch later to earn five stars.
-    for row in town["history"]:
-        if "rating" not in row:
-            sustained = town["folk"][row["person"]]["scores"][row["need"]] >= 65
-            row["rating"] = max(1, 5 - min(3, max(0, row["finished"] - row["due"])) - int(not sustained))
     for row in town["requests"] + town["history"]:
         if row["due"] == now - 1:
             town["due"] += 1
@@ -146,6 +142,11 @@ def advance(a):
         town["storm"] = True
         damage = storm(a)
     post(town)
+    # Judge the outcome after the next period's consumption and weather.
+    for row in town["history"]:
+        if "rating" not in row:
+            sustained = town["folk"][row["person"]]["scores"][row["need"]] >= 65
+            row["rating"] = max(1, 5 - min(3, max(0, row["finished"] - row["due"])) - int(not sustained))
     town["trend"].append(wellbeing(town)["score"])
     del town["trend"][:-16]
     return damage

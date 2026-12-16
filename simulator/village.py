@@ -319,7 +319,8 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         origin = expedition["people"][agent]["region"]
         kind = action.get("type")
         if architect and world["id"] == missions.WORLD and isinstance(kind, str) and kind in sandbox.CONTROL:
-            return sandbox.control(expedition, action, turn, chronos=replay and kind == "town_watch" or decision == "Chronos")
+            return sandbox.control(expedition, action, turn,
+                                   chronos=(replay and kind == "town_watch") or decision == "Chronos")
         if architect and kind == "start_missions" and world["id"] == missions.WORLD:
             return missions.start(roster, expedition, action, turn)
         if (architect and kind == "deliver_news" and world["id"] == missions.WORLD
@@ -375,7 +376,7 @@ def resolve(world, roster, shared, states, agent, action, turn, *, architect=Fal
         if note and move in choices:
             note.update(resolved=turn, outcome=result["text"], decision=decision)
         if not architect:
-            if sandbox.active(expedition):
+            if "town" in expedition:
                 expedition["town"]["clock"] += 1
                 works.travel(expedition, agent, origin, expedition["people"][agent]["region"], result)
             missions.observe(expedition, agent, move, turn)
@@ -615,10 +616,10 @@ def menu(world, roster, shared, agent, state, *, include_commons=True):
 def describe(world, roster, shared, action, agent=None):
     """Short label for a proposal, for status panels and local model menus."""
     if "atlas" in shared:
-        a = shared["atlas"]
-        if (agent and sandbox.active(a) and "energy" in action and action.get("target") in a["regions"]):
-            hours, saved = works.duration(a, a["people"][agent]["region"], action["target"])
-            return (f"{action['type'].replace('_', ' ')} to {a['regions'][action['target']]['name']} · "
+        expedition = shared["atlas"]
+        if (agent and sandbox.active(expedition) and "energy" in action and action.get("target") in expedition["regions"]):
+            hours, saved = works.duration(expedition, expedition["people"][agent]["region"], action["target"])
+            return (f"{action['type'].replace('_', ' ')} to {expedition['regions'][action['target']]['name']} · "
                     f"{hours}h ({sum(saved.values())}h saved) · {action['energy']} energy")
         if action["type"] == "stay":
             return "stay here and wait for discoveries"
