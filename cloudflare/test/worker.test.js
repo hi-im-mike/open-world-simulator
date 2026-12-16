@@ -16,6 +16,7 @@ const env = {
   OWS_FOUNDRY_ENDPOINT: "https://example.openai.azure.com",
   OWS_FOUNDRY_DEPLOYMENT: "atlas-decisions",
   OWS_FOUNDRY_KEY: "synthetic-model",
+  VIEWER: { fetch: vi.fn(() => new Response("module")) },
   WORLD: { getByName: vi.fn(() => ({ fetch: upstream })) },
 };
 
@@ -49,7 +50,7 @@ function visit(token, { url = `${origin}/live?agent=mei`, headers, ...init } = {
   }), bindings);
 }
 
-function runtime() {
+function runtime(bindings = env) {
   const port = { fetch: vi.fn(async () => new Response("ok")) };
   const container = {
     running: false, images: { base: "image" },
@@ -60,7 +61,7 @@ function runtime() {
     getTcpPort: vi.fn(() => port),
   };
   // Workerd's native DurableObject constructor only accepts runtime-owned state.
-  const atlas = Object.create(Atlas.prototype, { ctx: { value: { container } }, env: { value: env } });
+  const atlas = Object.create(Atlas.prototype, { ctx: { value: { container } }, env: { value: bindings } });
   return { atlas, container, port };
 }
 
@@ -99,6 +100,46 @@ it("replaces an old release and never retries an ambiguous command", async () =>
   log.mockRestore();
 });
 
+it("retains only the named live writer on a viewer-only deployment", async () => {
+  for (const tag of ["viewer-previous", "viewer-wrong"]) {
+    const {atlas, container} = runtime({...env, RELEASE: {id: "current", tag}});
+    container.running = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await atlas.fetch(new Request(`${origin}/live/status`));
+    expect(result.status).toBe(tag === "viewer-previous" ? 200 : 503);
+    expect(container.destroy).not.toHaveBeenCalled();
+    expect(container.start).not.toHaveBeenCalled();
+    log.mockRestore();
+  }
+});
+
+it("serves only the viewer modules from static assets after host and method checks", async () => {
+  for (const path of ["/atlas.js", "/town-text.js"]) {
+    expect((await visit("", {url: origin + path})).status).toBe(403);
+    expect((await visit("", {url: spectator + path, method: "POST"})).status).toBe(405);
+    for (const host of [spectator, origin]) {
+      const response = await visit(owner, {url: host + path + "?version=1"});
+      expect(await response.text()).toBe("module");
+      expect(env.VIEWER.fetch).toHaveBeenLastCalledWith(origin + path);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+    }
+  }
+  expect(env.VIEWER.fetch).toHaveBeenCalledTimes(4);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it("allows the injected, versioned Insights script only on the spectator homepage", async () => {
+  const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'";
+  upstream.mockImplementation(() => new Response("viewer", {headers: {"Content-Security-Policy": policy}}));
+  const csp = async url => (await visit(owner, {url})).headers.get("Content-Security-Policy");
+  const script = "https://static.cloudflareinsights.com/beacon.min.js";
+  expect(await csp(`${spectator}/?dashboard=town`)).toBe(
+    policy.replace("script-src 'self'", `script-src 'self' ${script} ${script}/`));
+  for (const url of [origin, `${origin}/computer/1.html`, `${spectator}/sites/`, `${spectator}/spectator/live`]) {
+    expect(await csp(url)).toBe(policy);
+  }
+});
+
 it("fails closed without a signed owner assertion for this exact app", async () => {
   const wrongKey = await generateKeyPair("RS256");
   const tokens = [
@@ -120,7 +161,7 @@ it("fails closed without a signed owner assertion for this exact app", async () 
 it("serves signed-out spectators only the public page, assets and per-agent feed", async () => {
   const mesh = `/meshes/${"1".repeat(64)}.glb`;
   for (const [path, target] of [
-    ["/?agent=mei", "/spectator"], ["/atlas.js", "/atlas.js"], ["/vendor/three.js", "/vendor/three.js"],
+    ["/?agent=mei", "/spectator"], ["/vendor/three.js", "/vendor/three.js"],
     ["/analytics.js", "/analytics.js"], ["/sites/", "/sites/"], ["/sites/catalog.json", "/sites/catalog.json"],
     ["/sites/10.html?preview=true", "/sites/10.html"],
     [mesh, mesh], ["/spectator/live?agent=mei&owner=true", "/spectator/live?agent=mei"],

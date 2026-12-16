@@ -4,8 +4,9 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 const ORIGIN = "https://world.mikegulik.com";
 const SPECTATORS = "https://atlas.mikegulik.com";
 const WORLD = "millbrook-atlas";
+const VIEWER_MODULES = new Set(["/atlas.js", "/town-text.js"]);
 const PUBLIC_ASSETS = new Set([
-  "/atlas.css", "/atlas.js", "/analytics.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
+  ...VIEWER_MODULES, "/atlas.css", "/analytics.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
 ]);
 
 export class Atlas extends DurableObject<Env> {
@@ -15,8 +16,15 @@ export class Atlas extends DurableObject<Env> {
   private async startViewer(container: Container) {
     // A running instance retains its startup image and secrets across deployments.
     const release = this.env.RELEASE.id;
-    if (container.running && (await container.inspect())?.labels.release !== release) {
-      await container.destroy();
+    if (container.running) {
+      const current = (await container.inspect())?.labels.release;
+      // A viewer-only upload uses --containers-rollout none and names the
+      // exact running release. Never cycle a different writer by mistake.
+      if (current !== release && this.env.RELEASE.tag?.startsWith("viewer-")) {
+        if (!current || this.env.RELEASE.tag !== `viewer-${current}`) throw new Error("Unexpected Atlas release");
+      } else if (current !== release) {
+        await container.destroy();
+      }
     }
     if (!container.running) {
       container.start({
@@ -136,14 +144,17 @@ function spectatorRequest(url: URL): Request | null {
 
 async function proxy(env: Env, request: Request, cache = "private, no-store") {
   try {
-    const response = await viewer(env).fetch(request);
+    const path = new URL(request.url).pathname;
+    const module = request.method === "GET" && VIEWER_MODULES.has(path);
+    const response = module ? await env.VIEWER.fetch(ORIGIN + path) : await viewer(env).fetch(request);
     // Do not expose startup/proxy diagnostics to the browser.
     if (response.status >= 500 || response.status === 429) {
       await response.body?.cancel();
       return unavailable();
     }
     const result = new Response(response.body, response);
-    result.headers.set("Cache-Control", response.ok ? cache : "no-store");
+    result.headers.set("Cache-Control", response.ok && !module ? cache : "no-store");
+    if (module) result.headers.set("X-Content-Type-Options", "nosniff");
     return result;
   } catch {
     return unavailable();
@@ -158,7 +169,16 @@ export default {
       if (url.pathname === "/admin") return Response.redirect(`${ORIGIN}/`, 302);
       const read = spectatorRequest(url);
       if (!read) return new Response("Not found", { status: 404 });
-      return proxy(env, read, PUBLIC_ASSETS.has(url.pathname) ? "public, max-age=300" : "no-store");
+      const response = await proxy(env, read, PUBLIC_ASSETS.has(url.pathname) ? "public, max-age=300" : "no-store");
+      if (url.pathname === "/" && response.ok) {
+        // Only the signed-out world loads Cloudflare's automatically injected
+        // beacon. The proxied site reports to /cdn-cgi/rum on this same origin.
+        const csp = response.headers.get("Content-Security-Policy");
+        const beacon = "https://static.cloudflareinsights.com/beacon.min.js";
+        if (csp) response.headers.set("Content-Security-Policy",
+          csp.replace("script-src 'self';", `script-src 'self' ${beacon} ${beacon}/;`));
+      }
+      return response;
     }
     if (url.origin !== ORIGIN || !await isOwner(request, env)) {
       return new Response("Forbidden", { status: 403 });

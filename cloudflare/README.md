@@ -92,6 +92,18 @@ Worker without deploying. None of these checks need production secrets.
    its image and secrets. Confirm the new version can read and advance the
    save before revoking the old SAS.
 
+For a **viewer-only** change to `atlas.js` or `town-text.js`, the Worker serves
+those two modules from its `VIEWER` binding after checking the host and method.
+The public homepage alone allows the automatic Cloudflare Insights script;
+the proxied beacon reports to the same origin. The owner CSP is unchanged.
+
+To retain the current writer, verify its running release ID first, then use
+`npx wrangler deploy --containers-rollout none --tag viewer-<running-release-id> --durable-objects-code-update-mode immediate`.
+The tag names the container's startup release, not necessarily the latest
+viewer release. A mismatch refuses to replace the writer. Never use that
+tag for storage, model, secret, image or simulator changes. Verify that the
+same turn or later, active watch countdown and budget continue after upload.
+
 Only the storage and inference settings reach Python alongside `OWS_STORAGE=azure`,
 `OWS_WORLD=millbrook-atlas`, `OWS_MODEL=foundry` and
 `OWS_PUBLIC_ORIGIN=https://world.mikegulik.com`.

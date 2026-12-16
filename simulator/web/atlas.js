@@ -1,5 +1,6 @@
 import {player} from "./player.js";
 import {renderAnalytics} from "./analytics.js";
+import {deliverySample, ferryTotal, projectText} from "./town-text.js";
 
 const $ = selector => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
@@ -222,7 +223,7 @@ function landmarks(area) {
     const stored = o.function === "exchange" ? atlas.market.filter(s => s.region === area) : [];
     const kind = ["shelter", "waystation", "inn"].includes(o.function) ? tier(r) : o.function;
     add(`object:${o.id}`, o.name ?? o.design.name, o.function === "lamp" ? "Beacon" : kind,
-      plan?.effect ?? "A lit beacon for returning expeditions.", o.x, Math.min(o.z, 5), {o, plan, stored});
+      plan ? projectText(plan.effect) : "A lit beacon for returning expeditions.", o.x, Math.min(o.z, 5), {o, plan, stored});
   }
   for (const [key, colors] of Object.entries(r.blocks)) {
     const [x, z] = key.split(",").map(Number);
@@ -242,7 +243,7 @@ function fieldNote(id) {
   const last = thought ?? chronicle.find(e => e.agent === id && !divine(e));
   if (!last) return note("No field notes yet.");
   return group("field-note", el("small", `${thought ? "Last thought" : "Last action"} · Turn ${last.turn}`),
-    el("p", thought ? `“${last.text}”` : last.text));
+    el("p", thought ? `“${last.text}”` : projectText(last.text)));
 }
 
 function feeling(id) {
@@ -633,7 +634,7 @@ function updateHUD() {
   const event = chronicle[0];
   $("#recent").hidden = !event;
   if (event) {
-    $("#event").textContent = `${event.from} · ${event.text}`;
+    $("#event").textContent = `${event.from} · ${projectText(event.text)}`;
     $("#when").textContent = `Turn ${event.turn}`;
   }
   const url = new URL(location.href);
@@ -792,7 +793,7 @@ function supplies(p) {
 function manifest(plan) {
   const entry = atlas.landmarks?.[`object:${plan.object}`];
   const count = entry?.crossings ?? 0;
-  const list = group("manifest", el("strong", `${count} ferry crossing${count === 1 ? "" : "s"}`));
+  const list = group("manifest", el("strong", ferryTotal(count)));
   if (!count) list.append(note("Open for travel · No crossings yet."));
   for (const trip of entry?.trips ?? []) {
     list.append(group("", el("span", `${name(trip.agent)} · Turn ${trip.turn}`),
@@ -818,10 +819,10 @@ function projectImpact(p) {
 function projectCard(p) {
   const card = el("article", "", "project-card");
   const title = group("project-title", icon(p.kind), el("h3", p.title));
-  card.append(title, projectRoute(p), projectStage(p), el("p", p.purpose), supplies(p), projectTeam(p));
+  card.append(title, projectRoute(p), projectStage(p), el("p", projectText(p.purpose)), supplies(p), projectTeam(p));
   const donors = new Set(p.contributions.map(c => c.agent));
   if (donors.size) card.append(group("suppliers", el("small", "Suppliers"), ...[...donors].map(participant)));
-  card.append(group("project-effect", swatch(p.color), el("p", `Effect · ${p.effect}`)));
+  card.append(group("project-effect", swatch(p.color), el("p", `Effect · ${projectText(p.effect)}`)));
   if (p.wood) card.append(projectImpact(p));
   if (p.kind === "ferry" && p.object) card.append(manifest(p));
   if (p.site) {
@@ -854,11 +855,11 @@ function supplySite(p) {
   const paper = el("article", "", "supply-site");
   const {headline, body, turn} = p.site;
   paper.append(group("masthead", icon(p.kind), el("span", "Millbrook · Supply notice")),
-    el("h2", headline), projectRoute(p), el("p", body, "notice-body"),
+    el("h2", headline), projectRoute(p), el("p", projectText(body), "notice-body"),
     group("byline", "Posted by", participant(p.publisher), `· Turn ${turn}`),
     el("h3", p.title), projectStage(p), supplies(p),
     el("h3", "Supply updates"));
-  if (p.stage === "complete") paper.append(el("p", `Complete · ${p.effect}`, "outcome"));
+  if (p.stage === "complete") paper.append(el("p", `Complete · ${projectText(p.effect)}`, "outcome"));
   if (p.kind === "ferry" && p.object) paper.append(manifest(p));
   if (p.stage === "expired") paper.append(el("p", "This request has closed.", "outcome"));
   if (!p.contributions.length) paper.append(note("No deliveries recorded."));
@@ -866,7 +867,7 @@ function supplySite(p) {
     paper.append(group("delivery", el("small", `Turn ${c.turn}`), participant(c.agent),
       group("line", swatch(c.color), el("span", `+1 ${material(c.material)}`))));
   }
-  if (p.stage !== "complete") paper.append(el("p", `Planned effect · ${p.effect}`, "outcome"));
+  if (p.stage !== "complete") paper.append(el("p", `Planned effect · ${projectText(p.effect)}`, "outcome"));
   paper.append(projectTeam(p));
   return paper;
 }
@@ -906,7 +907,7 @@ function timeline(events, empty) {
   for (const event of events) {
     const article = el("article", "", divine(event) ? "entry divine" : "entry");
     const actor = gods.has(event.from) ? `${event.from} → ${name(event.agent)}` : event.from;
-    article.append(group("line", el("strong", actor), turnLink(event.turn)), el("p", event.text));
+    article.append(group("line", el("strong", actor), turnLink(event.turn)), el("p", projectText(event.text)));
     if (event.article) article.append(sourceLink(event.article));
     const meta = [];
     if (event.region) meta.push(button(place(event.region), () => visit(event.region), "link", "pin"));
@@ -1314,7 +1315,7 @@ function overviewCard(id) {
     const title = item.type.replaceAll("_", " ");
     bar.setAttribute("aria-label", title);
     card.append(group("activity", group("line", el("strong", title), el("span", `× ${item.count}`)),
-      bar, el("small", `Turn ${item.turn} · ${item.example}`)));
+      bar, el("small", `Turn ${item.turn} · ${projectText(item.example)}`)));
   }
   return card;
 }
@@ -1626,7 +1627,7 @@ function renderTown() {
     bar.setAttribute("aria-label", key);
     needs.append(group("summary", group("line", el("strong", key), el("small", value)), bar));
   }
-  root.append(needs, note(`Median wait: ${t.service.wait ?? "—"} watches · ${t.service.stars ?? "—"}/5 after follow-up. Latest 96 deliveries.`));
+  root.append(needs, note(`Median wait: ${t.service.wait ?? "—"} ${t.service.wait === 1 ? "watch" : "watches"} · ${t.service.stars ?? "—"}/5 after follow-up. ${deliverySample(s.served)}`));
   if (t.seasons.length) root.append(note(`Past seasons · on time / due: ${t.seasons.slice(-4).map(r => `${r.onTime}/${r.due}`).join(" · ")}`));
   for (const [key, app] of Object.entries(t.apps)) {
     root.append(button(`${app.title} →`, () => openDashboard(key), "secondary"));
@@ -1634,7 +1635,7 @@ function renderTown() {
   if (works.length) root.append(el("h3", "Expected vs. measured benefits"));
   const list = group("analytics-grid");
   for (const p of works.reverse()) {
-    list.append(group("summary resident", el("strong", p.title), note(p.effect), projectImpact(p),
+    list.append(group("summary resident", el("strong", p.title), note(projectText(p.effect)), projectImpact(p),
       button("Inspect project", () => { dashboard.close(); show("projects", p.id); })));
   }
   root.append(list);
