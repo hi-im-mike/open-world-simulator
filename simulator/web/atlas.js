@@ -496,7 +496,7 @@ const host = $("#scene");
 function drawMap() {
   if (!scene || !frame) return;
   try {
-    scene.update(frame, region, following ? selected : null);
+    scene.update(frame, region, following ? selected : null, live);
   } catch (error) {
     if (flat) throw error;
     fallback(error);
@@ -526,7 +526,7 @@ async function loadScene() {
     scene = createChart(host);
   } else {
     try {
-      const module = await (globe ? import("./globe.js") : import("./terrain.js"));
+      const module = await (globe ? import("./globe.js") : import("./terrain.js?berths=1"));
       if (generation !== sceneGeneration) return;
       scene = globe ? module.createGlobe(host, {onRegion: visit}) :
         module.createTerrain(host, {onSelect: select, onCell: pickCell, onHoverObject: hover, onSelectObject: openLandmark});
@@ -1910,6 +1910,12 @@ function playback(paused) {
   play.setAttribute("aria-label", play.title);
 }
 
+function watchStatus(next) {
+  if (!live || next.paused || !next.settled || !Number.isFinite(next.watchIn)) return;
+  const seconds = String(next.watchIn % 60).padStart(2, "0");
+  $("#state").textContent = `Next watch ${Math.floor(next.watchIn / 60)}:${seconds}`;
+}
+
 function draw(next, playing, speed) {
   const first = !frame;
   frame = next;
@@ -1925,6 +1931,7 @@ function draw(next, playing, speed) {
   $("#town-tab").hidden = !frame.town;
   $("#state").textContent = !live ? "Replay" : frame.paused ? "Paused" : frame.settled ? (frame.town?.active ? "Between needs" : "Settled") : "Live";
   $("#state").classList.toggle("still", !live || frame.paused || frame.settled);
+  watchStatus(next);
   $("#turn").textContent = number(frame.turn);
   $("#treasury b").textContent = number(atlas.treasury);
   play.disabled = spectator || busy || (!live && !frame.total);
@@ -1984,6 +1991,7 @@ async function refresh() {
         next.speed !== frame.speed || next.pauseOnOffer !== frame.pauseOnOffer || next.whisperRevision !== frame.whisperRevision ||
         next.atlas.inventions?.length !== atlas.inventions?.length ||
         Object.values(next.objects).some(obj => obj.meshStatus !== frame.objects[obj.id]?.meshStatus)) draw(next);
+    else watchStatus(next);
     status.hidden = true;
   } catch (error) {
     if (id !== generation) return;

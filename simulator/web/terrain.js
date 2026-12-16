@@ -343,9 +343,31 @@ function skyline(scene, seed, biome, palette) {
   return clouds;
 }
 
+// Saved project coordinates are construction lots, not moorings. Test the
+// entire hull against the final terrain (including the bridge and its banks).
+export function ferryBerth(cells, river, [width, , depth]) {
+  const dx = Math.floor((width + 1) / 2), dz = Math.floor((depth + 1) / 2);
+  for (let offset = 5; offset < 22; offset++) {
+    for (const x of [-offset, offset]) {
+      const mid = Math.round(river(x));
+      for (const z of [mid, mid + 1, mid - 1]) {
+        let clear = true;
+        for (let i = x - dx; i <= x + dx && clear; i++) {
+          for (let j = z - dz; j <= z + dz; j++) {
+            const cell = cells.get(`${i},${j}`);
+            if (!cell?.water || cell.reserved) { clear = false; break; }
+          }
+        }
+        if (clear) return {x, y: cells.get(`${x},${z}`).y - .08, z};
+      }
+    }
+  }
+  return null;
+}
+
 // The river curves around the village. Distances to reserved lots blend back into
 // the noise field instead of flattening the entire valley to the same height.
-function landscape(region, places, regionId) {
+export function landscape(region, places, regionId) {
   const home = regionId === "home";
   const {biome, seed, settlement} = region, palette = BIOMES[biome];
   const scene = new Group(), cells = new Map(), props = boxes(), details = boxes();
@@ -485,7 +507,7 @@ function landscape(region, places, regionId) {
   const sea = boxes();
   sea.box(0, -2.5, 0, 240, 1, 240, palette.water);
   scene.add(terraces(cells, palette), sea.mesh(false), props.mesh(), details.mesh(false));
-  return {scene, mill, clouds, seams, houses};
+  return {scene, mill, clouds, seams, houses, berth: ferryBerth(cells, river, [3.2, 0, 1.2])};
 }
 
 function constructions(region, materials, seams) {
@@ -614,6 +636,8 @@ function positions(frame, regionId, seams) {
     if (person.visiting === "place:library") place = frame.places.library;
     if (person.visiting === "feature:well") place = well;
     if (person.visiting === "feature:computer") place = computer;
+    const pickup = frame.atlas.landmarks?.["place:pantry"];
+    if (regionId === "home" && pickup?.agent === id && pickup.turn === frame.turn) place = frame.places.pantry;
     if (!person.completed.includes(regionId) && note?.seams) {
       if (note.finished) place = "work";
       else place = seams[Math.max(0, Object.keys(region.deposits).indexOf(note.selected))];
@@ -668,7 +692,7 @@ function route(start, end, houses) {
 
 function craftedObjects(scene, dirty) {
   const objects = new Map(), loader = new GLTFLoader();
-  function update(frame, regionId, agents) {
+  function update(frame, regionId, agents, land, animate) {
     const seen = new Set();
     for (const obj of Object.values(frame.objects)) {
       if (obj.removed) continue;
@@ -678,8 +702,10 @@ function craftedObjects(scene, dirty) {
       const key = `${obj.revision}:${obj.mesh}:${obj.meshStatus}`;
       let model = objects.get(obj.id);
       if (model?.userData.key !== key) {
+        const building = model?.userData.building ?? (!model && animate && obj.created === frame.turn);
         release(model);
         model = new Group();
+        model.userData.building = building;
         model.userData.key = key;
         model.userData.objectId = `object:${obj.id}`;
         objects.set(obj.id, model);
@@ -700,12 +726,16 @@ function craftedObjects(scene, dirty) {
       }
       const parent = carrier?.hands ?? scene;
       const [dx,dz] = place?.at ?? [0,0];
-      const x = carrier ? 0 : dx + obj.x, z = carrier ? 0 : dz + obj.z;
-      const turn = carrier ? 0 : (obj.rotation ?? 0) * Math.PI / 180;
-      if (model.parent !== parent || model.position.x !== x || model.position.z !== z || model.rotation.y !== turn) {
+      const berth = !carrier && obj.function === "ferry" ? land.berth : null;
+      const x = carrier ? 0 : berth?.x ?? dx + obj.x, z = carrier ? 0 : berth?.z ?? dz + obj.z;
+      const turn = carrier || berth ? 0 : (obj.rotation ?? 0) * Math.PI / 180;
+      if (model.parent !== parent || model.position.x !== x || model.position.z !== z || model.rotation.y !== turn ||
+          model.userData.berth !== berth) {
         parent.add(model);
         model.scale.setScalar(carrier ? .75 / Math.max(...obj.size, .75) : 1);
-        model.position.set(x, obj.function === "ferry" ? SEA - .09 : 0, z);
+        model.userData.berth = berth;
+        model.position.set(x, berth?.y ?? 0, z);
+        if (model.userData.building) model.scale.y = .02;
         model.rotation.y = turn;
         dirty();
       }
@@ -717,7 +747,18 @@ function craftedObjects(scene, dirty) {
       dirty();
     }
   }
-  return {update, models: objects, dispose() {
+  function tick(now, dt, moving) {
+    for (const model of objects.values()) {
+      const {berth, building} = model.userData;
+      if (berth) model.position.y = berth.y + (moving ? .035 * Math.sin(now * .002) : 0);
+      if (building) {
+        model.scale.y = moving ? Math.min(1, model.scale.y + dt * .65) : 1;
+        model.userData.building = model.scale.y < 1;
+        dirty();
+      }
+    }
+  }
+  return {update, tick, models: objects, dispose() {
     for (const model of objects.values()) release(model);
     objects.clear();
   }};
@@ -760,7 +801,7 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
   controls.enableDamping = !reduced.matches;
   controls.dampingFactor = .12;
   controls.minPolarAngle = .15;
-  controls.maxPolarAngle = 1.31;
+  controls.maxPolarAngle = 1.16;
   controls.minDistance = 7;
   controls.maxDistance = 67;
   controls.maxTargetRadius = 31;
@@ -812,6 +853,8 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
     renderer.setSize(host.clientWidth, height, false);
     camera.aspect = host.clientWidth / height;
+    // Keep the postbox, trailhead and wharf in view on narrow portrait screens.
+    camera.fov = Math.max(42, Math.min(68, 2 * Math.atan(.26 / camera.aspect) * 180 / Math.PI));
     camera.updateProjectionMatrix();
     if (defaultView) overview();
     dirty = true;
@@ -831,9 +874,18 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     dirty = true;
   });
 
-  function update(frame, nextRegion, focusAgentId) {
+  let lastTurn, strolling = false, moving = false;
+  function update(frame, nextRegion, focusAgentId, live) {
     const {atlas} = frame, region = atlas.regions[nextRegion];
     const home = nextRegion === "home", places = home ? frame.places : {};
+    const advance = lastTurn != null && frame.turn > lastTurn;
+    lastTurn = frame.turn;
+    moving = !reduced.matches && !frame.paused;
+    // Off-duty walks are local scenery only. Never invent a region change,
+    // visit, delivery or credit. Replays show just the recorded movements.
+    const idle = moving && live && home && frame.settled && Number.isFinite(frame.watchIn);
+    const idleChanged = Boolean(idle) !== strolling;
+    strolling = Boolean(idle);
     const deposits = Object.keys(region.deposits);
     const key = JSON.stringify([nextRegion, region.seed, region.biome, region.settlement, places, deposits]);
     if (landKey !== key) {
@@ -878,14 +930,21 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
       let entry = agents.get(id);
       if (!entry) {
         entry = traveler(id, frame.agents[id]);
-        entry.model.position.copy(target);
+        if (moving && advance) entry.model.position.set(-6, 0, 5);
+        else entry.model.position.copy(target);
         scene.add(entry.model);
         agents.set(id, entry);
       }
-      if (!target.equals(entry.target)) {
-        entry.route = reduced.matches ? [] : route(entry.model.position, target, land.houses);
+      if (idleChanged || !target.equals(entry.target) || !moving) {
+        entry.route = moving ? route(entry.model.position, target, land.houses) : [];
         if (!entry.route.length) entry.model.position.copy(target);
         entry.target.copy(target);
+      }
+      if (strolling && (idleChanged || !entry.walkAt)) {
+        const index = frame.order.indexOf(id);
+        entry.walkAt = performance.now() + 500 + index * 2400;
+        entry.corner = Math.floor(index * promenade.length / frame.order.length);
+        entry.stop = null;
       }
       entry.ring.visible = id === focusAgentId;
     }
@@ -896,7 +955,7 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
       release(entry.model);
       agents.delete(id);
     }
-    objects.update(frame, regionId, agents);
+    objects.update(frame, regionId, agents, land, moving && advance);
     const followed = agents.get(focusAgentId);
     if (focus && !followed) overview();
     focus = followed;
@@ -1006,20 +1065,34 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     }
   }
   const delta = new Vector3();
+  const promenade = [[-6,5], [-6,0], [-6,-5], [0,-5], [6,-5], [6,0], [6,5], [0,5]];
   let previous, lastPaint = 0, raf;
   function draw(now) {
     raf = requestAnimationFrame(draw);
     if (!visible || !land) return;
     const dt = Math.min(.1, (now - (previous ?? now)) / 1000);
     previous = now;
-    for (const {model, route} of agents.values()) {
-      if (!route.length) continue;
-      const next = route[0], step = dt * 9;
+    objects.tick(now, dt, moving && !reduced.matches);
+    for (const entry of agents.values()) {
+      const {model} = entry;
+      if (strolling && !reduced.matches && !entry.route.length && now >= entry.walkAt) {
+        for (let i = 0; i < promenade.length; i++) {
+          const corner = entry.corner++ % promenade.length;
+          if ([...agents.values()].some(other => other.stop === corner)) continue;
+          const [x,z] = promenade[corner];
+          entry.stop = corner;
+          entry.route = route(model.position, new Vector3(x, 0, z), land.houses);
+          break;
+        }
+        entry.walkAt = now + 11000 + (entry.corner % 3) * 1100;
+      }
+      if (!entry.route.length) continue;
+      const next = entry.route[0], step = dt * (strolling ? 2.2 : 5);
       delta.subVectors(next, model.position);
       model.rotation.y = Math.atan2(delta.x, delta.z);
       if (delta.length() <= step) {
-        model.position.copy(route.shift());
-        if (!route.length) model.rotation.y = .35;
+        model.position.copy(entry.route.shift());
+        if (!entry.route.length) model.rotation.y = .35;
       } else model.position.addScaledVector(delta.normalize(), step);
       dirty = true;
     }
