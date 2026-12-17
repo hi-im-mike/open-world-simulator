@@ -71,6 +71,8 @@ def observation(shared, context, request):
         return value
 
     options = list(request["choices"])
+    if "place" not in profile["modify_world"]:
+        options = [key for key in options if key not in ("build", "light")]
     if "gather" in options and not (permits > reserved and offer and offer["quantity"]
                                     and offer["cost"] <= p["gold"] and energy):
         options.remove("gather")

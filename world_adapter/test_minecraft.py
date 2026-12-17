@@ -194,6 +194,58 @@ class PaperTests(unittest.TestCase):
         self.env.paper(self.report(reply), outcome=True)
         self.assertEqual(self.env.controls()["turn"], 1)
 
+    def test_blocked_route_changes_the_next_rule_and_does_not_advance_mission(self):
+        self.env.controls(dict(action="model-off"))
+        blocked = self.env.paper(self.request())
+        self.env.paper(self.report(blocked, "blocked"), outcome=True)
+        self.assertIsNone(self.env.controls()["lessons"]["juniper"])
+        next_choice = self.restart().paper(self.request(version=2))
+        self.assertNotEqual(blocked["choice"], next_choice["choice"])
+
+    def test_withdrawn_and_forced_whispers_never_enter_another_prompt(self):
+        self.env.controls(dict(action="whisper", actor="mei", message="try the grove", voice="Gaia"))
+        forced = self.env.paper(dict(self.request("mei"), choices=["survey"]))
+        self.env.paper(self.report(forced), outcome=True)
+        note = self.env.controls()["whispers"]["mei"]
+        self.assertNotIn("resolved", note)
+        self.env.controls(dict(action="cancel_whisper", actor="mei", id=note["id"]))
+        self.env.paper(self.request("mei", 2))
+        self.assertEqual(len(self.views), 1)
+        self.assertNotIn("try the grove", repr(self.views))
+
+    def test_live_persona_edits_but_not_atlas_mail_or_unsupported_actions_reach_paper(self):
+        self.service.act(missions.WORLD, "norm", {
+            "id": "new-role", "version": 1,
+            "action": {"type": "edit_explorer", "agent": "norm", "name": "Norm",
+                       "role": "Choirmaster", "goal": "Lead a woodland choir.",
+                       "ambition": "discover", "revision": 0},
+        }, architect=True)
+        self.service.whisper(missions.WORLD, {"version": 2, "action": {
+            "type": "whisper", "agent": "norm", "voice": "direct", "message": "Only for Atlas"}})
+        self.live.refresh()
+        self.env.paper(self.request("norm", 1, "build"))
+        self.assertEqual(self.views[0]["role"], "Choirmaster")
+        self.assertEqual(self.views[0]["goal"], "Lead a woodland choir.")
+        self.assertNotIn("Only for Atlas", repr(self.views))
+        self.assertNotIn("Place a supported crossing block", self.views[0]["labels"])
+        self.assertFalse(self.env.controls()["whispers"])
+
+    def test_write_allowance_stops_before_another_paid_attempt(self):
+        row = self.env._load()
+        row.update(writes=minecraft.MAX_WRITES - 1)
+        self.env._commit(row)
+        with self.assertRaises(OSError):
+            self.env.paper(self.request())
+        self.assertFalse(self.views)
+
+    def test_invalid_or_missing_local_meter_and_shared_cap_fail_closed(self):
+        self.store.objects.pop(allowance.METER)
+        self.assertEqual(self.env.paper(self.request())["reason"], "budget unavailable")
+        self.assertFalse(self.views)
+        self.live.select.meter = budget.MonthlyBudget(self.store, "101")
+        with self.assertRaises(ValueError):
+            self.restart()
+
     def test_both_budget_limits_and_no_reset(self):
         for actor, key, cap in [("mei", budget.KEY, 100), ("norm", allowance.METER, 7)]:
             self.store.put(key, budget.encode(budget.month(), cap * budget.USD), etag=self.store.read(key, 256)[1])
