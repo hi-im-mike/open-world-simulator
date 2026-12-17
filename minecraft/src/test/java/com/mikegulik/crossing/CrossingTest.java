@@ -8,6 +8,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
@@ -87,6 +90,133 @@ class CrossingTest {
     private final Bank site = new Bank();
     private State state = new State();
     private Crossing crossing = new Crossing(site, state);
+
+    private List<Persona> cast() throws IOException {
+        return List.of(new Gson().fromJson(Files.readString(Path.of("target/classes/cast.json")), Persona[].class));
+    }
+
+    @Test void oldCheckpointAndOfflineSelectorsStillFinish() throws Exception {
+        state = new Gson().fromJson("{\"step\":0,\"tick\":120,\"substitute\":-1,\"frames\":[]}", State.class);
+        var requests = new ArrayList<DecisionClient.Observation>();
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(), menu -> {
+            requests.add(menu);
+            return switch (requests.size()) {
+                case 1 -> CompletableFuture.failedFuture(new TimeoutException());
+                case 2 -> throw new IllegalStateException("offline");
+                default -> CompletableFuture.completedFuture(menu.reply("pause"));
+            };
+        });
+        for (int i = 0; i < 7200 && !crossing.complete(); i++) crossing.advance();
+        assertTrue(crossing.complete());
+        assertTrue(requests.size() >= 5);
+        assertTrue(requests.stream().allMatch(r -> r.choices().size() == 2));
+        assertTrue(state.recent.values().stream().allMatch(results -> results.size() <= 3));
+        assertEquals(27, site.changes);
+    }
+
+    @Test void lateOrChangedMenusCannotOverrideCommandsOrTouchTheWorld() throws Exception {
+        var requests = new ArrayList<DecisionClient.Observation>();
+        var replies = new ArrayList<CompletableFuture<String>>();
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(), menu -> {
+            requests.add(menu);
+            replies.add(new CompletableFuture<>());
+            return replies.getLast();
+        });
+        for (int i = 0; i < 5; i++) assertNull(crossing.advance());
+        assertEquals(1, requests.size());
+        var view = requests.getFirst();
+        assertEquals("work", view.accept(view.reply("handoff")));
+        assertEquals("work", view.accept(view.reply("explore") + "\npause"));
+        assertEquals("work", view.accept(view.reply("explore").replace("juniper", "mei")));
+        assertEquals("work", view.accept(view.reply("explore").replace(view.world(), "custom:ridge")));
+        crossing.command("pause");
+        replies.getFirst().complete(view.reply("explore"));
+        assertNull(crossing.advance());
+        assertEquals(START, site.crew);
+        crossing.command("resume");
+        crossing.advance();
+        assertEquals(2, requests.size());
+        assertEquals("work", requests.getLast().accept(view.reply("explore")));
+        site.crew.set(JUNIPER, new Pos(-5, -3)); // drift while the new request is outstanding
+        replies.getLast().complete(requests.getLast().reply("explore"));
+        while (state.step == 0 && state.tick < 600) crossing.advance();
+        assertEquals("survey", state.frames.getFirst().action());
+        crossing.advance();
+        crossing.command("model-off");
+        replies.getLast().complete(requests.getLast().reply("explore"));
+        for (int i = 0; i < 40; i++) crossing.advance();
+        assertEquals(3, requests.size());
+        assertFalse(state.frames.stream().anyMatch(f -> f.action().equals("explore")));
+        restart();
+        assertTrue(state.modelOff);
+    }
+
+    @Test void repeatedScoutingCannotBypassReservationOrHold() throws Exception {
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(),
+                menu -> CompletableFuture.completedFuture(menu.reply("explore")));
+        site.stuck = true;
+        for (int i = 0; i < 320; i++) crossing.advance();
+        assertTrue(state.held);
+        assertEquals(0, site.changes);
+        assertEquals(0, state.step);
+        assertEquals(1, state.frames.stream().filter(f -> f.journal().contains("lookout")).count());
+    }
+
+    @Test void loopbackPolicyScoutsThenRespondsToVerifiedBlockedWork() throws Exception {
+        // The real HTTP client and Python policy, with a deterministic replacement for inference.
+        UUID world = UUID.randomUUID();
+        String token = UUID.randomUUID().toString();
+        ProcessBuilder python = new ProcessBuilder("python3", "-B", "-c", """
+                import os, sys
+                from world_adapter.server import Policy, server
+                def choose(view, choices, **kw):
+                    assert view["inspiration"]["advice"] == "owner only"
+                    key = "handoff" if "SURVEY blocked" in view["task"] else "explore"
+                    return {**next(c for c in choices if c["target"] == key), "thought":"owner only"}, "fake"
+                world = "minecraft:" + sys.argv[1]
+                policy = Policy(choose, guidance={(world,"juniper"):"owner only"})
+                with server(world, os.environ["TEST_TOKEN"], policy, 0) as http:
+                    http.timeout = 5
+                    print(http.server_port, flush=True)
+                    http.handle_request()
+                    http.handle_request()
+                """, world.toString()).directory(Path.of("..").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);
+        python.environment().put("TEST_TOKEN", token);
+        Process process = python.start();
+        int port = Integer.parseInt(process.inputReader().readLine());
+        try (var client = new DecisionClient(token, port)) {
+            var calls = new ArrayDeque<CompletableFuture<String>>();
+            List<Persona> cast = cast();
+            crossing = new Crossing(site, state, world, cast, menu -> {
+                var reply = client.request(menu);
+                calls.add(reply);
+                return reply;
+            });
+            for (int i = 0; i < 150 && !state.handedOff; i++) {
+                Frame frame = crossing.advance();
+                if (!calls.isEmpty()) calls.removeFirst().get(4, TimeUnit.SECONDS);
+                if (frame != null && frame.action().equals("explore")) {
+                    assertEquals(new Pos(-3, 4), site.position(JUNIPER));
+                    site.stuck = true;
+                }
+            }
+            assertTrue(process.waitFor(6, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+            assertEquals(List.of("explore", "retry", "handoff"), state.frames.stream().map(Frame::action).toList());
+            assertEquals(MEI, state.substitute);
+            assertEquals(1, state.retries);
+            assertEquals(0, state.step);
+            assertEquals(0, site.changes);
+            site.stuck = false;
+            for (int i = 0; i < 30 && state.step == 0; i++) crossing.advance();
+            assertEquals(1, state.step);
+            assertEquals("mei", state.frames.getLast().actor());
+            String feed = new Gson().toJson(new Feed(0, 0, false, cast, state.frames, site.surface()));
+            for (String privateValue : List.of(token, "owner only", "SURVEY blocked", world.toString())) {
+                assertFalse(feed.contains(privateValue));
+            }
+        }
+    }
 
     @Test void exportHeadlessReplayForEdgeChecks() throws IOException {
         Gson gson = new Gson();

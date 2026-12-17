@@ -5,3 +5,5 @@ enable-pilot: false
 spectator-uuid: ""
 # Leave blank for a fully local run. Set privately in the host panel after edge deployment.
 publisher-token: ""
+# Optional private loopback sidecar. Requires a separate CROSSING_DECISION_TOKEN.
+local-decisions: false
