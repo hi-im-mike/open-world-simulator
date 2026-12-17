@@ -55,6 +55,7 @@ const server = createServer({ key: pem, cert }, async (req, res) => {
     method: req.method, headers: { authorization: req.headers.authorization, "content-type": req.headers["content-type"] },
     body: Buffer.concat(chunks),
   });
+  console.error(`Local TLS trial: HTTP ${response.status}, ${calls} simulated model call(s)`);
   res.writeHead(response.status, { "Transfer-Encoding": "chunked" });
   res.end(await response.text());
   server.close(async () => {

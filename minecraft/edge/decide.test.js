@@ -74,7 +74,7 @@ test("sends only bounded inspired Atlas context; no private tokens, notes or gen
   expect(await response.text()).toBe(`${world} 100 juniper explore foundry`);
   const [url, options] = provider.mock.calls[0];
   expect(url).toBe("https://fixture.openai.azure.com/openai/v1/chat/completions");
-  expect(options.redirect).toBe("error");
+  expect(options.redirect).toBe("manual");
   const body = JSON.parse(options.body);
   expect(body.max_completion_tokens).toBe(400);
   expect(body.response_format.json_schema.schema.properties.choice.enum).toEqual([0, 1]);
@@ -93,6 +93,17 @@ test("off, modified, wrong world, expired, wrong rate and untrusted grants canno
   }
   expect(provider).not.toHaveBeenCalled();
   expect(await sql("SELECT * FROM pilot")).toEqual([]);
+});
+
+test("declines provider redirects, oversized replies and non-index output without forwarding or retrying", async () => {
+  for (const response of [Response.redirect("https://example.invalid"), modelResponse('{"choice":2}'),
+    modelResponse('{"choice":0,"thought":"hidden"}'), modelResponse(['{"choice":1}']),
+    modelResponse("x".repeat(16384))]) {
+    await sql("DELETE FROM pilot");
+    provider.mockResolvedValueOnce(response);
+    expect(await (await post()).text()).toMatch(/juniper work (provider|invalid|unavailable)$/);
+  }
+  expect(provider).toHaveBeenCalledTimes(5);
 });
 
 test("atomic debit survives races, duplicate observations, eviction, malformed replies and timeouts", async () => {

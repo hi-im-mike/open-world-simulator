@@ -12,7 +12,8 @@ export function observation(obs, world) {
   if (!person || !/^minecraft:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(world)
       || obs.world !== world || !Number.isSafeInteger(obs.version) || obs.version < 1
       || Object.keys(obs).length !== 11 || obs.name !== person.name || obs.role !== person.role
-      || obs.goal !== person.goal || obs.energy !== 5 || !/^-?\d{1,2},-?\d{1,2}$/.test(obs.location)
+      || obs.goal !== person.goal || obs.energy !== 5 || typeof obs.location !== "string"
+      || !/^-?\d{1,2},-?\d{1,2}$/.test(obs.location)
       || !text(obs.task, 256) || !Array.isArray(obs.choices) || !Array.isArray(obs.recent)) return false;
   const keys = obs.choices.map(c => c?.key);
   return ["work,explore", "handoff,work", "handoff,work,explore"].includes(keys.join(","))
@@ -74,14 +75,15 @@ async function select(obs, config, sealed, ledger, readJSON) {
   const { signature, calls, end } = grant;
   if (!await ledger.reserve(signature, calls, end, obs.version) || !inWindow(grant)) return ["budget", 0];
   const response = await fetch(grant.origin + "/openai/v1/chat/completions", {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
     headers: { "Content-Type": "application/json", "api-key": grant.key }, body,
   });
   if (response.status !== 200) return ["provider", 0];
   const reply = await readJSON(response, 16384);
   const answer = reply?.choices?.[0];
-  if (!/^gpt-5\.4-nano(?:-\d{4}-\d\d-\d\d)?$/.test(reply?.model)
-      || answer?.finish_reason !== "stop" || answer.message?.refusal) return ["provider", 0];
+  if (typeof reply?.model !== "string" || !/^gpt-5\.4-nano(?:-\d{4}-\d\d-\d\d)?$/.test(reply.model)
+      || answer?.finish_reason !== "stop" || answer.message?.refusal
+      || typeof answer.message?.content !== "string") return ["provider", 0];
   // Reject extra or duplicate keys, floats, booleans and invented commands.
   const match = /^\s*\{\s*"choice"\s*:\s*([012])\s*\}\s*$/.exec(answer.message?.content);
   return match && Number(match[1]) < obs.choices.length ? ["foundry", Number(match[1])] : ["invalid", 0];

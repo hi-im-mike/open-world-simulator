@@ -164,7 +164,8 @@ class CrossingTest {
             crossing.advance();
             calls.getFirst().get(10, TimeUnit.SECONDS);
             crossing.advance();
-            assertTrue(crossing.takeDecisionNotice().matches("decision source=foundry actor=juniper version=\\d+ choice=explore"));
+            String notice = crossing.takeDecisionNotice();
+            assertTrue(notice.matches("decision source=foundry actor=juniper version=\\d+ choice=explore"), notice);
             for (int i = 0; i < 80 && state.patrol == 0; i++) crossing.advance();
             assertEquals(1, state.patrol);
             assertEquals(27, site.changes);
