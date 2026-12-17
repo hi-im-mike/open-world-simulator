@@ -14,6 +14,9 @@ From this directory with JDK 21 and Maven 3.9+, run `mvn clean package`. The jar
 with a one-cell-per-step simulated walker and an in-memory site. `target/trial.json` is its
 last 100 frames and final surface, **not** a live server feed. No game client or EULA
 acceptance is needed for this test. Don't upload the fixture to the public site.
+To inspect the headless trial without hosting, run `python3 preview.py` and open
+`http://127.0.0.1:8797/minecraft/`. The timestamp is the trial time, so a stale
+indicator is expected after a minute. This local server has no write paths.
 
 The simulator assigns one task at a time. Juniper surveys ten blocks of stream, Mei turns
 five marked logs into twenty planks, Tasha builds two lanes, Mr. Okafor lights the banks,
