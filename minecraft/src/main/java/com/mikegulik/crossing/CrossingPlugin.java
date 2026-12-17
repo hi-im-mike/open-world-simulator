@@ -114,14 +114,19 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             if (!token.isBlank() && !token.matches("[a-zA-Z0-9_-]{32,128}")) {
                 throw new IllegalStateException("Invalid publisher configuration");
             }
-            if (getConfig().getBoolean("local-decisions", false) && !save.state.modelOff) {
-                String secret = System.getenv("CROSSING_DECISION_TOKEN");
-                if (secret != null && !secret.equals(token) && secret.matches("[a-zA-Z0-9_-]{32,128}")) {
-                    decisions = new DecisionClient(secret, 8798);
+            boolean local = getConfig().getBoolean("local-decisions", false);
+            boolean hosted = getConfig().getBoolean("hosted-decisions", false);
+            if ((local || hosted) && !save.state.modelOff) {
+                String secret = hosted ? getConfig().getString("decision-token", "")
+                        : System.getenv("CROSSING_DECISION_TOKEN");
+                if (local != hosted && secret != null && !secret.equals(token)
+                        && secret.matches(hosted ? "[a-zA-Z0-9_-]{43}" : "[a-zA-Z0-9_-]{32,128}")) {
+                    decisions = hosted ? new DecisionClient(secret) : new DecisionClient(secret, 8798);
                 } else {
-                    getLogger().warning("Missing or invalid dedicated decision token; local rules continue.");
+                    getLogger().warning("Require one decision mode and a separate valid token; local rules continue.");
                 }
             }
+            getLogger().info("Decision transport: " + (decisions == null ? "rules" : hosted ? "HTTPS" : "loopback"));
             engine = decisions == null ? new Crossing(site, save.state)
                     : new Crossing(site, save.state, save.world, cast, decisions::request);
             if (fresh) persist(engine.observe(JUNIPER, "start", "We found a stream beside camp."));
@@ -164,6 +169,8 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
                 return;
             }
             Frame frame = engine.advance();
+            String notice = engine.takeDecisionNotice();
+            if (notice != null) getLogger().info(notice);
             if (frame != null) persist(frame);
             if (client != null && !sending && now >= nextSync) {
                 nextSync = now + 30_000;

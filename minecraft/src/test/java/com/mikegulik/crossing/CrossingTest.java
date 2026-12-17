@@ -4,15 +4,23 @@ import static com.mikegulik.crossing.Crossing.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.Gson;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 class CrossingTest {
     @Test void browserOnlyRequiresAnEmptyAllowlist() {
@@ -93,6 +101,76 @@ class CrossingTest {
 
     private List<Persona> cast() throws IOException {
         return List.of(new Gson().fromJson(Files.readString(Path.of("target/classes/cast.json")), Persona[].class));
+    }
+
+    @Test void finishedSaveCanStillChooseAndVerifyPatrolActivities() throws Exception {
+        while (!crossing.complete() && state.tick < 72000) crossing.advance();
+        restart();
+        state.tick = 1190 + 1200 * (state.tick / 1200);
+        var pending = new CompletableFuture<String>();
+        var views = new ArrayList<DecisionClient.Observation>();
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(), view -> {
+            views.add(view);
+            return pending;
+        });
+        crossing.advance();
+        var view = views.getFirst();
+        assertTrue(view.task().contains("INSPECT"));
+        assertTrue(view.recent().stream().anyMatch(o -> o.result().contains("verified")));
+        pending.complete(view.reply("explore") + " foundry");
+        crossing.advance();
+        assertTrue(crossing.takeDecisionNotice().contains("source=foundry"));
+        for (int i = 0; i < 80 && state.patrol == 0; i++) crossing.advance();
+        assertEquals(1, state.patrol);
+        assertEquals(1, views.size());
+        assertEquals(27, site.changes);
+        assertEquals("inspect", state.frames.getLast().action());
+        assertEquals("work", view.accept(view.reply("explore") + " foundry\npause"));
+        assertEquals("budget", view.selection(view.reply("work") + " budget").source());
+    }
+
+    @Test @EnabledIfSystemProperty(named = "crossing.hostedTrial", matches = "true")
+    void managedHostTlsThroughBundledWorkerAndSimulatedFoundry() throws Exception {
+        while (!crossing.complete() && state.tick < 72000) crossing.advance();
+        restart();
+        state.tick = 1190 + 1200 * (state.tick / 1200);
+        UUID world = UUID.randomUUID();
+        String token = (UUID.randomUUID().toString() + UUID.randomUUID()).substring(0, 43);
+        var node = new ProcessBuilder("node", "hosted-trial.mjs").directory(Path.of("edge").toFile())
+                .redirectError(ProcessBuilder.Redirect.INHERIT);
+        node.environment().put("TEST_TOKEN", token);
+        node.environment().put("TEST_WORLD", world.toString());
+        var process = node.start();
+        var input = process.inputReader();
+        String line;
+        do { line = input.readLine(); assertNotNull(line, "Worker failed to start"); }
+        while (!line.matches("\\d+ [A-Za-z0-9+/=]+"));
+        String[] fixture = line.split(" ");
+        var store = KeyStore.getInstance(KeyStore.getDefaultType());
+        store.load(null);
+        store.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509").generateCertificate(
+                new ByteArrayInputStream(Base64.getDecoder().decode(fixture[1]))));
+        var trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(store);
+        var ssl = SSLContext.getInstance("TLS");
+        ssl.init(null, trust.getTrustManagers(), null);
+        URI uri = URI.create("https://127.0.0.1:" + fixture[0] + DecisionClient.HOSTED.getPath());
+        try (var client = new DecisionClient(token, uri, HttpClient.newBuilder().sslContext(ssl))) {
+            var calls = new ArrayDeque<CompletableFuture<String>>();
+            crossing = new Crossing(site, state, world, cast(), view -> {
+                calls.add(client.request(view));
+                return calls.getLast();
+            });
+            crossing.advance();
+            calls.getFirst().get(10, TimeUnit.SECONDS);
+            crossing.advance();
+            assertTrue(crossing.takeDecisionNotice().matches("decision source=foundry actor=juniper version=\\d+ choice=explore"));
+            for (int i = 0; i < 80 && state.patrol == 0; i++) crossing.advance();
+            assertEquals(1, state.patrol);
+            assertEquals(27, site.changes);
+        }
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+        assertEquals(0, process.exitValue());
     }
 
     @Test void oldCheckpointAndOfflineSelectorsStillFinish() throws Exception {
