@@ -85,7 +85,7 @@ function fixture() {
 }
 
 test("serves only the allowlisted assets, protects all owner reads, and handles HEAD", async () => {
-  for (const path of ["", "index.html", "app.js", "styles.css"]) {
+  for (const path of ["", "index.html", "app.js", "camera.js", "styles.css"]) {
     const asset = await request(atlas + path);
     expect(asset.status, path).toBe(200);
     expect(asset.headers.get("Content-Security-Policy")).toContain("script-src 'self'; style-src 'self' 'unsafe-inline'");

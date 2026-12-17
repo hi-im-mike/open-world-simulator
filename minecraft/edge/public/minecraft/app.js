@@ -1,3 +1,5 @@
+import { aim, framing } from "./camera.js";
+
 const $ = id => document.getElementById(id);
 const crew = new Map([
   ["juniper", { name: "Juniper", color: "#ba473b", hair: "#a34a2b", skin: "#ffc599", shirt: "#d85d46" }],
@@ -8,7 +10,7 @@ const crew = new Map([
 ]);
 let frame = $("map");
 let feed, selected, manifest, viewer, api;
-let feedError = false, terrainError = false, centered = false;
+let feedError = false, terrainError = false, lastView;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -68,22 +70,24 @@ for (const [id, person] of crew) {
 function select(id) {
   selected = id;
   $("all").hidden = !id;
+  lastView = null;
   render();
-  focusCrew();
 }
 
 function focusCrew() {
-  if (!viewer?.map || !feed) return;
-  const actors = feed.actors.filter(a => !selected || a.id === selected);
+  if (!viewer?.map || !feed || !frame.clientHeight || !frame.clientWidth) return;
+  // Follow movement and resizes until someone pans, zooms or orbits.
   const controls = viewer.controlsManager;
-  const center = axis => actors.reduce((sum, a) => sum + a[axis], 0) / actors.length;
-  controls.position.set(center("x"), center("y") + 1, center("z"));
-  const radius = Math.max(...actors.map(a => Math.hypot(a.x - center("x"), a.z - center("z"))));
-  controls.distance = selected ? 15 : Math.min(128, Math.max(30, radius * 2.4));
-  controls.angle = 0.82;
-  viewer.loadMapArea(controls.position.x, controls.position.z);
-  centered = true;
+  if (lastView && (controls.position.x !== lastView.x || controls.position.z !== lastView.z ||
+      ["angle", "rotation", "distance"].some(key => controls[key] !== lastView[key]))) return;
+  const actors = feed.actors.filter(a => !selected || a.id === selected);
+  const view = framing(actors, frame.clientWidth / frame.clientHeight);
+  if (lastView && Object.keys(view).every(key => view[key] === lastView[key])) return;
+  aim(frame.contentWindow.bluemap, view);
+  lastView = view;
 }
+
+window.addEventListener("resize", focusCrew);
 
 $("all").onclick = $("home").onclick = () => select(null);
 $("closer").onclick = () => viewer.controlsManager.distance *= 0.7;
@@ -94,14 +98,20 @@ function markerFor(id, person) {
   const marker = new api.HtmlMarker(id);
   // BlueMap HtmlMarker accepts raw HTML. Keep feed fields out of that parser.
   const pin = frame.contentDocument.createElement("button");
+  const point = frame.contentDocument.createElement("span");
+  Object.assign(point.style, {
+    position: "absolute", width: "9px", height: "9px", borderRadius: "50%",
+    background: person.color, border: "2px solid white", transform: "translate(-50%, -50%)",
+    boxShadow: "0 1px 3px #11251e99", pointerEvents: "none",
+  });
   pin.addEventListener("click", () => select(id));
   Object.assign(pin.style, {
     pointerEvents: "auto", cursor: "pointer", background: person.color, color: "white",
     border: "2px solid white", borderRadius: "14px", padding: "4px 9px",
-    font: "bold 13px system-ui", whiteSpace: "nowrap", transform: "translate(-50%,-100%)",
+    font: "bold 13px system-ui", whiteSpace: "nowrap", transform: "translate(-50%,calc(-100% - 9px))",
     boxShadow: "0 2px 6px #11251e77",
   });
-  marker.element.append(pin);
+  marker.element.append(point, pin);
   viewer.markers.add(marker);
   return { marker, pin };
 }
@@ -123,13 +133,37 @@ function render() {
     if (!viewer?.map) continue;
     person.point ??= markerFor(actor.id, person);
     const { marker, pin } = person.point;
-    marker.position.set(actor.x, actor.y + 2, actor.z);
+    marker.position.set(actor.x, actor.y, actor.z);
     pin.textContent = active ? `${person.name} · ${actor.action}` : person.name;
     pin.title = `${person.name} · ${coords}\n${actor.action} · ${actor.source} · ${actor.result}\n${actor.decisionId}`;
     pin.style.outline = active ? "3px solid #ffc85f" : "";
     pin.style.opacity = selected && !active ? ".65" : "1";
   }
-  if (!centered) focusCrew();
+  focusCrew();
+  arrangeLabels();
+}
+
+let arranging = false;
+function arrangeLabels() {
+  if (!viewer || arranging) return;
+  arranging = true;
+  requestAnimationFrame(() => {
+    arranging = false;
+    const pins = [...crew.values()].map(p => p.point?.pin).filter(pin => pin?.isConnected);
+    for (const pin of pins) pin.style.translate = "";
+    const labels = pins.map(pin => ({ pin, box: pin.getBoundingClientRect() }))
+      .sort((a, b) => b.box.top - a.box.top);
+    const placed = [];
+    for (const { pin, box } of labels) {
+      let top = box.top;
+      for (const other of placed) {
+        if (box.left < other.right + 3 && box.right > other.left - 3 && top < other.bottom + 3 &&
+            top + box.height > other.top - 3) top = other.top - box.height - 3;
+      }
+      if (top !== box.top) pin.style.translate = `0 ${top - box.top}px`;
+      placed.push({ left: box.left, right: box.right, top, bottom: top + box.height });
+    }
+  });
 }
 
 function age(time) {
@@ -169,8 +203,8 @@ async function connectMap() {
   $("notice").hidden = false;
   $("map-title").textContent = "Opening the live world";
   $("map-copy").textContent = "Loading BlueMap’s 3D terrain.";
-  const first = feed?.actors[0];
-  const anchor = first ? `#crossing:${first.x}:${first.y}:${first.z}:40:0.5:0.82:0:0:perspective` : "";
+  const view = feed && framing(feed.actors, frame.clientWidth / frame.clientHeight || 1);
+  const anchor = view ? `#crossing:${view.x}:${view.y}:${view.z}:${view.distance}:${view.rotation}:${view.angle}:0:0:perspective` : "";
   // A new texture table must get a fresh viewer even if only the URL fragment differs.
   const next = frame.cloneNode(false);
   next.src = "./map/" + anchor;
@@ -184,7 +218,9 @@ async function connectMap() {
         child.bluemap.mapViewer.map.hiresTileManager.scene.children.length) {
       viewer = child.bluemap.mapViewer;
       api = child.BlueMap;
-      centered = false;
+      viewer.map.data.voidColor.copy(viewer.map.data.skyColor);
+      viewer.events.addEventListener("bluemapCameraMoved", arrangeLabels);
+      lastView = null;
       for (const person of crew.values()) person.point = null;
       render();
       $("tools").hidden = false;

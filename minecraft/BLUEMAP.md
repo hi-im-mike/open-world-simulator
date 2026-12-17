@@ -127,8 +127,12 @@ bounded render after changing storage or mask; never delete the world or checkpo
 
 ## Acceptance on the approved instance
 
-1. Open `/minecraft/` on Atlas and World. Right-drag or twist to orbit, scroll
-   or pinch to zoom. Select each explorer to locate them. Confirm only the five
+1. Open `/minecraft/` on Atlas and World. All five markers should open in frame,
+   with the camera targeting one block above their feet (Y=-59 on this save),
+   not BlueMap's sea-level fallback. Right-drag or twist to orbit, scroll
+   or pinch to zoom. Manual framing should survive another position update;
+   **Frame all explorers** restores automatic framing. Select each explorer to
+   locate them. Confirm only the five
    named markers move, within 10 seconds; match source, action, result and decision
    ID with the private log. No player/marker file requests or private text on Atlas.
 2. With no players online, time a verified Paper edit through world save, BlueMap's

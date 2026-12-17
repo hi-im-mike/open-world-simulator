@@ -9,7 +9,8 @@ const SYNC = "https://crossing-sync.mikegulik.com";
 const FEED = "/minecraft/feed";
 const STATUS = "/minecraft/status";
 const COMMAND = "/minecraft/command";
-const ASSETS = new Set(["/minecraft/", "/minecraft/index.html", "/minecraft/app.js", "/minecraft/styles.css"]);
+const ASSETS = new Set(["/minecraft/", "/minecraft/index.html", "/minecraft/app.js",
+  "/minecraft/camera.js", "/minecraft/styles.css"]);
 const ACTIONS = new Set(["pause", "resume", "model-on", "model-off"]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const signingKeys = new Map();
