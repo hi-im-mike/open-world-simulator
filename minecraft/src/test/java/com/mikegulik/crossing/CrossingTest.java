@@ -21,6 +21,8 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CrossingTest {
     @Test void browserOnlyRequiresAnEmptyAllowlist() {
@@ -47,6 +49,7 @@ class CrossingTest {
         private final Map<Pos, EnumMap<Supply, Integer>> stores = new HashMap<>();
         private final List<Pos> crew = new ArrayList<>(START);
         private boolean stuck;
+        private boolean airborne;
         private int changes;
         Bank() {
             for (int z = -2; z <= 2; z++) blocks.put(new Cell(new Pos(-7,z), 1), "oak_log");
@@ -55,7 +58,7 @@ class CrossingTest {
             stock(STORE, Supply.LANTERN, 2);
         }
         public Pos position(int actor) { return crew.get(actor); }
-        public boolean standing(int actor, Pos p) { return crew.get(actor).equals(p); }
+        public boolean standing(int actor, Pos p) { return !airborne && crew.get(actor).equals(p); }
         public boolean occupied(Pos p) { return crew.contains(p); }
         public void stop(int actor) {}
         public void walk(int actor, Pos target) {
@@ -103,6 +106,54 @@ class CrossingTest {
         return List.of(new Gson().fromJson(Files.readString(Path.of("target/classes/cast.json")), Persona[].class));
     }
 
+    @Test void restoredStockHoldOffersAChoiceAndAcceptsBothObservedStoppingPositions() throws Exception {
+        for (Pos stop : List.of(new Pos(-4, 0), new Pos(-3, -1))) {
+            Bank bank = new Bank();
+            bank.crew.set(MEI, stop);
+            bank.stuck = true; // Citizens stops one block short of the approach cell.
+            State saved = new Gson().fromJson("""
+                    {"step":2,"retries":4,"tick":79190,"substitute":-1,"paused":false,"held":true,"frames":[]}
+                    """, State.class);
+            var calls = new ArrayList<DecisionClient.Observation>();
+            Crossing restored = new Crossing(bank, saved, UUID.randomUUID(), cast(), view -> {
+                calls.add(view);
+                return CompletableFuture.completedFuture(view.reply("work") + " off");
+            });
+            Frame frame = restored.advance();
+            assertEquals(1, calls.size());
+            assertEquals(List.of("work", "explore"),
+                    calls.getFirst().choices().stream().map(DecisionClient.Choice::key).toList());
+            assertEquals("decision source=off actor=mei version=79200 choice=work", restored.takeDecisionNotice());
+            assertEquals("stock", frame.action());
+            assertEquals(3, saved.step);
+            assertEquals(4, bank.count(STORE, Supply.OAK_PLANKS));
+            assertEquals(stop, bank.position(MEI));
+            assertNull(restored.advance());
+            assertEquals(4, bank.count(STORE, Supply.OAK_PLANKS));
+        }
+    }
+
+    @Test void stockingStillRequiresReachClearanceAndFirmFooting() {
+        state.step = 2;
+        site.stuck = true;
+        site.crew.set(MEI, new Pos(-4, 1));
+        assertNull(crossing.advance());
+        site.crew.set(MEI, new Pos(-4, 0));
+        Bank.Cell obstruction = new Bank.Cell(new Pos(-4, -1), 1);
+        site.blocks.put(obstruction, "stone");
+        assertNull(crossing.advance());
+        site.blocks.remove(obstruction);
+        site.airborne = true;
+        assertNull(crossing.advance());
+        site.airborne = false;
+        site.crew.set(MEI, STORE);
+        assertNull(crossing.advance());
+        assertEquals(0, site.count(STORE, Supply.OAK_PLANKS));
+        site.crew.set(MEI, new Pos(-4, 0));
+        assertEquals("stock", crossing.advance().action());
+        assertEquals(4, site.count(STORE, Supply.OAK_PLANKS));
+    }
+
     @Test void finishedSaveCanStillChooseAndVerifyPatrolActivities() throws Exception {
         while (!crossing.complete() && state.tick < 72000) crossing.advance();
         restart();
@@ -129,17 +180,26 @@ class CrossingTest {
         assertEquals("budget", view.selection(view.reply("work") + " budget").source());
     }
 
-    @Test @EnabledIfSystemProperty(named = "crossing.hostedTrial", matches = "true")
-    void managedHostTlsThroughBundledWorkerAndSimulatedFoundry() throws Exception {
-        while (!crossing.complete() && state.tick < 72000) crossing.advance();
+    @ParameterizedTest @ValueSource(strings = {"INSPECT", "STOCK"})
+    @EnabledIfSystemProperty(named = "crossing.hostedTrial", matches = "true")
+    void managedHostTlsThroughBundledWorkerAndSimulatedFoundry(String task) throws Exception {
+        boolean stock = task.equals("STOCK");
+        if (stock) {
+            while (state.step < 2 && state.tick < 72000) crossing.advance();
+            site.crew.set(MEI, new Pos(-3, -1));
+            state.retries = 3;
+        } else {
+            while (!crossing.complete() && state.tick < 72000) crossing.advance();
+            state.tick = 1190 + 1200 * (state.tick / 1200);
+        }
         restart();
-        state.tick = 1190 + 1200 * (state.tick / 1200);
         UUID world = UUID.randomUUID();
         String token = (UUID.randomUUID().toString() + UUID.randomUUID()).substring(0, 43);
         var node = new ProcessBuilder("node", "hosted-trial.mjs").directory(Path.of("edge").toFile())
                 .redirectError(ProcessBuilder.Redirect.INHERIT);
         node.environment().put("TEST_TOKEN", token);
         node.environment().put("TEST_WORLD", world.toString());
+        node.environment().put("TEST_TASK", task);
         var process = node.start();
         var input = process.inputReader();
         String line;
@@ -165,10 +225,18 @@ class CrossingTest {
             calls.getFirst().get(10, TimeUnit.SECONDS);
             crossing.advance();
             String notice = crossing.takeDecisionNotice();
-            assertTrue(notice.matches("decision source=foundry actor=juniper version=\\d+ choice=explore"), notice);
-            for (int i = 0; i < 80 && state.patrol == 0; i++) crossing.advance();
-            assertEquals(1, state.patrol);
-            assertEquals(27, site.changes);
+            String actor = stock ? "mei" : "juniper";
+            assertTrue(notice.matches("decision source=foundry actor=" + actor + " version=\\d+ choice=explore"), notice);
+            for (int i = 0; i < 80 && (stock ? state.step == 2 : state.patrol == 0); i++) crossing.advance();
+            assertEquals(1, calls.size());
+            if (stock) {
+                assertEquals(3, state.step);
+                assertEquals(4, site.count(STORE, Supply.OAK_PLANKS));
+                assertEquals("stock", state.frames.getLast().action());
+            } else {
+                assertEquals(1, state.patrol);
+                assertEquals(27, site.changes);
+            }
         }
         assertTrue(process.waitFor(10, TimeUnit.SECONDS));
         assertEquals(0, process.exitValue());
@@ -250,7 +318,7 @@ class CrossingTest {
             if (frame != null && frame.action().equals("explore")) visits++;
         }
         assertTrue(crossing.complete());
-        assertEquals(6, visits);
+        assertEquals(7, visits);
         assertEquals(27, site.changes);
         assertEquals(64, site.count(DEPOT, Supply.WHEAT));
     }

@@ -19,14 +19,22 @@ python3 -B -m unittest discover -v
   npm run dry-run -- -c wrangler.hosted.jsonc --outdir ../target/hosted && \
   npm exec -- wrangler types -c wrangler.hosted.jsonc --include-runtime=false ../target/hosted.d.ts)
 (cd minecraft && mvn -Dcrossing.hostedTrial=true package)
-sha256sum minecraft/target/crossing-1.1.0.jar
+sha256sum minecraft/target/crossing-1.1.1.jar
 ```
 
-The hosted trial restores a completed headless save and uses the real Java client
+The hosted trials restore a completed patrol and a blocked stocking job using the real Java client
 over locally trusted TLS. It dispatches through the Wrangler bundle in workerd with
-SQLite, a mock shared meter, and an intercepted, deterministic Azure response. It
-checks an accepted **Foundry** scouting decision, then verified inspection. No
+SQLite, a mock shared meter, and an intercepted, deterministic Azure response. The
+tests check scouting decisions followed by verified inspection or four stocked planks. No
 production secrets, real provider calls or uploads. Only the JAR goes to Paper.
+
+**Already on 1.1.0 with HTTPS enabled?** Stop and back up as in step 4 below.
+Swap only the JAR for 1.1.1 and start normally. No Worker code update, checkpoint
+edit or change to the spectator list is needed. If a decision secret was ever
+saved as plain text or disclosed, rotate it and its signing key privately before
+using the model. For a saved `STOCK` navigation hold with four failed attempts,
+let the normal retry resume. Look for `decision source=off actor=mei` in rules-only
+mode and a `stock` event. Do not clear a site or inventory hold manually.
 
 `python3 -B -m world_adapter.hosted` regenerates `edge/atlas-menu.json` from the
 pinned `Policy` → `Foundry` **inspired menu** call with a mocked transport. Tests
@@ -72,12 +80,12 @@ python3 -B -m world_adapter.pilot --output "$PRIVATE/setup.json" setup \
    from a browser. The public host must not accept decision POSTs.
 4. In PebbleHost stop the server normally. Back up the level, current JAR, Citizens
    data and **entire** Crossing plugin directory together. Replace the old Crossing
-   JAR with `crossing-1.1.0.jar` (one copy only). Merge only the three fields in
+   JAR with `crossing-1.1.1.jar` (one copy only). Merge only the three fields in
    `paper.yml` into `plugins/Crossing/config.yml`, replacing duplicate keys. Preserve
    `enable-pilot`, `publisher-token`, spectator UUID, allowlist and all other settings.
    **Never upload either JSON secrets file to Paper.** Leave checkpoint, event log,
    server properties and world intact. Start normally, not via hot reload.
-5. Confirm version 1.1.0 and `Decision transport: HTTPS` in the private console.
+5. Confirm version 1.1.1 and `Decision transport: HTTPS` in the private console.
    Wait for `decision source=off` and cross-check an advancing feed and checkpoint.
    A completed save still requests a choice at the next eligible inspection (every
    1,200 game ticks when idle on a bank). A held job or paused server will not

@@ -150,7 +150,7 @@ final class Crossing {
         if (recent.size() > 3) recent.removeFirst();
     }
 
-    // Only start a new activity at a work boundary. Never interrupt cargo or deck waypoints.
+    // Stocking can take a scouting detour, but the gathered log stays with Mei.
     private Observation menu(Job job, int who, Pos here, long version) {
         var choices = new ArrayList<Choice>();
         if (state.retries > 0 && transferable() && !state.handedOff) {
@@ -159,6 +159,7 @@ final class Crossing {
         choices.add(new Choice("work", "Continue the reserved " + job.action + " task"));
         boolean boundary = switch (job.action) {
             case SURVEY, LIGHT, LOAD, INSPECT -> true;
+            case STOCK -> job.number == 0 || state.retries > 0;
             case GATHER, DECK -> job.number == 0;
             default -> false;
         };
@@ -261,12 +262,21 @@ final class Crossing {
         return complete() && last == null && pending == null && !state.scouted && state.tick % 1200 != 0;
     }
 
+    private boolean atWorkFace(Job job, int who, Pos here) {
+        if (site.standing(who, job.target)) return true;
+        // Citizens may stop one cell short. Only stocking can reach through the
+        // clear approach cell to the chest immediately beyond it.
+        return job.action == Action.STOCK && here.distance(job.target) == 1
+                && !here.equals(STORE) && clear(here) && clear(job.target)
+                && site.standing(who, here);
+    }
+
     /** Called every ten server ticks. Returns only observations suitable for the spectator log. */
     Frame advance() {
         if (state.paused) return null;
         state.tick += 10;
-        if (state.tick % 120 == 0) explore();
         if (state.held && state.retries > 3 && state.tick % 600 == 0) command("resume");
+        if (state.tick % 120 == 0) explore();
         if (state.held || betweenPatrols()) {
             if (state.tick % 120 != 0) return null;
             int scout = (int)(state.tick / 120 % IDS.size());
@@ -290,7 +300,7 @@ final class Crossing {
             scout = new Pos(here.x < 0 ? -3 : 11, here.z > 0 ? -4 : 4);
             return scout(who);
         }
-        if (!site.standing(who, job.target)) {
+        if (!atWorkFace(job, who, here)) {
             if (last == null) site.stop(who);
             if (last == null || here.distance(job.target) < last.distance(job.target)) {
                 state.idle = 0;

@@ -33,8 +33,10 @@ const mf = new Miniflare({
     dev: { outboundService: { type: "fetcher", async handler(request) {
       const body = await request.json();
       const view = JSON.parse(body.messages[1].content);
+      const task = process.env.TEST_TASK;
+      const patron = { INSPECT: "Fortuna", STOCK: "Aurum" }[task];
       if (request.url !== "https://fixture.openai.azure.com/openai/v1/chat/completions"
-          || !view.task.includes("INSPECT") || view.inspiration.from !== "Fortuna"
+          || !patron || !view.task.includes(task) || view.inspiration.from !== patron
           || !view.labels[1].includes("Scout")) return new Response(null, { status: 400 });
       calls++;
       return Response.json({ model: "gpt-5.4-nano", choices: [

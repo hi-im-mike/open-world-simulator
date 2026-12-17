@@ -1,5 +1,5 @@
 name: Crossing
-version: 1.1.0
+version: 1.1.1
 main: com.mikegulik.crossing.CrossingPlugin
 api-version: '1.21.11'
 depend: [Citizens]
