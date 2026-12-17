@@ -1,0 +1,21 @@
+# Merge these settings on a new, stopped Paper 1.21.11 instance.
+# Keep the network address and port assigned by the hosting provider.
+level-name=crossing
+level-seed=731
+level-type=minecraft\:flat
+generate-structures=false
+online-mode=true
+white-list=true
+enforce-whitelist=true
+gamemode=spectator
+force-gamemode=true
+difficulty=peaceful
+max-players=6
+enable-command-block=false
+enable-rcon=false
+enable-query=false
+allow-nether=false
+view-distance=6
+simulation-distance=4
+pause-when-empty-seconds=-1
+motd=Millbrook Crossing - private spectator pilot
