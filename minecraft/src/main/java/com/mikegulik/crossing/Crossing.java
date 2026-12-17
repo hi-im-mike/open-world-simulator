@@ -19,6 +19,8 @@ final class Crossing {
     record Persona(String id, String name, String role, String goal, String color) {}
     record Frame(long tick, String actor, String action, String journal, List<int[]> positions,
                  int deck, int lights, int crossed, boolean delivered) {}
+    record Feed(long updated, long terrainAt, boolean paused, List<Persona> agents,
+                List<Frame> frames, List<List<Object>> terrain) {}
     enum Supply { OAK_PLANKS, LANTERN, WHEAT }
 
     interface Site {
@@ -31,6 +33,17 @@ final class Crossing {
         boolean occupied(Pos cell);
         int count(Pos chest, Supply supply);
         void stock(Pos chest, Supply supply, int amount);
+
+        default List<List<Object>> surface() {
+            List<List<Object>> tiles = new ArrayList<>();
+            for (int x = -8; x <= 17; x++) for (int z = -7; z <= 7; z++) {
+                Pos p = new Pos(x, z);
+                int y = 8;
+                while (y > -2 && block(p, y).equals("air")) y--;
+                tiles.add(List.of(x, y, z, block(p, y)));
+            }
+            return tiles;
+        }
     }
 
     static final class State {

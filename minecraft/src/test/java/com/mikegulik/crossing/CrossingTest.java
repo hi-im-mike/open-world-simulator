@@ -4,6 +4,9 @@ import static com.mikegulik.crossing.Crossing.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.Gson;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ class CrossingTest {
         private int changes;
         Bank() {
             for (int z = -2; z <= 2; z++) blocks.put(new Cell(new Pos(-7,z), 1), "oak_log");
+            for (Pos p : List.of(STORE, DEPOT)) blocks.put(new Cell(p, 1), "chest");
             stock(STORE, Supply.WHEAT, 64);
             stock(STORE, Supply.LANTERN, 2);
         }
@@ -65,6 +69,23 @@ class CrossingTest {
     private final Bank site = new Bank();
     private State state = new State();
     private Crossing crossing = new Crossing(site, state);
+
+    @Test void exportHeadlessReplayForEdgeChecks() throws IOException {
+        Gson gson = new Gson();
+        var cast = List.of(gson.fromJson(Files.readString(Path.of("target/classes/cast.json")), Persona[].class));
+        assertEquals(IDS, cast.stream().map(Persona::id).toList());
+        assertEquals("Entertainer", cast.getLast().role());
+        assertTrue(cast.stream().allMatch(p -> p.color().matches("#[a-f0-9]{6}")));
+        crossing.observe(JUNIPER, "start", "We found a stream beside camp.");
+        for (int i = 0; i < 7200 && !crossing.complete(); i++) crossing.advance();
+        assertTrue(crossing.complete());
+        var surface = site.surface();
+        assertEquals(390, surface.size());
+        assertEquals(20, surface.stream().filter(row -> row.getLast().equals("oak_planks")).count());
+        long now = System.currentTimeMillis();
+        Feed feed = new Feed(now, now, false, cast, state.frames, surface);
+        Files.writeString(Path.of("target/trial.json"), gson.toJson(feed));
+    }
 
     @RepeatedTest(3)
     void modelFreeTrial() {

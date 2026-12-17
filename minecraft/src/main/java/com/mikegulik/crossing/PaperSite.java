@@ -129,14 +129,4 @@ final class PaperSite implements Site {
     public void stock(Pos p, Supply supply, int amount) {
         chest(p).setItem(supply.ordinal(), amount == 0 ? null : new ItemStack(Material.valueOf(supply.name()), amount));
     }
-    List<List<Object>> surface() {
-        List<List<Object>> tiles = new ArrayList<>();
-        for (int x = -8; x <= 17; x++) for (int z = -7; z <= 7; z++) {
-            Pos p = new Pos(x, z);
-            int y = 8;
-            while (y > -2 && cell(p, y).isEmpty()) y--;
-            tiles.add(List.of(x, y, z, block(p, y)));
-        }
-        return tiles;
-    }
 }

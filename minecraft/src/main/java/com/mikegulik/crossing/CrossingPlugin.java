@@ -26,8 +26,6 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     private static final Gson JSON = new Gson();
     private static final URI SYNC = URI.create("https://crossing-sync.mikegulik.com/minecraft/sync");
     private record Save(UUID world, int ground, long end, State state) {}
-    private record Feed(long updated, long terrainAt, boolean paused, List<Persona> agents,
-                        List<Frame> frames, List<List<Object>> terrain) {}
     private record Command(String action) {}
     private Path checkpoint;
     private UUID owner;
