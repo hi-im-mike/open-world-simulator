@@ -176,7 +176,10 @@ class CrossingTest {
         runUntil(899_500);
         assertEquals(5, requests.size());
         assertEquals(5, reports.size());
-        runUntil(960_000);
+        runUntil(980_000);
+        assertEquals(9, requests.size());
+        assertTrue(requests.subList(5, 9).stream().noneMatch(v -> v.actor().equals("juniper")));
+        runUntil(980_500);
         assertEquals(10, requests.size());
         assertTrue(requests.subList(5, 10).stream().allMatch(v -> v.version() == 2));
         assertTrue(logs.stream().anyMatch(line -> line.contains("actor=mei id=mei:1 options=")

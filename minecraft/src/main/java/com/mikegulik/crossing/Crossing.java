@@ -134,6 +134,9 @@ final class Crossing {
             }
             r.selection = chosen;
             r.reply = null;
+            // Atlas reserves its 15-minute window on receipt. Start our next
+            // interval after the reply so a faster round trip cannot arrive early.
+            r.due = now + PERIOD;
             r.deadline = now + ROUTE_LIMIT;
             Pos origin = new Pos(r.pending.x(), r.pending.z());
             if (!site.location(i).cell().equals(origin) || settlement.planks() != r.pending.stock()) {

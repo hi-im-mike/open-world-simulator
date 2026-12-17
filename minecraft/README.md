@@ -72,10 +72,13 @@ in chat, tickets, shell arguments or the checkout. **Stop at any failed gate.**
    Require the whole owner host behind Access, no bypass. Verify existing Atlas
    home, journals and turn continuity; unsigned/other-user requests must not
    control the world, and the public host must reject writes.
-6. **Install and start once:** replace the old Crossing JAR with the single new
-   packaged JAR; preserve its data. Apply [BlueMap setup](BLUEMAP.md) and
-   [the plugin options](src/main/resources/config.yml), accepting resource terms
-   only if agreed. Never put Azure credentials on Paper. Start normally without
+6. **Install and start once:** replace the old Crossing JAR with
+   `minecraft/target/crossing-2.0.0.jar`; preserve its data. Apply the verified
+   [BlueMap 5.16 setup](BLUEMAP.md), accepting resource terms only if agreed.
+   In [Crossing's private config](src/main/resources/config.yml) retain the
+   spectator UUID, set the three matching tokens and **only after the backup and
+   all preflight checks** set `enable-intelligence: true`. The old `enable-pilot`
+   flag has no effect. Never put Azure credentials on Paper. Start normally without
    hot reload. Verify the private console, current UUID, five positions, unchanged
    inventories and public map. No Minecraft client is needed.
 7. **Accept or pause.** At [owner controls](https://world.mikegulik.com/minecraft/)

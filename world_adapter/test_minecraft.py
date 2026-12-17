@@ -130,6 +130,24 @@ class PaperTests(unittest.TestCase):
         self.now += 301
         self.assertEqual(self.env.controls()["verified"], dict.fromkeys(experience.ACTORS, 1))
 
+    def test_accepted_permit_survives_delayed_paper_receipt_without_double_debit(self):
+        self.want = "Seek"
+        petition = self.env.paper(self.request("mei", 1, "petition"))
+        self.env.paper(self.report(petition), outcome=True)
+        self.now += 900
+        self.want = "Accept"
+        gather = self.env.paper(self.request("mei", 2, "gather"))
+        self.assertEqual(gather["choice"], "gather")
+        self.env.controls(dict(action="model-off"))
+        for n in range(1, 26):
+            decision = self.env.paper(self.request("norm", n))
+            self.env.paper(self.report(decision), outcome=True)
+        self.assertIsNone(self.env.controls()["offers"]["mei"])
+        self.env = self.restart()
+        for _ in range(2):
+            self.assertTrue(self.env.paper(self.report(gather), outcome=True)["accepted"])
+        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 4)
+
     def test_a_delayed_actor_does_not_occupy_the_others_decision_slot(self):
         started, release = Event(), Event()
         select = self.env.policies["mei"].selector

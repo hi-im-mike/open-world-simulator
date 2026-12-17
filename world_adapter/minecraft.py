@@ -210,6 +210,10 @@ class Minecraft:
             current["pending"][actor] = {"request": request, "reply": reply,
                                          "selectedAt": now, "options": [c.key for c in obs.choices],
                                          "goal": goal, "note": note and note["id"]}
+            if intent.key == "gather":
+                # Terms were accepted now. Chronos can expire the public offer
+                # while Paper is walking or retrying its verified receipt.
+                current["pending"][actor]["permit"] = current["atlas"]["people"][actor]["offer"]
             self._commit(current)
         return reply
 
@@ -244,9 +248,10 @@ class Minecraft:
         with self.lock:
             current = self._load()
             p = current["atlas"]["people"][actor]
-            if choice == "gather" and event["result"] == "success" and (
-                    not p["offer"] or not pending or pending["reply"]["choice"] != "gather"):
-                raise Refused("No timber permit")
+            if choice == "gather" and event["result"] == "success":
+                if not pending or pending["reply"]["choice"] != "gather" or not pending.get("permit"):
+                    raise Refused("No timber permit")
+                p["offer"] = pending["permit"]
             experience.record(current, roster, event, decree)
             note = whispers.pending(current, actor)
             if note and pending and pending["note"] == note["id"] and event["result"] != "stale":
