@@ -133,6 +133,32 @@ class CrossingTest {
         }
     }
 
+    @Test void allFiveSupplyRunsCanDecideAndFinishOneShortWithoutTeleporting() throws Exception {
+        var jobs = new ArrayList<String>();
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(), view -> {
+            assertEquals("mei", view.actor());
+            assertEquals(List.of("work", "explore"),
+                    view.choices().stream().map(DecisionClient.Choice::key).toList());
+            jobs.add(view.task());
+            return CompletableFuture.completedFuture(view.reply("work") + " off");
+        });
+        site.stuck = true;
+        state.step = 1;
+        for (int n = 0; n < 5; n++) {
+            // Emulate Citizens' actual stopping cells at the grove and chest.
+            site.crew.set(MEI, new Pos(-5, n - 2));
+            assertEquals("gather", crossing.advance().action());
+            assertEquals("air", site.block(new Pos(-7, n - 2), 1));
+            assertEquals(new Pos(-5, n - 2), site.position(MEI));
+            site.crew.set(MEI, new Pos(-4, 0));
+            assertEquals("stock", crossing.advance().action());
+            assertEquals((n + 1) * 4, site.count(STORE, Supply.OAK_PLANKS));
+        }
+        assertEquals(10, jobs.size());
+        assertTrue(jobs.get(2).contains("Step 3: GATHER"));
+        assertEquals(11, state.step);
+    }
+
     @Test void stockingStillRequiresReachClearanceAndFirmFooting() {
         state.step = 2;
         site.stuck = true;
@@ -318,7 +344,7 @@ class CrossingTest {
             if (frame != null && frame.action().equals("explore")) visits++;
         }
         assertTrue(crossing.complete());
-        assertEquals(7, visits);
+        assertEquals(15, visits);
         assertEquals(27, site.changes);
         assertEquals(64, site.count(DEPOT, Supply.WHEAT));
     }

@@ -158,9 +158,8 @@ final class Crossing {
         }
         choices.add(new Choice("work", "Continue the reserved " + job.action + " task"));
         boolean boundary = switch (job.action) {
-            case SURVEY, LIGHT, LOAD, INSPECT -> true;
-            case STOCK -> job.number == 0 || state.retries > 0;
-            case GATHER, DECK -> job.number == 0;
+            case SURVEY, GATHER, STOCK, LIGHT, LOAD, INSPECT -> true;
+            case DECK -> job.number == 0;
             default -> false;
         };
         if ((boundary || state.retries > 0 && transferable()) && !state.scouted
@@ -264,10 +263,10 @@ final class Crossing {
 
     private boolean atWorkFace(Job job, int who, Pos here) {
         if (site.standing(who, job.target)) return true;
-        // Citizens may stop one cell short. Only stocking can reach through the
-        // clear approach cell to the chest immediately beyond it.
-        return job.action == Action.STOCK && here.distance(job.target) == 1
-                && !here.equals(STORE) && clear(here) && clear(job.target)
+        // The marked log and the chest are each immediately beyond their work
+        // cell. Citizens can stop one cell short of it on either leg of the trip.
+        return (job.action == Action.STOCK || job.action == Action.GATHER)
+                && here.distance(job.target) == 1 && clear(here) && clear(job.target)
                 && site.standing(who, here);
     }
 
