@@ -2,6 +2,7 @@ from dataclasses import asdict, replace
 from http.client import HTTPConnection
 from importlib.util import find_spec
 import json
+import os
 from threading import Event, Thread
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,54 @@ from .server import server
 
 
 WORLD = "minecraft:12345678-1234-1234-1234-123456789abc"
+
+
+def serve_trial(world, token):
+    """Maven fixture: drive Beacon and two real plugin requests through one policy."""
+    seen = []
+
+    def choose(view, labels):
+        if view["location"] == "Ridge":
+            assert "inspiration" not in view
+        else:
+            assert view["inspiration"]["advice"] == "owner only"
+        if "SURVEY blocked" in view["task"]:
+            assert "explore: arrived" in view["task"]
+            prefix = "Let the next explorer"
+        else:
+            prefix = "Scout"
+        index = next(i for i, label in enumerate(labels) if label.startswith(prefix))
+        seen.append(prefix)
+        return index
+
+    guidance = {(world, "juniper"): "owner only"}
+    if find_spec("simulator"):
+        from simulator import ollama
+
+        def query(host, timeout, data=None):
+            if data is None:
+                return {"models": [{"name": ollama.MODELS[0]}]}
+            view = json.loads(data["messages"][1]["content"])
+            index = choose(view, view["choices"])
+            return {"done": True, "message": {"content": json.dumps({"choice": index})}}
+
+        os.environ["OWS_MODEL"] = "auto"
+        ollama.query = query  # Only this short-lived fixture process; no real model connection.
+        policy = Policy.atlas_local(guidance=guidance)
+    else:
+        def select(view, menu, **kw):
+            return {**menu[choose(view, view["labels"])], "thought": "owner only"}, "fake"
+        policy = Policy(select, guidance=guidance)
+
+    beacon = Beacon()
+    assert beacon.apply(policy.decide(beacon.observe())).result == "mapped"
+    with server(world, token, policy, 0) as http:
+        http.timeout = 5
+        print(http.server_port, flush=True)
+        http.handle_request()
+        http.handle_request()
+    # Check the selector actually saw the feedback; the fallback can also hand off.
+    assert seen == ["Scout", "Scout", "Let the next explorer"]
 
 
 class PolicyTest(unittest.TestCase):
@@ -40,14 +89,12 @@ class PolicyTest(unittest.TestCase):
         policy = Policy(select, guidance={(world.world, "juniper"): "private"})
         other = Beacon("custom:other")
         other.apply(policy.decide(other.observe()))
-        policy.decide(replace(other.observe(), actor="mei", world=world.world,
-                              choices=world.observe().choices))
+        policy.decide(replace(world.observe(), actor="mei"))
         while not world.decree:
             world.apply(policy.decide(world.observe()))
         self.assertNotIn("inspiration", views[0])
         self.assertNotIn("inspiration", views[1])
-        self.assertIn("mapped", views[1]["task"])
-        self.assertNotIn("mapped: True", views[2]["task"])
+        self.assertNotIn("Recent outcomes", views[2]["task"])
         self.assertEqual(views[2]["inspiration"]["advice"], "private")
         self.assertEqual((views[3]["name"], views[3]["role"]), ("Vulcan", "Council"))
         self.assertNotIn("inspiration", views[3])

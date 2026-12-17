@@ -162,24 +162,28 @@ class CrossingTest {
         assertEquals(1, state.frames.stream().filter(f -> f.journal().contains("lookout")).count());
     }
 
+    @Test void alwaysScoutingStillCompletesAllRequiredWork() throws Exception {
+        crossing = new Crossing(site, state, UUID.randomUUID(), cast(),
+                menu -> CompletableFuture.completedFuture(menu.reply("explore")));
+        int visits = 0;
+        for (int i = 0; i < 7200 && !crossing.complete(); i++) {
+            Frame frame = crossing.advance();
+            if (frame != null && frame.action().equals("explore")) visits++;
+        }
+        assertTrue(crossing.complete());
+        assertEquals(6, visits);
+        assertEquals(27, site.changes);
+        assertEquals(64, site.count(DEPOT, Supply.WHEAT));
+    }
+
     @Test void loopbackPolicyScoutsThenRespondsToVerifiedBlockedWork() throws Exception {
         // The real HTTP client and Python policy, with a deterministic replacement for inference.
         UUID world = UUID.randomUUID();
         String token = UUID.randomUUID().toString();
         ProcessBuilder python = new ProcessBuilder("python3", "-B", "-c", """
                 import os, sys
-                from world_adapter.server import Policy, server
-                def choose(view, choices, **kw):
-                    assert view["inspiration"]["advice"] == "owner only"
-                    key = "handoff" if "SURVEY blocked" in view["task"] else "explore"
-                    return {**next(c for c in choices if c["target"] == key), "thought":"owner only"}, "fake"
-                world = "minecraft:" + sys.argv[1]
-                policy = Policy(choose, guidance={(world,"juniper"):"owner only"})
-                with server(world, os.environ["TEST_TOKEN"], policy, 0) as http:
-                    http.timeout = 5
-                    print(http.server_port, flush=True)
-                    http.handle_request()
-                    http.handle_request()
+                from world_adapter.test_policy import serve_trial
+                serve_trial("minecraft:" + sys.argv[1], os.environ["TEST_TOKEN"])
                 """, world.toString()).directory(Path.of("..").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);
         python.environment().put("TEST_TOKEN", token);
         Process process = python.start();
@@ -220,7 +224,7 @@ class CrossingTest {
 
     @Test void exportHeadlessReplayForEdgeChecks() throws IOException {
         Gson gson = new Gson();
-        var cast = List.of(gson.fromJson(Files.readString(Path.of("target/classes/cast.json")), Persona[].class));
+        var cast = cast();
         assertEquals(IDS, cast.stream().map(Persona::id).toList());
         assertEquals("Entertainer", cast.getLast().role());
         assertTrue(cast.stream().allMatch(p -> p.color().matches("#[a-f0-9]{6}")));
