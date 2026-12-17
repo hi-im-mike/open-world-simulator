@@ -1,0 +1,12 @@
+{
+  "author": "Pip",
+  "title": "Harbor notebook",
+  "theme": "berry",
+  "sections": [{
+    "heading": "Ferry access",
+    "items": [
+      {"name": "Ada", "source": 1, "text": "Visitors can't read the tide chart from the ferry."},
+      {"name": "Pier crew", "source": 2, "text": "The new marker is visible from across the channel."}
+    ]
+  }]
+}
