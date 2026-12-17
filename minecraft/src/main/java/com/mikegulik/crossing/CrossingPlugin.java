@@ -36,6 +36,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     private Crossing engine;
     private boolean sending;
     private HttpClient client;
+    private DecisionClient decisions;
     private String token;
     private long nextSync;
 
@@ -109,12 +110,21 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             world.getWorldBorder().setSize(256);
             for (int x = -1; x <= 1; x++) for (int z = -1; z <= 0; z++) world.addPluginChunkTicket(x, z, this);
             site.spawn(cast, save.state);
-            engine = new Crossing(site, save.state);
-            if (fresh) persist(engine.observe(JUNIPER, "start", "We found a stream beside camp."));
             token = getConfig().getString("publisher-token", "");
             if (!token.isBlank() && !token.matches("[a-zA-Z0-9_-]{32,128}")) {
                 throw new IllegalStateException("Invalid publisher configuration");
             }
+            if (getConfig().getBoolean("local-decisions", false) && !save.state.modelOff) {
+                String secret = System.getenv("CROSSING_DECISION_TOKEN");
+                if (secret != null && !secret.equals(token) && secret.matches("[a-zA-Z0-9_-]{32,128}")) {
+                    decisions = new DecisionClient(secret, 8798);
+                } else {
+                    getLogger().warning("Missing or invalid dedicated decision token; local rules continue.");
+                }
+            }
+            engine = decisions == null ? new Crossing(site, save.state)
+                    : new Crossing(site, save.state, save.world, cast, decisions::request);
+            if (fresh) persist(engine.observe(JUNIPER, "start", "We found a stream beside camp."));
             if (!token.isBlank()) client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
             generate(0);
             getServer().getScheduler().runTaskTimer(this, this::tick, 10, 10);
@@ -211,6 +221,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     }
     @Override public void onDisable() {
         if (client != null) client.shutdownNow();
+        if (decisions != null) decisions.close();
         if (site != null) site.close();
         if (world != null) world.removePluginChunkTickets(this);
     }

@@ -9,7 +9,8 @@ Never commit a whole export. The plugin starts fresh journals.
 
 ## Reproduce the model-free trial
 
-From this directory with JDK 21 and Maven 3.9+, run `mvn clean package`. The jar in
+From this directory with JDK 21, Maven 3.9+ and Python 3.10+ for the loopback test,
+run `mvn clean package`. The jar in
 `target/crossing-1.0.0.jar` contains only the pilot. The tests run the same state machine
 with a one-cell-per-step simulated walker and an in-memory site. `target/trial.json` is its
 last 100 frames and final surface, **not** a live server feed. No game client or EULA
@@ -22,8 +23,10 @@ The simulator assigns one task at a time. Juniper surveys ten blocks of stream, 
 five marked logs into twenty planks, Tasha builds two lanes, Mr. Okafor lights the banks,
 and Norm leads a delivery of 64 wheat. Every explorer must walk the deck waypoints.
 There is no teleport recovery. After the crossing, residents make inspection walks between
-camp and grove. No model is configured: model-off is idempotent. Choosing a new goal with
-GPT-5.4 nano needs separate authorization and a reliable shared Foundry cap.
+camp and grove. No model or decision service is enabled by default. For the optional
+[local decision adapter](../README.md), the same rules still own movement, inventories
+and block edits. `model-off` is idempotent and persists across restarts. Paid inference
+needs separate authorization and a reliable shared Foundry cap.
 
 ## Operator preflight — no automatic purchases or deployment
 

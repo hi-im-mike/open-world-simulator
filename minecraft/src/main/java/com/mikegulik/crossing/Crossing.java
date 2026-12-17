@@ -1,7 +1,15 @@
 package com.mikegulik.crossing;
 
+import static com.mikegulik.crossing.DecisionClient.*;
+
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /** One active reservation. Citizens and the headless trial drive this same state machine. */
 final class Crossing {
@@ -52,6 +60,8 @@ final class Crossing {
         int substitute = -1;
         boolean paused, held, delivered;
         List<Frame> frames = new ArrayList<>();
+        boolean modelOff, scouted, handedOff;
+        Map<String, List<Outcome>> recent = new HashMap<>();
     }
 
     private enum Action { SURVEY, GATHER, STOCK, DECK, LIGHT, RETURN, LOAD, WALK, CROSS, DELIVER, REST, INSPECT }
@@ -65,10 +75,25 @@ final class Crossing {
     private final State state;
     private final Site site;
     private Pos last;
+    private final String world;
+    private final List<Persona> cast;
+    private final Function<Observation, CompletableFuture<String>> select;
+    private record Pending(Observation view, CompletableFuture<String> reply) {}
+    private Pending pending;
+    private Pos scout;
+    private int scoutTicks;
 
     Crossing(Site site, State state) {
+        this(site, state, null, List.of(), null);
+    }
+
+    Crossing(Site site, State state, UUID world, List<Persona> cast,
+             Function<Observation, CompletableFuture<String>> select) {
         this.site = site;
         this.state = state;
+        this.world = "minecraft:" + world;
+        this.cast = List.copyOf(cast);
+        this.select = select;
     }
 
     private static List<Job> plan() {
@@ -111,6 +136,74 @@ final class Crossing {
     }
     private int actor() { return state.substitute >= 0 ? state.substitute : current().actor; }
 
+    private boolean transferable() {
+        return switch (current().action) {
+            case SURVEY, DECK, LIGHT -> true;
+            default -> false;
+        };
+    }
+
+    private void remember(int who, String key, String result) {
+        var recent = state.recent.computeIfAbsent(IDS.get(who), ignored -> new ArrayList<>());
+        recent.add(new Outcome(key, result));
+        if (recent.size() > 3) recent.removeFirst();
+    }
+
+    // Only start a new activity at a work boundary. Never interrupt cargo or deck waypoints.
+    private Observation menu(Job job, int who, Pos here, long version) {
+        var choices = new ArrayList<Choice>();
+        if (state.retries > 0 && transferable() && !state.handedOff) {
+            choices.add(new Choice("handoff", "Let the next explorer try the blocked path"));
+        }
+        choices.add(new Choice("work", "Continue the reserved " + job.action + " task"));
+        boolean boundary = switch (job.action) {
+            case SURVEY, LIGHT, LOAD -> true;
+            case GATHER, DECK -> job.number == 0;
+            default -> false;
+        };
+        if ((boundary || state.retries > 0 && transferable()) && !state.scouted
+                && (here.x < 0 || here.x >= 10)) {
+            choices.add(new Choice("explore", "Scout this bank before returning to work"));
+        }
+        Persona p = cast.get(who);
+        return new Observation(world, version, p.id, p.name, p.role, p.goal, here.x + "," + here.z, 5,
+                "Build a safe crossing and deliver wheat. Step " + state.step + ": " + job.action
+                        + ". Blocked attempts: " + state.retries, List.copyOf(choices),
+                List.copyOf(state.recent.getOrDefault(p.id, List.of())));
+    }
+
+    // Poll on the game thread. Workers receive only immutable data and cannot touch the site.
+    private String choose(Job job, int who, Pos here) {
+        if (select == null || state.modelOff || last != null || complete()) return "work";
+        Observation view = menu(job, who, here, pending == null ? state.tick : pending.view.version());
+        if (pending == null) {
+            if (view.choices().size() == 1) return "work";
+            site.stop(who);
+            try {
+                pending = new Pending(view, select.apply(view).orTimeout(3, TimeUnit.SECONDS)
+                        .exceptionally(error -> null));
+            } catch (RuntimeException unavailable) {
+                return "work";
+            }
+        }
+        if (!pending.reply.isDone()) return null;
+        Pending finished = pending;
+        pending = null;
+        return view.equals(finished.view) ? view.accept(finished.reply.getNow(null)) : "work";
+    }
+
+    private Frame scout(int who) {
+        boolean arrived = site.standing(who, scout);
+        if (!arrived && ++scoutTicks < 60) {
+            site.walk(who, scout);
+            return null;
+        }
+        site.stop(who);
+        scout = null;
+        remember(who, "explore", arrived ? "arrived" : "blocked");
+        return observe(who, "explore", arrived ? "I scouted the bank." : "I couldn't reach the lookout.");
+    }
+
     // Stay on the current bank. Only the explorer working on a goal needs a reserved route.
     private void explore() {
         for (int i = 0; i < IDS.size(); i++) {
@@ -136,16 +229,18 @@ final class Crossing {
             case "reassign" -> {
                 site.stop(actor());
                 // A crossing, carried cargo or personal inspection belongs to that explorer.
-                if (switch (current().action) {
-                    case SURVEY, DECK, LIGHT -> true;
-                    default -> false;
-                }) state.substitute = (actor() + 1) % 5;
+                if (transferable()) state.substitute = (actor() + 1) % 5;
                 state.held = false;
                 state.retries = state.idle = 0;
                 last = null;
             }
-            case "model-off" -> { /* Rules only. No credentials or inference client in this pilot. */ }
+            case "model-off" -> state.modelOff = true;
             default -> throw new IllegalArgumentException("Unsupported command");
+        }
+        pending = null; // Even pause followed immediately by resume invalidates the old menu.
+        if (scout != null) {
+            site.stop(actor());
+            scout = null;
         }
     }
 
@@ -163,6 +258,21 @@ final class Crossing {
         Job job = current();
         int who = actor();
         Pos here = site.position(who);
+        if (scout != null) return scout(who);
+        String intent = choose(job, who, here);
+        if (intent == null) return null;
+        if (intent.equals("handoff")) {
+            state.substitute = (who + 1) % IDS.size();
+            state.handedOff = true;
+            remember(who, intent, "assigned to " + IDS.get(actor()));
+            return observe(who, "handoff", "I asked another explorer to try the route.");
+        }
+        if (intent.equals("explore")) {
+            state.scouted = true;
+            scoutTicks = 0;
+            scout = new Pos(here.x < 0 ? -3 : 11, here.z > 0 ? -4 : 4);
+            return scout(who);
+        }
         if (!site.standing(who, job.target)) {
             if (last == null) site.stop(who);
             if (last == null || here.distance(job.target) < last.distance(job.target)) {
@@ -172,6 +282,8 @@ final class Crossing {
             if (++state.idle >= 60) {
                 site.stop(who);
                 state.idle = 0;
+                last = null;
+                remember(who, "work", job.action + " blocked");
                 if (++state.retries == 3) {
                     command("reassign");
                     state.retries = 3;
@@ -187,8 +299,11 @@ final class Crossing {
         try {
             perform(job);
         } catch (IllegalStateException e) {
+            remember(who, "work", job.action + " unverified");
             return hold(who, "The site or inventory changed. Waiting for inspection.");
         }
+        remember(who, "work", job.action + " verified");
+        state.scouted = state.handedOff = false;
         if (complete()) state.patrol++;
         else state.step++;
         state.substitute = -1;
