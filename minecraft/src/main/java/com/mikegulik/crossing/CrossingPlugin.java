@@ -72,6 +72,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
 
     private void start(String map) {
         try {
+            int seconds = Crossing.periodSeconds(getConfig().get("decision-period-seconds"));
             Path checkpoint = getDataFolder().toPath().resolve("checkpoint.json");
             int ground = world.getHighestBlockYAt(-5, 0);
             site = new PaperSite(world, ground);
@@ -87,8 +88,9 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             world.setGameRule(GameRules.RESPAWN_RADIUS, 0);
             for (int x = -1; x <= 1; x++) for (int z = -1; z <= 0; z++) world.addPluginChunkTicket(x, z, this);
             site.spawn(state);
-            engine = new Crossing(site, state, client, () -> state.write(checkpoint), getLogger()::info);
+            engine = new Crossing(site, state, client, () -> state.write(checkpoint), getLogger()::info, seconds);
             state.write(checkpoint);
+            getLogger().info("Decision period: " + seconds + "s per explorer; 15s stagger");
             publisher = new BlueMapPublisher(Path.of("bluemap/web"), map);
             getServer().getScheduler().runTaskTimer(this, this::tick, 10, 10);
         } catch (Exception error) {

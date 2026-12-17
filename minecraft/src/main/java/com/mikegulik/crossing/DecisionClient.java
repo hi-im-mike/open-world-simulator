@@ -19,7 +19,8 @@ final class DecisionClient implements Crossing.Transport, AutoCloseable {
     record Selection(String choice, String source) {}
     record Outcome(UUID world, String actor, long version, String choice, String decisionId,
                    String source, String result, int x, int z, int stock) {}
-    record Observation(UUID world, String actor, long version, int x, int z, int stock, List<String> choices) {
+    record Observation(UUID world, String actor, long version, int x, int z, int stock, List<String> choices,
+                       int periodSeconds) {
         String id() { return actor + ":" + version; }
         Selection selection(String body) {
             if (body == null) return null;

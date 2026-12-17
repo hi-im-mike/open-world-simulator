@@ -121,6 +121,7 @@ class CrossingTest {
     private Crossing crossing;
     private Checkpoint state;
     private long now;
+    private int seconds = Crossing.periodSeconds(null);
 
     private CompletableFuture<Selection> chosen(String key) {
         return CompletableFuture.completedFuture(new Selection(key, "foundry"));
@@ -140,18 +141,48 @@ class CrossingTest {
         state = Checkpoint.read(checkpoint, world, bank, -61);
         bank.crew.clear();
         for (var resident : state.residents) bank.crew.add(resident.position);
-        crossing = new Crossing(bank, state, client, () -> state.write(checkpoint), logs::add);
+        crossing = new Crossing(bank, state, client, () -> state.write(checkpoint), logs::add, seconds);
     }
     private void runUntil(long end) {
         for (; now <= end; now += 500) crossing.tick(now);
     }
     private Crossing.Resident actor(int i) { return state.residents.get(i); }
     private void solo(String key) {
-        for (int i = 1; i < 5; i++) actor(i).due = now + Crossing.PERIOD;
+        for (int i = 1; i < 5; i++) actor(i).due = now + seconds * 1000L;
         decide = v -> {
             assertTrue(v.choices().contains(key), v.toString());
             return chosen(key);
         };
+    }
+
+    @Test void defaultAndConfiguredPeriodsKeepSavedDeadlinesAndStagger() throws IOException {
+        assertEquals(300, seconds);
+        for (Object value : List.of(299, 86_401, -1, "300", 5.5, true))
+            assertThrows(IllegalArgumentException.class, () -> Crossing.periodSeconds(value));
+        runUntil(5_000);
+        assertEquals(300, requests.getFirst().periodSeconds());
+        assertEquals(300_500, actor(0).due);
+        seconds = 600;
+        restart();
+        runUntil(14_500);
+        assertEquals(1, requests.size());
+        runUntil(15_500);
+        assertEquals(600, requests.getLast().periodSeconds());
+        assertEquals(615_500, actor(1).due);
+        assertEquals(300_500, actor(0).due);
+        runUntil(300_500);
+        assertEquals("juniper:2", requests.getLast().id());
+    }
+
+    @Test void upgradingFromTwoZeroPreservesTheOutstandingWindow() throws IOException {
+        actor(0).due = 900_500;
+        state.write(checkpoint);
+        restart();
+        runUntil(15_000);
+        assertTrue(requests.isEmpty());
+        runUntil(15_500);
+        assertEquals("mei:1", requests.getFirst().id());
+        assertEquals(900_500, actor(0).due);
     }
 
     @Test void onePendingOneStuckAndThreeFreeWithIndependentClocks() {
@@ -173,13 +204,13 @@ class CrossingTest {
         assertEquals("blocked", actor(1).last.result());
         assertEquals("success", actor(4).last.result());
         waiting.complete(new Selection("explore", "foundry"));
-        runUntil(899_500);
+        runUntil(299_500);
         assertEquals(5, requests.size());
         assertEquals(5, reports.size());
-        runUntil(980_000);
+        runUntil(380_000);
         assertEquals(9, requests.size());
         assertTrue(requests.subList(5, 9).stream().noneMatch(v -> v.actor().equals("juniper")));
-        runUntil(980_500);
+        runUntil(380_500);
         assertEquals(10, requests.size());
         assertTrue(requests.subList(5, 10).stream().allMatch(v -> v.version() == 2));
         assertTrue(logs.stream().anyMatch(line -> line.contains("actor=mei id=mei:1 options=")
@@ -217,11 +248,11 @@ class CrossingTest {
         assertEquals("explore", original.choice());
         restart();
         assertEquals(bank.crew.getFirst(), new Pos(original.x(), original.z()));
-        runUntil(901_000);
+        runUntil(301_000);
         assertEquals(1, requests.stream().filter(v -> v.actor().equals("juniper")).count());
         assertTrue(reports.stream().filter(o -> o.actor().equals("juniper")).allMatch(original::equals));
         ack = o -> CompletableFuture.completedFuture(true);
-        runUntil(925_000);
+        runUntil(325_000);
         assertTrue(requests.stream().anyMatch(v -> v.id().equals("juniper:2")));
         assertEquals(0, bank.changes);
     }
@@ -263,13 +294,13 @@ class CrossingTest {
             case "tasha" -> v.choices().contains("build") ? "build" : "explore";
             default -> "survey";
         });
-        runUntil(910_000);
+        runUntil(310_000);
         assertEquals("success", actor(0).last.result());
         assertEquals("air", bank.block(new Pos(-7, -2), 1));
         assertTrue(actor(0).log);
         assertEquals(0, bank.count(STORE, Supply.OAK_PLANKS));
         restart();
-        runUntil(1_895_000);
+        runUntil(695_000);
         assertEquals(3, bank.count(STORE, Supply.OAK_PLANKS));
         assertEquals("oak_planks", bank.block(new Pos(0, 0), 0));
         assertEquals("build", actor(3).last.choice());

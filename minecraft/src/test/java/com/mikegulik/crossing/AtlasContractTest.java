@@ -22,7 +22,7 @@ class AtlasContractTest {
             var world = UUID.fromString("12345678-1234-1234-1234-123456789abc");
             try (var client = new DecisionClient("d".repeat(32), "p".repeat(32), endpoint)) {
                 for (String actor : Settlement.IDS) {
-                    var obs = new Observation(world, actor, 1, -2, 4, 4, List.of("survey", "explore"));
+                    var obs = new Observation(world, actor, 1, -2, 4, 4, List.of("survey", "explore"), 300);
                     Selection reply = client.decide(obs).get(5, TimeUnit.SECONDS);
                     assertEquals(new Selection("explore", "foundry"), reply);
                     var event = new Outcome(world, actor, 1, reply.choice(), obs.id(), reply.source(),

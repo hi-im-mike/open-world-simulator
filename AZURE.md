@@ -142,12 +142,12 @@ Two independent controls apply to the deployed Atlas:
   not an Azure spending cap; delivery depends on Azure posting and evaluating
   charges. Provision this separately if moving to a different resource.
 - The Worker passes `OWS_FOUNDRY_BUDGET_USD=100` to the simulator. Before each
-  model call, a conditional write reserves 16,384 prompt tokens and the full
+  Atlas village call, a conditional write reserves 16,384 prompt tokens and the full
   completion allowance at the above rates. Reported token usage replaces the
   reservation, including invalid decisions; uncertain usage stays reserved.
   If the next call doesn't fit or the meter cannot be read or updated, the
   world continues with rules. A new Azure calendar month opens a fresh allowance
-  on the next request. This meter covers Atlas calls only, not other clients,
+  on the next request. This meter covers Atlas and its Minecraft adapter, not other clients,
   tax, storage or hosting. Check model and rates before switching deployments.
 
 With the storage environment from initialization, create `v1/foundry-budget.json`
@@ -161,8 +161,16 @@ python3 -c 'from simulator import blob, budget; blob.configured().put(budget.KEY
 ```
 
 `spent_nusd` is the running estimate in billionths of USD, including outstanding
-reservations. A paid decision adds one Blob read and up to two writes. Offline
+reservations. A paid village decision adds one Blob read and up to two writes. Offline
 profiles don't need the meter; the public viewer never receives its contents.
+
+The [Minecraft adapter](minecraft/README.md) checks both this meter and its
+own $7 meter before every call. To limit writes, it prepays up to one cent at
+a time on **both** ledgers with conditional writes. Only the live writer can
+spend the credit. It sets aside each call's full worst case and reuses only
+the confirmed unused portion in the same month. A restart discards leftover
+credit; partial writes and uncertain calls stay charged. Never restore credit
+from a save or reset either meter. Use Azure Monitor for actual token usage.
 
 Rates: [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/),
 [Azure Blob pricing](https://azure.microsoft.com/pricing/details/storage/blobs/),

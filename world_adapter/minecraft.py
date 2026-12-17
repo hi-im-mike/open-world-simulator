@@ -23,6 +23,11 @@ MAX_SAVE = 256 * 1024
 # At the approved Hot LRS rate this allows $0.70 of writes including both
 # inference meters. Remaining operations headroom must be verified before rollout.
 MAX_WRITES = 140_000
+# 31 days × 5 explorers × 288 choices × 3 checkpoint writes, plus
+# 600 council attempts and 1,000 three-write refills, leaves 2,480 controls.
+MAX_REFILLS = 1_000
+MIN_PERIOD = 300
+LEGACY_PERIOD = 900
 BASE = {"world", "actor", "version", "x", "z", "stock"}
 
 
@@ -49,6 +54,10 @@ def prepare(store, world, roster, pilot_cents):
 
 def validate(data, world, outcome):
     fields = {"decisionId", "choice", "source", "result"} if outcome else {"choices"}
+    if not outcome and isinstance(data, dict) and "periodSeconds" in data:
+        fields.add("periodSeconds")
+        if type(data["periodSeconds"]) is not int or not MIN_PERIOD <= data["periodSeconds"] <= 86400:
+            raise ValueError("Invalid decision period")
     if (not isinstance(data, dict) or data.keys() != BASE | fields or data["world"] != world
             or data["actor"] not in ACTORS or type(data["version"]) is not int
             or not 0 < data["version"] < 2**53 or type(data["stock"]) is not int
@@ -77,7 +86,7 @@ class Minecraft:
         self.name = key(world)
         self.lock = Lock()
         self.actors = {k: Lock() for k in ACTORS}
-        select = allowance.selector(live)
+        select = allowance.selector(live, self._before_refill)
         self.policies = {k: Policy(select, timeout=6) for k in ACTORS}
         self.rules = Policy()
         self.data = None
@@ -95,13 +104,25 @@ class Minecraft:
             self.data = data
         data = deepcopy(self.data)
         if data.get("month") != budget.month():
-            data.update(month=budget.month(), writes=0, councilCalls=0)
+            data.update(month=budget.month(), writes=0, councilCalls=0, refills=0)
         return data
 
-    def _commit(self, data, *, inference=False):
+    def _before_refill(self):
+        # Reserve both conditional ledger writes before attempting either one.
+        with self.lock:
+            data = self._load()
+            if (data["paused"] or data["modelOff"] or data.get("refills", 0) >= MAX_REFILLS
+                    or data["writes"] >= MAX_WRITES - 10):
+                return False
+            data["refills"] = data.get("refills", 0) + 1
+            data["writes"] += 2
+            self._commit(data)
+            return True
+
+    def _commit(self, data):
         # A lost acknowledgement must reload before the next retry. No second
         # Atlas writer and no SQLite access from a request thread.
-        data["writes"] += 5 if inference else 1  # checkpoint plus up to 4 meter writes
+        data["writes"] += 1
         if data["writes"] > MAX_WRITES:
             raise OSError("Monthly write allowance exhausted")
         encoded = json.dumps(data, separators=(",", ":")).encode()
@@ -187,8 +208,8 @@ class Minecraft:
                 current = self._load()
                 if current["paused"] or current["modelOff"]:
                     raise Refused("Control changed")
-                current["nextCall"][actor] = now + 900
-                self._commit(current, inference=True)
+                current["nextCall"][actor] = now + request.get("periodSeconds", LEGACY_PERIOD)
+                self._commit(current)
         intent, reason = (self.policies[actor] if use_model else self.rules).decision(obs)
         source = "foundry" if reason == "selected" else "rules"
         if paced and not data["modelOff"]:
@@ -240,7 +261,7 @@ class Minecraft:
                 if (not current["modelOff"] and not current["paused"] and current["councilCalls"] < 600
                         and current["writes"] < MAX_WRITES - 10):
                     current["councilCalls"] += 1
-                    self._commit(current, inference=True)
+                    self._commit(current)
                     policy = self.policies[actor]
             decree, reason = policy.decision(obs)
             LOG.info("Council actor=%s decision=%s terms=%s reason=%s", actor, event["decisionId"],

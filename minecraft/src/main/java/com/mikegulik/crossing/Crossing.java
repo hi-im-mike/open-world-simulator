@@ -9,7 +9,14 @@ import java.util.function.Consumer;
 
 /** Poll immutable HTTP results on Paper's thread. No actor owns a shared turn, route or job. */
 final class Crossing {
-    static final long PERIOD = 900_000, STAGGER = 15_000, ROUTE_LIMIT = 60_000;
+    static final int DEFAULT_SECONDS = 300;
+    static final long STAGGER = 15_000, ROUTE_LIMIT = 60_000;
+
+    static int periodSeconds(Object value) {
+        if (value == null) return DEFAULT_SECONDS;
+        if (value instanceof Integer seconds && seconds >= DEFAULT_SECONDS && seconds <= 86_400) return seconds;
+        throw new IllegalArgumentException("decision-period-seconds must be an integer from 300 to 86400");
+    }
     interface Transport {
         CompletableFuture<Selection> decide(Observation observation);
         CompletableFuture<Boolean> outcome(Outcome report);
@@ -19,6 +26,7 @@ final class Crossing {
         String id;
         Pos position;
         long version, due;
+        Long started;
         boolean log, wheat, petitioned;
         Observation pending;
         Selection selection;
@@ -44,9 +52,11 @@ final class Crossing {
     private final Transport client;
     private final Runnable persist;
     private final Consumer<String> log;
+    private final int seconds;
     private long nextSlot;
 
-    Crossing(Site site, Checkpoint state, Transport client, Runnable persist, Consumer<String> log) {
+    Crossing(Site site, Checkpoint state, Transport client, Runnable persist, Consumer<String> log, int seconds) {
+        this.seconds = periodSeconds(seconds);
         this.site = site;
         this.settlement = new Settlement(site);
         this.state = state;
@@ -55,7 +65,10 @@ final class Crossing {
         this.log = log;
         for (int i = 0; i < IDS.size(); i++) {
             Resident r = state.residents.get(i);
-            nextSlot = Math.max(nextSlot, r.due - PERIOD + STAGGER);
+            // Honor already scheduled deadlines. 2.0.0 saves predate started
+            // and always scheduled the next turn fifteen minutes after reply.
+            long started = r.started == null ? r.due - 900_000 : r.started;
+            nextSlot = Math.max(nextSlot, started + STAGGER);
             if (r.pending == null) continue;
             // Never re-submit a model request or replay a walk after a restart.
             if (r.applying != null) {
@@ -107,8 +120,9 @@ final class Crossing {
         if (!r.options.keySet().containsAll(List.of("explore", "survey"))) return;
         if (settlement.safe(here) && site.standing(i, here)) r.position = here;
         r.pending = new Observation(state.world, r.id, ++r.version, here.x(), here.z(), settlement.planks(),
-                List.copyOf(r.options.keySet()));
-        r.due = now + PERIOD;
+                List.copyOf(r.options.keySet()), seconds);
+        r.started = now;
+        r.due = now + seconds * 1000L;
         nextSlot = now + STAGGER;
         r.invalidated = r.visitedStore = false;
         persist.run(); // Reserve the revision and charge window before even attempting HTTPS.
@@ -134,9 +148,9 @@ final class Crossing {
             }
             r.selection = chosen;
             r.reply = null;
-            // Atlas reserves its 15-minute window on receipt. Start our next
+            // Atlas reserves its window on receipt. Start our next
             // interval after the reply so a faster round trip cannot arrive early.
-            r.due = now + PERIOD;
+            r.due = now + seconds * 1000L;
             r.deadline = now + ROUTE_LIMIT;
             Pos origin = new Pos(r.pending.x(), r.pending.z());
             if (!site.location(i).cell().equals(origin) || settlement.planks() != r.pending.stock()) {

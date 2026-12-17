@@ -12,6 +12,20 @@ whispers live in a separate UUID-scoped Azure object. Nothing from Minecraft is
 written to the Atlas world, and Atlas whispers are not read. A rules fallback is
 not evidence of model activity.
 
+## Upgrade from Crossing 2.0.0
+
+Deploy the updated **Atlas container** first. It accepts existing 2.0.0 observations
+at 900 seconds; neither the edge nor the private state needs changing. Stop Paper,
+back up the whole server, disable `crossing-2.0.0.jar`, upload only
+`crossing-2.0.1.jar` in `plugins/`, and start. Leave the existing config, checkpoint,
+Citizens and BlueMap untouched. Check for `Decision period: 300s per explorer; 15s stagger`.
+
+Paper waits five minutes after each explorer's reply and keeps starts at least
+15 seconds apart. Previously scheduled turns keep their old deadlines once.
+To change future intervals, set `decision-period-seconds` in `plugins/Crossing/config.yml`
+to a whole number from 300 to 86400 and restart normally. Paper sends this value
+on every decision; the Python adapter validates and enforces it independently.
+
 ## One maintenance checklist
 
 Use a trusted operator machine and private secret manager. Do not paste credentials
@@ -29,10 +43,14 @@ in chat, tickets, shell arguments or the checkout. **Stop at any failed gate.**
 2. **Reconcile the budget.** Confirm the deployed Foundry alias really serves GPT-5.4
    nano Global Standard, ≤$0.20/$1.25 per million input/output tokens, and that
    other spend and any old grant are covered by the shared $100 ledger. Disable
-   the old decision path before activation. At 15,000 calls × 1,200/128 tokens,
-   inference is ~$6/month. Both meters reserve worst case before a call; an
-   uncertain debit stays charged. The Minecraft meter stops at $7/month, inside
-   the shared limit. Allow $1/month **total** for operations: up to 140,000 Azure
+   the old decision path before activation. Five explorers every five minutes plus
+   600 council calls gives up to 43,800 calls in 30 days. At 1,200/128 tokens,
+   that would be $17.52 **uncapped**. Minecraft automatically falls back to rules
+   when a worst-case call cannot fit inside both $7/month and the shared $100.
+   One-cent [prepayments](../AZURE.md#foundry-spending-controls) keep the 31-day
+   write projection at 133,920 for turns, 600 for council and at most 3,000 for
+   refills, leaving 2,480 for controls and retries.
+   Allow $1/month **total** for operations: up to 140,000 Azure
    writes including reservations (~$0.70 at $0.05/10k), plus reads, transfer,
    storage, CPU, Workers, Durable Objects and R2. Check actual remaining allowances,
    including ~648,000 four-second syncs per 30 days and viewer traffic. Provider
@@ -73,7 +91,7 @@ in chat, tickets, shell arguments or the checkout. **Stop at any failed gate.**
    home, journals and turn continuity; unsigned/other-user requests must not
    control the world, and the public host must reject writes.
 6. **Install and start once:** replace the old Crossing JAR with
-   `minecraft/target/crossing-2.0.0.jar`; preserve its data. Apply the verified
+   `minecraft/target/crossing-2.0.1.jar`; preserve its data. Apply the verified
    [BlueMap 5.16 setup](BLUEMAP.md), accepting resource terms only if agreed.
    In [Crossing's private config](src/main/resources/config.yml) retain the
    spectator UUID, set the three matching tokens and **only after the backup and

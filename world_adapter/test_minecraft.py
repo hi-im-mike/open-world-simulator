@@ -59,7 +59,7 @@ class PaperTests(unittest.TestCase):
 
     def request(self, actor="juniper", version=1, *extra):
         return dict(world=WORLD, actor=actor, version=version, x=-2, z=4, stock=4,
-                    choices=["survey", "explore", *extra])
+                    choices=["survey", "explore", *extra], periodSeconds=300)
 
     def report(self, reply, result="success"):
         return dict({k: v for k, v in reply.items() if k != "reason"}, result=result, x=-4, z=2, stock=4)
@@ -78,12 +78,14 @@ class PaperTests(unittest.TestCase):
                 self.assertNotIn("private note", repr(response))
                 self.assertEqual("inspiration" in self.views[-1], actor == "norm" and n == 1)
                 replies.append(response)
+            meter = self.env.policies["mei"].selector.meter
+            self.assertEqual(meter.credit, allowance.CENT - 5 * budget.cost(1200, 128))
             self.env = self.restart()
             for reply in replies:
                 outcome = self.report(reply, "blocked" if n == 1 else "success")
                 self.assertTrue(self.env.paper(outcome, outcome=True)["accepted"])
                 self.env.paper(outcome, outcome=True)
-            self.now += 900
+            self.now += 300
         self.assertEqual(len(self.views), 10)
         self.assertTrue(all("explore: blocked" in v["task"] for v in self.views[5:]))
         self.assertEqual(set(v["name"] for v in self.views), {p["name"] for p in self.roster.values()})
@@ -94,7 +96,29 @@ class PaperTests(unittest.TestCase):
             self.assertEqual(p["mission"]["observations"]["camp"]["legs"], 1)
             self.assertEqual([g["status"] for g in p["mind"]["goals"]], ["abandoned", "completed"])
         for key in (allowance.METER, budget.KEY):
-            self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], 10 * budget.cost(1200, 128))
+            # Each restart discards the unused portion of the writer's credit.
+            self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], 2 * allowance.CENT)
+
+    def test_period_is_checked_and_persisted_per_explorer_including_legacy_paper(self):
+        for invalid in (None, 299, 86401, True, 300.5, "300"):
+            with self.assertRaises(ValueError):
+                self.env.paper(dict(self.request(), periodSeconds=invalid))
+        self.assertFalse(self.views)
+        for actor, period in (("juniper", 300), ("mei", 600), ("norm", 900)):
+            request = dict(self.request(actor), periodSeconds=period)
+            if actor == "norm":
+                del request["periodSeconds"]  # 2.0.0 during deployment
+            reply = self.env.paper(request)
+            self.assertEqual(reply["source"], "foundry")
+            self.env.paper(self.report(reply), outcome=True)
+            self.env = self.restart()
+            self.now += period - 1
+            early = self.env.paper(self.request(actor, 2))
+            self.assertEqual(early["reason"], "paced")
+            self.env.paper(self.report(early), outcome=True)
+            self.now += 1
+            self.assertEqual(self.env.paper(self.request(actor, 3))["source"], "foundry")
+        self.assertEqual(len(self.views), 6)
 
     def test_council_then_actual_harvest_and_chronos(self):
         self.want = "Seek"
@@ -174,8 +198,69 @@ class PaperTests(unittest.TestCase):
         self.assertEqual((reply["source"], reply["reason"]), ("rules", "unavailable"))
         self.env.paper(self.report(reply), outcome=True)
         self.assertEqual(self.restart().controls()["verified"]["okafor"], 0)
+        meter = self.env.policies["okafor"].selector.meter
         for key in (allowance.METER, budget.KEY):
-            self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], budget.cost(16384, 400))
+            debit = json.loads(self.store.read(key, 256)[0])["spent_nusd"]
+            self.assertEqual(debit - meter.credit, budget.cost(16384, 400))
+
+    def test_prepaid_credit_reservations_are_exclusive_and_never_replayed(self):
+        meter = self.env.policies["mei"].selector.meter
+        worst = budget.cost(16384, 400)
+        self.store.put(allowance.METER, budget.encode(budget.month(), meter.minecraft.limit - 2 * worst),
+                       etag=meter.minecraft.balance()[2])
+        with ThreadPoolExecutor(5) as pool:
+            reserved = [r for r in pool.map(meter.reserve, [400] * 5) if r]
+        self.assertEqual(len(reserved), 2)
+        self.assertEqual(meter.credit, 0)
+        self.assertEqual(meter.minecraft.balance()[1], meter.minecraft.limit)
+        usage = dict(prompt_tokens=1200, completion_tokens=128)
+        meter.reconcile(reserved[0], usage)
+        meter.reconcile(reserved[0], usage)
+        meter.reconcile(reserved[1], dict(prompt_tokens=True, completion_tokens=0))
+        self.assertEqual(meter.credit, worst - budget.cost(1200, 128))
+        self.assertEqual(self.env.paper(self.request())["source"], "rules")
+        self.assertFalse(self.views)
+        with patch.object(budget, "month", return_value="9999-01"):
+            self.assertIsNotNone(meter.reserve(400))
+            self.assertEqual(meter.credit, allowance.CENT - worst)
+            self.assertEqual(self.env.data["refills"], 1)
+
+    def test_unconfirmed_shared_charge_cannot_authorize_inference(self):
+        put = self.store.put
+
+        def lost(key, *args, **kwargs):
+            tag = put(key, *args, **kwargs)
+            if key == budget.KEY:
+                raise OSError("lost response")
+            return tag
+
+        with patch.object(self.store, "put", side_effect=lost):
+            self.assertEqual(self.env.paper(self.request())["reason"], "budget unavailable")
+        self.assertEqual(self.env.policies["mei"].selector.meter.credit, 0)
+        self.assertFalse(self.views)
+
+    def test_full_month_keeps_rules_running_within_the_write_limit(self):
+        initial = self.store.version
+        for version in range(1, 31):
+            for actor in experience.ACTORS:
+                decision = self.env.paper(self.request(actor, version))
+                self.env.paper(self.report(decision), outcome=True)
+            self.now += 300
+        self.assertEqual(len(self.views), 150)
+        refills = self.env.data["refills"]
+        self.assertEqual(self.store.version - initial, 3 * (150 + refills))
+        self.assertEqual(self.env.data["writes"], self.store.version - initial + 2)  # resume + model-on
+        # Exhaust the remaining monthly inference allowance with the same
+        # request size, then prove a regular receipt can still be committed.
+        meter = self.env.policies["mei"].selector.meter
+        while reservation := meter.reserve(400):
+            meter.reconcile(reservation, dict(prompt_tokens=1200, completion_tokens=128))
+        self.assertEqual(meter.minecraft.balance()[1], 7 * budget.USD)
+        self.assertEqual(self.env.data["refills"], 700)
+        fallback = self.env.paper(self.request("mei", 31))
+        self.assertEqual(fallback["reason"], "monthly budget reached")
+        self.assertTrue(self.env.paper(self.report(fallback), outcome=True)["accepted"])
+        self.assertLess(31 * 288 * 5 * 3 + 600 + 3 * minecraft.MAX_REFILLS, minecraft.MAX_WRITES)
 
     def test_no_replay_or_premature_credit(self):
         request = self.request()

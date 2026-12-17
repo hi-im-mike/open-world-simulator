@@ -20,6 +20,15 @@ def cost(prompt, completion):
     return prompt * 200 + completion * 1250
 
 
+def usage_cost(usage):
+    if not isinstance(usage, dict):
+        return None
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if type(prompt) is int and prompt > 0 and type(completion) is int and completion >= 0:
+        return cost(prompt, completion)
+    return None
+
+
 def encode(period, spent):
     return json.dumps({"month": period, "spent_nusd": spent}).encode()
 
@@ -35,7 +44,10 @@ class MonthlyBudget:
     def reserve(self, max_completion):
         # The client bounds the ASCII prompt at 8 KiB. Allow another 8 KiB for
         # instructions, the constrained schema and message framing.
-        maximum = cost(16384, max_completion)
+        return self.charge(self.balance(), cost(16384, max_completion))
+
+    def balance(self):
+        """Validated snapshot for a conditional reservation."""
         saved = self.store.read(self.key, 256)
         if not saved:
             raise ValueError("Missing Foundry budget")
@@ -49,21 +61,23 @@ class MonthlyBudget:
                 or state["spent_nusd"] < 0):
             raise ValueError("Invalid Foundry budget")
         spent = state["spent_nusd"] if state["month"] == period else 0
-        if spent + maximum > self.limit:
+        return period, spent, tag
+
+    def charge(self, balance, amount):
+        period, spent, tag = balance
+        if type(amount) is not int or amount <= 0 or spent + amount > self.limit:
             return None
-        tag = self.store.put(self.key, encode(period, spent + maximum), etag=tag)
+        tag = self.store.put(self.key, encode(period, spent + amount), etag=tag)
         return period, spent, tag
 
     def reconcile(self, reservation, usage):
         # A crash, timeout, missing usage or conflicting write leaves the full
         # reservation charged. Never refund against another request's ETag.
-        if not isinstance(usage, dict):
-            return
-        prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
-        if not all(type(n) is int and n >= 0 for n in (prompt, completion)) or not prompt:
+        actual = usage_cost(usage)
+        if actual is None:
             return
         period, spent, tag = reservation
         try:
-            self.store.put(self.key, encode(period, spent + cost(prompt, completion)), etag=tag)
+            self.store.put(self.key, encode(period, spent + actual), etag=tag)
         except OSError:
             pass
