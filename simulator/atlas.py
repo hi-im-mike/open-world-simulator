@@ -131,11 +131,15 @@ def tick(a, turn, agent):
             p["known"][p["region"]]["finished"] = True
 
 
-def discover(a, region, agent, turn):
+def discover(a, region, agent, turn, *, evidence=None):
     r = a["regions"][region]
     if r["discovered"] is not None:
         return
     r["discovered"] = turn
+    if evidence is not None:
+        # A physical environment supplies the discovery, not a generated vein.
+        record(a, turn, agent, "Fortuna", evidence, region)
+        return
     # Fortuna creates a new mineral when the first survey party reaches a lucky region.
     if r["seed"] % 5 == 0:
         s = r["seed"]

@@ -245,6 +245,8 @@ class VillageLive:
 
     def explorer_context(self, actors):
         """Read the current projection on a viewer thread, never SQLite or private mail."""
+        from copy import deepcopy
+
         with self.lock:
             people = self.data["shared"]["atlas"]["people"]
             if not set(actors) <= people.keys():
@@ -255,11 +257,11 @@ class VillageLive:
                 mind = p.get("mind", {})
                 goal = autonomy.current(p)
                 context[actor] = {
-                    "profile": self.data["roster"][actor],
+                    "profile": deepcopy(self.data["roster"][actor]),
                     "memories": [m["text"] for m in mind.get("memories", [])[-3:]],
                     "recent": [r["text"] for r in self.data["journals"][actor][-2:]],
                     "goal": goal["purpose"] if goal else None,
-                    "drives": mind.get("drives", {}),
+                    "drives": dict(mind.get("drives", {})),
                     "trust": {k: b["trust"] for k, b in p["bonds"].items() if k in actors},
                 }
             return context

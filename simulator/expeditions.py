@@ -389,7 +389,8 @@ def resolve(roster, shared, states, agent, action, turn, *, architect=False):
             give(p, key, action["color"], units)
             atlas.price(a, key)
             text = f"Gathered {units} {item['name']} ({action['color']}) for {paid} gold."
-            atlas.record(a, turn, agent, "Vulcan", "Two units can raise a beacon or found a settlement. One makes a block.")
+            atlas.record(a, turn, agent, "Vulcan", item.get(
+                "recipe", "Two units can raise a beacon or found a settlement. One makes a block."))
         elif kind in ("list_goods", "trade"):
             text = commerce(a, p, agent, action, turn)
         elif kind in ("craft", "place_block", "establish_settlement"):

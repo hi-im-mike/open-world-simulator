@@ -36,6 +36,7 @@ def initial(roster):
          "missions": True, "regions": regions, "routes": [], "log": [], "treasury": 0,
          "landmarks": {}, "materials": {"pine": atlas.material("Timber permit", "Common", 12,
                                                             "Renewable", "#b27848")}}
+    a["materials"]["pine"]["recipe"] = "One permit lets you gather one marked log for the shared store."
     for actor, profile in roster.items():
         atlas.join(a, actor, profile)
         p = a["people"][actor]
@@ -158,9 +159,7 @@ def record(shared, roster, event, decree=None):
         if key in ("survey", "explore"):
             # Fortuna records first discoveries of real places, never invents ore in Paper.
             site = a["regions"][region]
-            if site["discovered"] is None:
-                site["discovered"] = turn
-                atlas.record(a, turn, actor, "Fortuna", f"First route to {site['name']}: {text}")
+            atlas.discover(a, region, actor, turn, evidence=f"First route to {site['name']}: {text}")
             p["known"][region]["seams"] = {"planks": event["stock"]}
             move = {"type": "prospect" if key == "survey" else "explore_region", "energy": 1}
             missions.observe(a, actor, move, turn)
