@@ -99,6 +99,14 @@ final class Settlement {
         return menu;
     }
 
+    boolean clearStep(int actor, Pos target) {
+        Pos here = site.location(actor).cell();
+        if (Math.abs(here.x - target.x) > 1 || Math.abs(here.z - target.z) > 1
+                || !safe(here) || !safe(target) || !site.standing(actor, here)) return false;
+        return here.distance(target) == 1 || here.distance(target) == 2
+                && safe(new Pos(here.x, target.z)) && safe(new Pos(target.x, here.z));
+    }
+
     boolean reached(int actor, Pos target, boolean allowAdjacent) {
         Pos here = site.location(actor).cell();
         // Citizens sometimes settles one short of the counter or log. Require firm, clear

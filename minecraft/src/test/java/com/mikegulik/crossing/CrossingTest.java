@@ -368,6 +368,23 @@ class CrossingTest {
         assertEquals(64, bank.count(DEPOT, Supply.WHEAT));
     }
 
+    @Test void finalStepDoesNotCutCornersOrCountAsArrival() {
+        var settlement = new Settlement(bank);
+        var target = new Pos(-1, 0);
+        bank.crew.set(0, new Pos(-2, 0));
+        assertTrue(settlement.clearStep(0, target));
+        assertFalse(settlement.reached(0, target, false));
+        bank.crew.set(0, new Pos(-2, -1));
+        assertTrue(settlement.clearStep(0, target));
+        bank.replace(new Pos(-1, -1), 1, "lantern");
+        assertFalse(settlement.clearStep(0, target));
+        bank.crew.set(0, new Pos(-3, 0));
+        assertFalse(settlement.clearStep(0, target));
+        bank.crew.set(0, new Pos(-2, 0));
+        bank.airborne = true;
+        assertFalse(settlement.clearStep(0, target));
+    }
+
     @Test void stockingStillRequiresReachClearanceAndFirmFooting() {
         actor(0).log = true;
         solo("stock");

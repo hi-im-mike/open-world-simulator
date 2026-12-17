@@ -72,7 +72,10 @@ final class PaperSite implements Site {
         var nav = crew.get(actor).getNavigator();
         if (!nav.isNavigating() && cell(target, 0).getType().isSolid()
                 && cell(target, 1).isPassable() && cell(target, 2).isPassable()) {
-            nav.setTarget(feet(target));
+            // Vanilla navigation can stop one cell short. Walk the final clear
+            // step to its centre; never teleport or broaden the arrival check.
+            if (new Settlement(this).clearStep(actor, target)) nav.setStraightLineTarget(feet(target));
+            else nav.setTarget(feet(target));
         }
     }
     public void stop(int actor) {
