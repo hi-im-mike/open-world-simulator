@@ -53,10 +53,10 @@ Cloudflare allowances. If uncertain leave publishing off and do not start a paid
 4. Confirm the five NPCs stay active with nobody online. Spot-check the event
    log against the actual bridge and both inventories. Confirm empty-server operation,
    restart, a blocked path and detached restore before relying on unattended operation.
-5. A failed navigation retries twice, then releases the task and eventually holds for
-   inspection. Reassignment changes builders for survey, deck or light work only. Personal
-   deliveries and crossings stay with their assigned NPC. Resume only after checking the
-   obstruction. A world edit is saved before its checkpoint; pending edits check the
+5. Explorers without an active job roam the banks. A blocked path retries, releases
+   the job, then takes a break before trying again. A changed inventory or site blocks
+   work until inspection and resume, but does not stop exploring. Owner pause stops
+   everyone. A world edit is saved before its checkpoint; pending edits check the
    expected block and exact before/after inventory counts. Take private consistent backups
    while stopped: the world, plugin checkpoint and append-only event journal together.
    Never publish the plugin configuration, raw save or backup.

@@ -157,7 +157,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             if (frame != null) persist(frame);
             if (client != null && !sending && now >= nextSync) {
                 nextSync = now + 30_000;
-                String body = JSON.toJson(new Feed(now, now, save.state.paused || save.state.held, cast,
+                String body = JSON.toJson(new Feed(now, now, save.state.paused, cast,
                         save.state.frames, site.surface()));
                 sync(body);
             }

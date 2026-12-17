@@ -150,6 +150,11 @@ class CrossingTest {
         for (int i = 0; i < 40; i++) crossing.advance();
         assertTrue(state.held);
         assertEquals(5, site.changes);
+        var positions = List.copyOf(site.crew);
+        for (int i = 0; i < 65; i++) crossing.advance();
+        assertNotEquals(positions, site.crew);
+        assertTrue(state.held);
+        assertEquals(5, site.changes);
     }
 
     @Test void pauseAndBoundedStuckRecovery() {
@@ -161,10 +166,10 @@ class CrossingTest {
         for (int i = 0; i < 250; i++) crossing.advance();
         assertTrue(state.held);
         assertEquals(0, state.step);
-        assertEquals(4, state.frames.size());
+        assertEquals(3, state.frames.stream().filter(f -> f.action().equals("retry")).count());
         site.stuck = false;
-        crossing.command("resume");
-        for (int i = 0; i < 20; i++) crossing.advance();
+        restart();
+        for (int i = 0; i < 80; i++) crossing.advance();
         assertTrue(state.step > 0);
         assertThrows(IllegalArgumentException.class, () -> crossing.command("arbitrary"));
     }

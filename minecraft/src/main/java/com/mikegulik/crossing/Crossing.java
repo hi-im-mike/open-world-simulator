@@ -111,9 +111,27 @@ final class Crossing {
     }
     private int actor() { return state.substitute >= 0 ? state.substitute : current().actor; }
 
+    // Stay on the current bank. Only the explorer working on a goal needs a reserved route.
+    private void explore() {
+        for (int i = 0; i < IDS.size(); i++) {
+            if (!state.held && i == actor() && (!complete() || last != null || state.tick % 1200 == 0)) continue;
+            Pos here = site.position(i);
+            if (here.x >= 0 && here.x < 10) continue;
+            int turn = (int)(state.tick / 120) + i;
+            int x = (here.x < 0 ? -6 : 11) + Math.floorMod(turn * 3, 5);
+            int z = Math.floorMod(turn * 7, 11) - 5;
+            if (here.equals(new Pos(x, z))) continue;
+            site.stop(i);
+            site.walk(i, new Pos(x, z));
+        }
+    }
+
     void command(String command) {
         switch (command) {
-            case "pause" -> { state.paused = true; site.stop(actor()); }
+            case "pause" -> {
+                state.paused = true;
+                for (int i = 0; i < IDS.size(); i++) site.stop(i);
+            }
             case "resume" -> { state.paused = false; state.held = false; state.retries = state.idle = 0; }
             case "reassign" -> {
                 site.stop(actor());
@@ -133,13 +151,20 @@ final class Crossing {
 
     /** Called every ten server ticks. Returns only observations suitable for the spectator log. */
     Frame advance() {
-        if (state.paused || state.held) return null;
+        if (state.paused) return null;
         state.tick += 10;
-        if (complete() && last == null && state.tick % 1200 != 0) return null;
+        if (state.tick % 120 == 0) explore();
+        if (state.held && state.retries > 3 && state.tick % 600 == 0) command("resume");
+        if (state.held || (complete() && last == null && state.tick % 1200 != 0)) {
+            if (state.tick % 120 != 0) return null;
+            int scout = (int)(state.tick / 120 % IDS.size());
+            return observe(scout, "explore", "I'm scouting the riverbank.");
+        }
         Job job = current();
         int who = actor();
         Pos here = site.position(who);
         if (!site.standing(who, job.target)) {
+            if (last == null) site.stop(who);
             if (last == null || here.distance(job.target) < last.distance(job.target)) {
                 state.idle = 0;
                 last = here;
