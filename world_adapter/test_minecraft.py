@@ -267,3 +267,21 @@ class PaperTests(unittest.TestCase):
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
             self.assertEqual(json.loads(response.read())["decisionId"], "juniper:1")
             worker.join()
+
+
+if __name__ == "__main__":
+    # Maven's loopback contract check runs the actual Atlas viewer handler
+    # with the same in-memory storage and fake Foundry transport as above.
+    case = PaperTests()
+    try:
+        case.setUp()
+        with watch.WatchServer(None, 0, live=case.live) as server:
+            server.minecraft = case.env
+            server.daemon_threads = False  # close joins the last receipt handler
+            server.timeout = 10
+            print(server.server_port, flush=True)
+            for _ in range(len(experience.ACTORS) * 2):
+                server.handle_request()
+        assert case.env.controls()["verified"] == dict.fromkeys(experience.ACTORS, 1)
+    finally:
+        case.doCleanups()
