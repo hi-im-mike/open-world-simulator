@@ -1,7 +1,9 @@
 # Millbrook Crossing
 
 A standalone Paper plugin and spectator site. Nothing starts with Atlas. No shared world,
-API calls to Atlas, Minecraft client distribution, game-account automation or paid inference.
+API calls to Atlas, Minecraft client distribution, game-account automation or default paid inference.
+For the existing managed pilot use [hosted activation](HOSTED.md), **not** the fresh
+world setup or the default edge configuration below.
 The embedded roster is a five-field snapshot of the public Millbrook cast at turn 4414.
 Norm is the entertainer; his unset accent uses a local purple fallback. To refresh it, review
 a **public** spectator export offline and run `python3 import_roster.py /path/to/export.json`.
@@ -11,7 +13,7 @@ Never commit a whole export. The plugin starts fresh journals.
 
 From this directory with JDK 21, Maven 3.9+ and Python 3.10+ for the loopback test,
 run `mvn clean package`. The jar in
-`target/crossing-1.0.0.jar` contains only the pilot. The tests run the same state machine
+`target/crossing-1.1.2.jar` contains only the pilot. The tests run the same state machine
 with a one-cell-per-step simulated walker and an in-memory site. `target/trial.json` is its
 last 100 frames and final surface, **not** a live server feed. No game client or EULA
 acceptance is needed for this test. Don't upload the fixture to the public site.
@@ -22,6 +24,9 @@ indicator is expected after a minute. This local server has no write paths.
 The simulator assigns one task at a time. Juniper surveys ten blocks of stream, Mei turns
 five marked logs into twenty planks, Tasha builds two lanes, Mr. Okafor lights the banks,
 and Norm leads a delivery of 64 wheat. Every explorer must walk the deck waypoints.
+Mei can gather and stock from a clear approach or one supported cell short of it.
+Each leg of all five supply runs can offer one scouting detour without handing
+another explorer the gathered log.
 There is no teleport recovery. After the crossing, residents make inspection walks between
 camp and grove. No model or decision service is enabled by default. For the optional
 [local decision adapter](../README.md), the same rules still own movement, inventories

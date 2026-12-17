@@ -3,6 +3,9 @@
 One bounded decision policy, two environments: [Millbrook Crossing](minecraft/README.md)
 and a tiny custom ridge settlement, [Beacon](world_adapter/beacon.py). Both run offline.
 
+For the managed Paper pilot, follow [hosted intelligence activation](minecraft/HOSTED.md).
+The plugin can use the existing Crossing Worker over HTTPS; no Python on PebbleHost.
+
 ## Reproduce locally
 
 From the repository root with Python 3.10+, JDK 21 and Maven 3.9+:
@@ -34,8 +37,8 @@ python3 -B -m unittest discover -v
 (cd minecraft && mvn test)
 ```
 
-This enables two additional tests for the original Ollama and Foundry selectors with
-fake transports. The loopback test now runs Atlas' `ollama.select` with deterministic
+This enables additional tests for the original Ollama and Foundry selectors with
+fake transports and the prepaid meter. The loopback test runs Atlas' `ollama.select` with deterministic
 model replies. To use an already installed, Atlas-supported **local** Ollama model,
 run `python3 -B -m world_adapter.beacon --atlas-local` or add `--atlas-local` to the
 sidecar command below. No model is installed automatically. With the snapshot present,
@@ -56,7 +59,7 @@ sidecar command below. No model is installed automatically. With the snapshot pr
   use rules. One selector call at a time; after two seconds the caller stops waiting,
   and a still-running provider blocks new inference, not simulation.
 
-## Opt in on a private Crossing host
+## Alternative: loopback on a private Crossing host
 
 Follow [the pilot preflight](minecraft/README.md) first. Leave `local-decisions` false
 unless the host supports a private Python process on the **same trusted machine**.
@@ -86,7 +89,7 @@ remain local. Energy is a fixed placeholder in Crossing. Only the last three res
 per actor are retained in its world checkpoint. No model-generated public text.
 
 Deferred: modifying the live Atlas runner, full Atlas missions/economy or creative
-authoring, remote inference hosting, paid Foundry activation and shared spend controls.
+authoring. Hosted inference is separately gated and off by default.
 The Python `Policy(selector=...)` accepts an already constructed Atlas Foundry callable
 for integration testing; neither entry point configures cloud credentials or billing.
 Headless verification does not replace a private Paper/Citizens compatibility trial.
