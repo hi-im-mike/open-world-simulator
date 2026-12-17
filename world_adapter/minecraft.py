@@ -20,6 +20,9 @@ from .experience import ACTORS, TASKS
 
 LOG = logging.getLogger("minecraft")
 MAX_SAVE = 256 * 1024
+# At the approved Hot LRS rate this allows $0.70 of writes including both
+# inference meters. Remaining operations headroom must be verified before rollout.
+MAX_WRITES = 140_000
 BASE = {"world", "actor", "version", "x", "z", "stock"}
 
 
@@ -90,11 +93,17 @@ class Minecraft:
                     or any(type(data[k]) is not bool for k in ("paused", "modelOff"))):
                 raise OSError("Invalid Minecraft checkpoint")
             self.data = data
-        return deepcopy(self.data)
+        data = deepcopy(self.data)
+        if data.get("month") != budget.month():
+            data.update(month=budget.month(), writes=0, councilCalls=0)
+        return data
 
-    def _commit(self, data):
+    def _commit(self, data, *, inference=False):
         # A lost acknowledgement must reload before the next retry. No second
         # Atlas writer and no SQLite access from a request thread.
+        data["writes"] += 5 if inference else 1  # checkpoint plus up to 4 meter writes
+        if data["writes"] > MAX_WRITES:
+            raise OSError("Monthly write allowance exhausted")
         encoded = json.dumps(data, separators=(",", ":")).encode()
         if len(encoded) > MAX_SAVE:
             raise OSError("Environment too large")
@@ -126,8 +135,16 @@ class Minecraft:
                     raise ValueError
                 self._commit(data)
             people = data["atlas"]["people"]
+            # Owner-only receipts allow a direct comparison with Paper's log
+            # and each public marker, without counting requests or decrees.
+            cutoff = int(self.clock()) - 35 * 60
+            evidence = {k: [item for item in data.get("evidence", {}).get(k, ())
+                            if item["selectedAt"] >= cutoff] for k in ACTORS}
             return {"paused": data["paused"], "modelOff": data["modelOff"],
                     "whispers": data.get("whispers", {}), "turn": data["atlas"]["turn"],
+                    "evidence": evidence,
+                    "verified": {k: sum(e["source"] == "foundry" and e["result"] == "success"
+                                        for e in entries) for k, entries in evidence.items()},
                     "offers": {k: p["offer"] for k, p in people.items()},
                     "lessons": {k: p["mission"].get("lesson") for k, p in people.items()},
                     "activity": data["atlas"]["log"][-20:]}
@@ -162,7 +179,8 @@ class Minecraft:
         obs = experience.observation(data, context, request)
         now = int(self.clock())
         paced = now < data["nextCall"].get(actor, 0)
-        use_model = not data["modelOff"] and not paced and len(obs.choices) > 1
+        use_model = (not data["modelOff"] and not paced and len(obs.choices) > 1
+                     and data["writes"] < MAX_WRITES - 10)
         if use_model:
             # Persist pacing before a paid attempt, even if the process dies mid-request.
             with self.lock:
@@ -170,7 +188,7 @@ class Minecraft:
                 if current["paused"] or current["modelOff"]:
                     raise Refused("Control changed")
                 current["nextCall"][actor] = now + 900
-                self._commit(current)
+                self._commit(current, inference=True)
         intent, reason = (self.policies[actor] if use_model else self.rules).decision(obs)
         source = "foundry" if reason == "selected" else "rules"
         if paced and not data["modelOff"]:
@@ -184,7 +202,14 @@ class Minecraft:
             note = whispers.pending(data, actor) if obs.inspiration else None
             if note and note != whispers.pending(current, actor):
                 raise Refused("Withdrawn whisper")
-            current["pending"][actor] = {"request": request, "reply": reply, "note": note and note["id"]}
+            if intent.key == "gather":
+                refreshed = experience.observation(current, context, request)
+                if "gather" not in {choice.key for choice in refreshed.choices}:
+                    raise Refused("Permit changed")
+            goal = experience.goal(data["atlas"]["people"][actor], intent.key)
+            current["pending"][actor] = {"request": request, "reply": reply,
+                                         "selectedAt": now, "options": [c.key for c in obs.choices],
+                                         "goal": goal, "note": note and note["id"]}
             self._commit(current)
         return reply
 
@@ -205,20 +230,33 @@ class Minecraft:
         decree = None
         if event["result"] == "success" and choice == "petition":
             obs = experience.council_observation(data, roster, event)
-            policy = self.rules if data["modelOff"] or data["paused"] else self.policies[actor]
+            policy = self.rules
+            with self.lock:
+                current = self._load()
+                if (not current["modelOff"] and not current["paused"] and current["councilCalls"] < 600
+                        and current["writes"] < MAX_WRITES - 10):
+                    current["councilCalls"] += 1
+                    self._commit(current, inference=True)
+                    policy = self.policies[actor]
             decree, reason = policy.decision(obs)
             LOG.info("Council actor=%s decision=%s terms=%s reason=%s", actor, event["decisionId"],
                      decree.key, reason)
         with self.lock:
             current = self._load()
             p = current["atlas"]["people"][actor]
-            if choice == "gather" and event["result"] == "success" and not p["offer"]:
+            if choice == "gather" and event["result"] == "success" and (
+                    not p["offer"] or not pending or pending["reply"]["choice"] != "gather"):
                 raise Refused("No timber permit")
             experience.record(current, roster, event, decree)
             note = whispers.pending(current, actor)
             if note and pending and pending["note"] == note["id"] and event["result"] != "stale":
                 note.update(resolved=current["atlas"]["turn"], decision=event["source"],
                             outcome=f"{choice}: {event['result']}")
+            if pending:
+                history = current.setdefault("evidence", {}).setdefault(actor, [])
+                history.append({**event, "selectedAt": pending["selectedAt"], "options": pending["options"],
+                                "confirmedAt": int(self.clock())})
+                del history[:-8]
             current["pending"].pop(actor, None)
             current["completed"][actor] = event
             self._commit(current)

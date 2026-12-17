@@ -1,6 +1,7 @@
 from http.client import HTTPConnection
 import json
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
@@ -116,6 +117,47 @@ class PaperTests(unittest.TestCase):
             self.env.paper(self.report(self.env.paper(self.request("mei", n))), outcome=True)
         self.assertEqual(self.env.data["atlas"]["season"], "Summer")
         self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 5)
+
+    def test_acceptance_counts_only_matched_successful_choices_in_window(self):
+        for version in (1, 2):
+            for actor in experience.ACTORS:
+                decision = self.env.paper(self.request(actor, version))
+                self.env.paper(self.report(decision), outcome=True)
+            self.now += 900
+        status = self.restart().controls()
+        self.assertEqual(status["verified"], dict.fromkeys(experience.ACTORS, 2))
+        self.assertEqual(status["evidence"]["norm"][-1]["decisionId"], "norm:2")
+        self.now += 301
+        self.assertEqual(self.env.controls()["verified"], dict.fromkeys(experience.ACTORS, 1))
+
+    def test_a_delayed_actor_does_not_occupy_the_others_decision_slot(self):
+        started, release = Event(), Event()
+        select = self.env.policies["mei"].selector
+
+        def delayed(*args, **kwargs):
+            started.set()
+            release.wait(3)
+            return select(*args, **kwargs)
+
+        self.env.policies["mei"].selector = delayed
+        with ThreadPoolExecutor(1) as pool:
+            mei = pool.submit(self.env.paper, self.request("mei"))
+            try:
+                self.assertTrue(started.wait(1))
+                self.assertEqual(self.env.paper(self.request("norm"))["source"], "foundry")
+                self.assertFalse(mei.done())
+            finally:
+                release.set()
+            self.assertEqual(mei.result()["source"], "foundry")
+
+    def test_unavailable_provider_keeps_both_reservations_and_excludes_rules_from_evidence(self):
+        self.http.request.side_effect = TimeoutError()
+        reply = self.env.paper(self.request("okafor"))
+        self.assertEqual((reply["source"], reply["reason"]), ("rules", "unavailable"))
+        self.env.paper(self.report(reply), outcome=True)
+        self.assertEqual(self.restart().controls()["verified"]["okafor"], 0)
+        for key in (allowance.METER, budget.KEY):
+            self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], budget.cost(16384, 400))
 
     def test_no_replay_or_premature_credit(self):
         request = self.request()

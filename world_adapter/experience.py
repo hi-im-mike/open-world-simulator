@@ -58,6 +58,8 @@ def observation(shared, context, request):
     interests = set().union(*(INTERESTS[i] for i in p["mission"]["interests"]))
     recent = tuple(Outcome(r["choice"], r["result"]) for r in p.get("recent", ()))
     energy = shared["states"][actor]["energy"]
+    permits = a["regions"]["camp"]["deposits"]["pine"]["stock"]
+    reserved = sum(t["reply"]["choice"] == "gather" for t in shared["pending"].values())
 
     def score(key):
         drive = TASKS[key][0]
@@ -69,9 +71,10 @@ def observation(shared, context, request):
         return value
 
     options = list(request["choices"])
-    if "gather" in options and not (offer and offer["quantity"] and offer["cost"] <= p["gold"]):
+    if "gather" in options and not (permits > reserved and offer and offer["quantity"]
+                                    and offer["cost"] <= p["gold"] and energy):
         options.remove("gather")
-    if "petition" in options and (offer or not a["regions"]["camp"]["deposits"]["pine"]["stock"]):
+    if "petition" in options and (offer or permits <= reserved):
         options.remove("petition")
     if not options:
         raise ValueError("Need a fresh observation")
@@ -83,7 +86,7 @@ def observation(shared, context, request):
             f"Local memories: {[m['text'] for m in p['mind']['memories'][-3:]]}. "
             f"Local partners: {[(k, b['trust']) for k, b in p['bonds'].items()]}. "
             + missions.context(a, actor) + social.context(p, [{"type": "intent"}]))
-    if offer:
+    if offer and "gather" in options:
         task += f" A permit costs {offer['cost']} of your {p['gold']} gold. Other choices decline."
     note = whispers.pending(shared, actor)
     inspiration = whispers.context(note) if note and len(choices) > 1 else None
@@ -114,6 +117,12 @@ def _resolve(shared, roster, actor, move):
     return village.resolve({}, roster, {"atlas": a}, shared["states"], actor, move, a["turn"] + 1)
 
 
+def goal(person, key):
+    # Atlas's bare "gather" is a social gathering, not timber harvesting.
+    return {"title": TASKS[key][1], "purpose": person["mission"]["aim"],
+            "steps": ["minecraft:" + key], "progress": 0, "status": "working"}
+
+
 def record(shared, roster, event, decree=None):
     """Commit only checked events. A failed route is a memory, never a success."""
     actor, key, result = event["actor"], event["choice"], event["result"]
@@ -121,11 +130,13 @@ def record(shared, roster, event, decree=None):
         return
     a = shared["atlas"]
     p, state = a["people"][actor], shared["states"][actor]
+    p["ambition"] = roster[actor]["ambition"]
+    missions.enroll(a, actor, roster[actor])
     text = f"{key} {result} at ({event['x']}, {event['z']}); {event['stock']} shared planks"
     p.setdefault("recent", []).append(event)
     del p["recent"][:-3]
     if result == "success":
-        if p["offer"]:
+        if p["offer"] and state["energy"]:
             p["region"] = "camp"
             options = expeditions.responses(a, p)
             if key == "gather":
@@ -162,15 +173,21 @@ def record(shared, roster, event, decree=None):
             social.remember(a["people"][peer], actor, turn, "Built from our supplies", 4, 2)
         if key == "rest":
             social.record(a, actor, {"type": "rest"}, turn)
-        state["energy"] = village.MAX_ENERGY if key == "rest" else max(0, state["energy"] - 1)
-        p["mission"]["lesson"] = text
+        if key != "gather":  # harvest_resource already debits one energy
+            state["energy"] = village.MAX_ENERGY if key == "rest" else max(0, state["energy"] - 1)
+        mission = p["mission"]
+        if any(key in INTERESTS[i] for i in mission["interests"]):
+            mission["lesson"] = text
+            mission["history"].append({"turn": turn, "result": text})
+            del mission["history"][:-4]
     turn = a["turn"] + 1
-    # Atlas's bare "gather" is a social gathering, not timber harvesting.
-    goal = {"title": TASKS[key][1], "purpose": p["mission"]["aim"], "steps": ["minecraft:" + key],
-            "progress": int(result == "success"), "id": turn}
-    p["mind"]["goals"].append(goal)
+    plan = shared["pending"].get(actor, {}).get("goal")
+    if not plan or plan["steps"] != ["minecraft:" + key]:
+        plan = goal(p, key)  # a locally verified rules fallback
+    plan.update(progress=int(result == "success"), id=turn)
+    p["mind"]["goals"].append(plan)
     del p["mind"]["goals"][:-10]
-    autonomy.finish(a, actor, goal, turn, text)
+    autonomy.finish(a, actor, plan, turn, text)
     drives = p["mind"]["drives"]
     for drive in drives:
         drives[drive] = max(0, drives[drive] - 25) if drive == TASKS[key][0] else min(100, drives[drive] + 2)
