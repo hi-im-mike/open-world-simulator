@@ -16,8 +16,8 @@ git archive --format=zip -o "$PYTHONPATH" 1e2b3a533a996c922ea417dbff537012fe7311
 python3 -B -m unittest discover -v
 (cd minecraft && mvn clean)
 (cd minecraft/edge && npm ci && npm test && \
-  npm exec -- wrangler types -c wrangler.hosted.jsonc --include-runtime=false ../target/hosted.d.ts && \
-  npm run dry-run -- -c wrangler.hosted.jsonc --outdir ../target/hosted)
+  npm run dry-run -- -c wrangler.hosted.jsonc --outdir ../target/hosted && \
+  npm exec -- wrangler types -c wrangler.hosted.jsonc --include-runtime=false ../target/hosted.d.ts)
 (cd minecraft && mvn -Dcrossing.hostedTrial=true package)
 sha256sum minecraft/target/crossing-1.1.0.jar
 ```
