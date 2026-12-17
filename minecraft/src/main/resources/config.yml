@@ -7,3 +7,7 @@ spectator-uuid: ""
 publisher-token: ""
 # Optional private loopback sidecar. Requires a separate CROSSING_DECISION_TOKEN.
 local-decisions: false
+# Managed host alternative. Set only after the private Crossing Worker is ready.
+# Use its separate decision token, never a publisher token, Azure key or signing key.
+hosted-decisions: false
+decision-token: ""

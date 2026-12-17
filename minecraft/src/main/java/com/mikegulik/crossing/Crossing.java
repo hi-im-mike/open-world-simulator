@@ -80,6 +80,7 @@ final class Crossing {
     private final Function<Observation, CompletableFuture<String>> select;
     private record Pending(Observation view, CompletableFuture<String> reply) {}
     private Pending pending;
+    private String decisionNotice;
     private Pos scout;
     private int scoutTicks;
 
@@ -149,7 +150,7 @@ final class Crossing {
         if (recent.size() > 3) recent.removeFirst();
     }
 
-    // Only start a new activity at a work boundary. Never interrupt cargo or deck waypoints.
+    // Stocking can take a scouting detour, but the gathered log stays with Mei.
     private Observation menu(Job job, int who, Pos here, long version) {
         var choices = new ArrayList<Choice>();
         if (state.retries > 0 && transferable() && !state.handedOff) {
@@ -157,8 +158,8 @@ final class Crossing {
         }
         choices.add(new Choice("work", "Continue the reserved " + job.action + " task"));
         boolean boundary = switch (job.action) {
-            case SURVEY, LIGHT, LOAD -> true;
-            case GATHER, DECK -> job.number == 0;
+            case SURVEY, GATHER, STOCK, LIGHT, LOAD, INSPECT -> true;
+            case DECK -> job.number == 0;
             default -> false;
         };
         if ((boundary || state.retries > 0 && transferable()) && !state.scouted
@@ -166,30 +167,42 @@ final class Crossing {
             choices.add(new Choice("explore", "Scout this bank before returning to work"));
         }
         Persona p = cast.get(who);
+        String task = complete() ? "Maintain the completed crossing. INSPECT from bank to bank. Patrol " + state.patrol
+                : "Build a safe crossing and deliver wheat. Step " + state.step + ": " + job.action;
         return new Observation(world, version, p.id, p.name, p.role, p.goal, here.x + "," + here.z, 5,
-                "Build a safe crossing and deliver wheat. Step " + state.step + ": " + job.action
-                        + ". Blocked attempts: " + state.retries, List.copyOf(choices),
+                task + ". Blocked attempts: " + state.retries, List.copyOf(choices),
                 List.copyOf(state.recent.getOrDefault(p.id, List.of())));
+    }
+
+    String takeDecisionNotice() {
+        String notice = decisionNotice;
+        decisionNotice = null;
+        return notice;
     }
 
     // Poll on the game thread. Workers receive only immutable data and cannot touch the site.
     private String choose(Job job, int who, Pos here) {
-        if (select == null || state.modelOff || last != null || complete()) return "work";
+        if (select == null || state.modelOff || last != null) return "work";
         Observation view = menu(job, who, here, pending == null ? state.tick : pending.view.version());
         if (pending == null) {
             if (view.choices().size() == 1) return "work";
             site.stop(who);
             try {
-                pending = new Pending(view, select.apply(view).orTimeout(3, TimeUnit.SECONDS)
+                pending = new Pending(view, select.apply(view).orTimeout(10, TimeUnit.SECONDS)
                         .exceptionally(error -> null));
             } catch (RuntimeException unavailable) {
+                decisionNotice = "decision source=local choice=work";
                 return "work";
             }
         }
         if (!pending.reply.isDone()) return null;
         Pending finished = pending;
         pending = null;
-        return view.equals(finished.view) ? view.accept(finished.reply.getNow(null)) : "work";
+        Selection result = view.equals(finished.view) ? view.selection(finished.reply.getNow(null))
+                : new Selection("work", "stale");
+        decisionNotice = "decision source=" + result.source() + " actor=" + view.actor()
+                + " version=" + view.version() + " choice=" + result.key();
+        return result.key();
     }
 
     private Frame scout(int who) {
@@ -207,7 +220,7 @@ final class Crossing {
     // Stay on the current bank. Only the explorer working on a goal needs a reserved route.
     private void explore() {
         for (int i = 0; i < IDS.size(); i++) {
-            if (!state.held && i == actor() && (!complete() || last != null || state.tick % 1200 == 0)) continue;
+            if (!state.held && i == actor() && !betweenPatrols()) continue;
             Pos here = site.position(i);
             if (here.x >= 0 && here.x < 10) continue;
             int turn = (int)(state.tick / 120) + i;
@@ -244,13 +257,26 @@ final class Crossing {
         }
     }
 
+    private boolean betweenPatrols() {
+        return complete() && last == null && pending == null && !state.scouted && state.tick % 1200 != 0;
+    }
+
+    private boolean atWorkFace(Job job, int who, Pos here) {
+        if (site.standing(who, job.target)) return true;
+        // The marked log and the chest are each immediately beyond their work
+        // cell. Citizens can stop one cell short of it on either leg of the trip.
+        return (job.action == Action.STOCK || job.action == Action.GATHER)
+                && here.distance(job.target) == 1 && clear(here) && clear(job.target)
+                && site.standing(who, here);
+    }
+
     /** Called every ten server ticks. Returns only observations suitable for the spectator log. */
     Frame advance() {
         if (state.paused) return null;
         state.tick += 10;
-        if (state.tick % 120 == 0) explore();
         if (state.held && state.retries > 3 && state.tick % 600 == 0) command("resume");
-        if (state.held || (complete() && last == null && state.tick % 1200 != 0)) {
+        if (state.tick % 120 == 0) explore();
+        if (state.held || betweenPatrols()) {
             if (state.tick % 120 != 0) return null;
             int scout = (int)(state.tick / 120 % IDS.size());
             return observe(scout, "explore", "I'm scouting the riverbank.");
@@ -273,7 +299,7 @@ final class Crossing {
             scout = new Pos(here.x < 0 ? -3 : 11, here.z > 0 ? -4 : 4);
             return scout(who);
         }
-        if (!site.standing(who, job.target)) {
+        if (!atWorkFace(job, who, here)) {
             if (last == null) site.stop(who);
             if (last == null || here.distance(job.target) < last.distance(job.target)) {
                 state.idle = 0;
