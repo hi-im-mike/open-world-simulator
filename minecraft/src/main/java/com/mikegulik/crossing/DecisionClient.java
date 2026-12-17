@@ -3,6 +3,7 @@ package com.mikegulik.crossing;
 import com.google.gson.Gson;
 import java.net.URI;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -41,8 +42,15 @@ final class DecisionClient implements AutoCloseable {
         var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(3))
                 .header("Content-Type", "application/json").header("Authorization", "Bearer " + token)
                 .POST(HttpRequest.BodyPublishers.ofString(new Gson().toJson(observation))).build();
-        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                .thenApply(response -> response.statusCode() == 200 ? response.body() : null);
+        HttpResponse.BodyHandler<String> intent = info -> {
+            long length = info.headers().firstValueAsLong("Content-Length").orElse(-1);
+            if (info.statusCode() != 200 || length < 1 || length > 128
+                    || info.headers().firstValue("Transfer-Encoding").isPresent()) {
+                return HttpResponse.BodySubscribers.replacing(null);
+            }
+            return HttpResponse.BodySubscribers.ofString(StandardCharsets.US_ASCII);
+        };
+        return client.sendAsync(request, intent).thenApply(HttpResponse::body);
     }
 
     @Override public void close() { client.shutdownNow(); }
