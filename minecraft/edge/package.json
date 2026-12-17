@@ -1,0 +1,17 @@
+{
+  "name": "millbrook-crossing-edge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "dry-run": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.12.1",
+    "vitest": "5.1.2",
+    "wrangler": "4.175.0"
+  }
+}

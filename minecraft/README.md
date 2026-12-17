@@ -69,6 +69,25 @@ The edge project deploys separately. Verify the two existing custom domains and 
 the new paths are unused; never replace a custom domain, root route or the Atlas Worker.
 The pilot uses the **trailing slash**. A direct link requires no Atlas navigation edits.
 
+In `edge/`, use Node 22.24+ and `npm ci`, `npm test`, `npm run dry-run`.
+Tests supply local signing keys; the missing-production-secrets warning is expected.
+No test requires a Cloudflare login. Before any approved deployment:
+
+1. Verify `crossing-sync.mikegulik.com` is available, with a dedicated proxied DNS record
+   for the Worker route (an originless placeholder, not the game host). No wildcard DNS.
+2. Bind the existing Access team's HTTPS issuer without trailing slash as `CROSSING_ACCESS_ISSUER`,
+   the application's audience tag as `CROSSING_ACCESS_AUD`, and Michael's exact signed-in
+   identity as `CROSSING_OWNER_EMAIL`. Never fall back to trusting an email header.
+3. Use a new pilot-only random 32-byte base64url value without padding for `CROSSING_SYNC_SECRET`
+   and the plugin's `publisher-token`. Enter secrets privately, never in a command argument
+   or source file. With publishing still disabled, verify namespace separation and the
+   new SQLite Durable Object migration. Allow at most the single pilot instance.
+4. After approval and before enabling the publisher, check unsigned owner requests require
+   Access, the private sync endpoint rejects anonymous POSTs, and the public feed returns
+   404 before the first snapshot. Then verify owner commands end-to-end with Michael.
+   Cached public reads can trail a change by up to two 30-second intervals. Commands expire
+   after two minutes, with at-most-once delivery, not guaranteed acknowledgement.
+
 - `https://atlas.mikegulik.com/minecraft/` — read-only. A first-party rotatable surface
   renderer uses just 390 sampled block columns and five NPC positions. This substitutes
   for BlueMap on the pilot: no client assets, extra game port, tile server or map add-on.
