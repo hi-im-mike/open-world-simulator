@@ -1,0 +1,254 @@
+package com.mikegulik.crossing;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** One active reservation. Citizens and the headless trial drive this same state machine. */
+final class Crossing {
+    static final int JUNIPER = 0, MEI = 1, OKAFOR = 2, TASHA = 3, NORM = 4;
+    static final List<String> IDS = List.of("juniper", "mei", "okafor", "tasha", "norm");
+    static final List<Pos> START = List.of(new Pos(-5, -4), new Pos(-5, -2), new Pos(-5, 0),
+            new Pos(-5, 2), new Pos(-5, 4));
+    static final Pos STORE = new Pos(-4, -2), DEPOT = new Pos(13, -2);
+    static final Pos WEST = new Pos(-1, -1), EAST = new Pos(10, -1);
+
+    record Pos(int x, int z) {
+        int[] pair() { return new int[] {x, z}; }
+        int distance(Pos p) { return Math.abs(x - p.x) + Math.abs(z - p.z); }
+    }
+    record Persona(String id, String name, String role, String goal, String color) {}
+    record Frame(long tick, String actor, String action, String journal, List<int[]> positions,
+                 int deck, int lights, int crossed, boolean delivered) {}
+    enum Supply { OAK_PLANKS, LANTERN, WHEAT }
+
+    interface Site {
+        Pos position(int actor);
+        boolean standing(int actor, Pos target);
+        void walk(int actor, Pos target);
+        void stop(int actor);
+        String block(Pos cell, int height);
+        void replace(Pos cell, int height, String material);
+        boolean occupied(Pos cell);
+        int count(Pos chest, Supply supply);
+        void stock(Pos chest, Supply supply, int amount);
+    }
+
+    static final class State {
+        int step, retries, idle, crossed, patrol;
+        long tick;
+        int substitute = -1;
+        boolean paused, held, delivered;
+        List<Frame> frames = new ArrayList<>();
+    }
+
+    private enum Action { SURVEY, GATHER, STOCK, DECK, LIGHT, RETURN, LOAD, WALK, CROSS, DELIVER, REST, INSPECT }
+    private record Job(int actor, Pos target, Action action, int number, String journal) {}
+    private static final List<Job> PLAN = plan();
+    private static final String[] NOTES = {
+        "The path is still clear on my map.", "Both trading posts are within walking distance.",
+        "The lights are still guiding us home.", "Our settlement has a safe way across.",
+        "I led another cheerful walk to the river."
+    };
+    private final State state;
+    private final Site site;
+    private Pos last;
+
+    Crossing(Site site, State state) {
+        this.site = site;
+        this.state = state;
+    }
+
+    private static List<Job> plan() {
+        List<Job> jobs = new ArrayList<>();
+        jobs.add(new Job(JUNIPER, new Pos(-1, 2), Action.SURVEY, 0, "I mapped ten blocks of water between the banks."));
+        for (int i = 0; i < 5; i++) {
+            jobs.add(new Job(MEI, new Pos(-6, i - 2), Action.GATHER, i, "I collected a marked oak log."));
+            jobs.add(new Job(MEI, new Pos(-4, -1), Action.STOCK, i, "I stocked four more planks for Tasha."));
+        }
+        for (int i = 0; i < 20; i++) {
+            jobs.add(new Job(TASHA, new Pos(i / 2 - 1, i % 2), Action.DECK, i,
+                    "I laid plank " + (i + 1) + " of 20 on the crossing."));
+        }
+        jobs.add(new Job(TASHA, new Pos(-3, 3), Action.RETURN, 0, "I checked the new path back to camp."));
+        jobs.add(new Job(OKAFOR, new Pos(-2, -1), Action.LIGHT, 0, "I lit the western approach."));
+        jobs.add(new Job(NORM, new Pos(-3, -2), Action.LOAD, 0, "A stack of wheat for our first supper!"));
+        for (int actor : new int[] {NORM, OKAFOR, JUNIPER, MEI, TASHA}) {
+            // Record each physical waypoint, not just arrival on the opposite bank.
+            for (int x = -1; x < 10; x++) {
+                jobs.add(new Job(actor, new Pos(x, 0), Action.WALK, x, ""));
+            }
+            jobs.add(new Job(actor, new Pos(10, 0), Action.CROSS, actor, "I reached the grove on foot."));
+            if (actor == NORM) {
+                jobs.add(new Job(actor, new Pos(12, -2), Action.DELIVER, 0, "Supper delivered. Let's celebrate!"));
+            }
+            if (actor == OKAFOR) {
+                jobs.add(new Job(actor, new Pos(11, -1), Action.LIGHT, 1, "Both banks now shine at night."));
+            }
+            jobs.add(new Job(actor, new Pos(15, actor * 2 - 4), Action.REST, 0, "I joined the others at the grove."));
+        }
+        return List.copyOf(jobs);
+    }
+
+    boolean complete() { return state.step == PLAN.size(); }
+    private Job current() {
+        if (!complete()) return PLAN.get(state.step);
+        int actor = state.patrol % 5;
+        Pos to = (state.patrol / 5) % 2 == 0 ? START.get(actor) : new Pos(15, actor * 2 - 4);
+        return new Job(actor, to, Action.INSPECT, 0, NOTES[actor]);
+    }
+    private int actor() { return state.substitute >= 0 ? state.substitute : current().actor; }
+
+    void command(String command) {
+        switch (command) {
+            case "pause" -> { state.paused = true; site.stop(actor()); }
+            case "resume" -> { state.paused = false; state.held = false; state.retries = state.idle = 0; }
+            case "reassign" -> {
+                site.stop(actor());
+                // A crossing, carried cargo or personal inspection belongs to that explorer.
+                if (switch (current().action) {
+                    case SURVEY, DECK, LIGHT -> true;
+                    default -> false;
+                }) state.substitute = (actor() + 1) % 5;
+                state.held = false;
+                state.retries = state.idle = 0;
+                last = null;
+            }
+            case "model-off" -> { /* Rules only. No credentials or inference client in this pilot. */ }
+            default -> throw new IllegalArgumentException("Unsupported command");
+        }
+    }
+
+    /** Called every ten server ticks. Returns only observations suitable for the spectator log. */
+    Frame advance() {
+        if (state.paused || state.held) return null;
+        state.tick += 10;
+        if (complete() && last == null && state.tick % 1200 != 0) return null;
+        Job job = current();
+        int who = actor();
+        Pos here = site.position(who);
+        if (!site.standing(who, job.target)) {
+            if (last == null || here.distance(job.target) < last.distance(job.target)) {
+                state.idle = 0;
+                last = here;
+            }
+            if (++state.idle >= 60) {
+                site.stop(who);
+                state.idle = 0;
+                if (++state.retries == 3) {
+                    command("reassign");
+                    state.retries = 3;
+                    return observe(who, "retry", "The path is blocked. I released the task for another attempt.");
+                }
+                if (state.retries > 3) return hold(who, "No safe path. Waiting for inspection.");
+                return observe(who, "retry", "I stopped to look for a clearer path.");
+            }
+            site.walk(who, job.target);
+            return null;
+        }
+        site.stop(who);
+        try {
+            perform(job);
+        } catch (IllegalStateException e) {
+            return hold(who, "The site or inventory changed. Waiting for inspection.");
+        }
+        if (complete()) state.patrol++;
+        else state.step++;
+        state.substitute = -1;
+        state.idle = state.retries = 0;
+        last = null;
+        return observe(who, job.action.name().toLowerCase(java.util.Locale.ROOT), job.journal);
+    }
+
+    private Frame hold(int who, String reason) {
+        state.held = true;
+        return observe(who, "hold", reason);
+    }
+
+    private void perform(Job job) {
+        int i = job.number;
+        switch (job.action) {
+            case SURVEY -> {
+                for (int x = 0; x < 10; x++) for (int z = 0; z < 2; z++) {
+                    Pos p = new Pos(x, z);
+                    require(site.block(p, -1).equals("water") && site.block(p, 0).equals("air"));
+                }
+            }
+            case GATHER -> change(new Pos(-7, i - 2), 1, "oak_log", "air");
+            case STOCK -> inventory(STORE, Supply.OAK_PLANKS, i * 4, (i + 1) * 4);
+            case DECK -> {
+                Pos cell = new Pos(i / 2, i % 2);
+                require(site.block(job.target, 0).equals(i < 2 ? "grass_block" : "oak_planks"));
+                require(site.block(cell, -1).equals("water") && clear(cell));
+                place(cell, 0, Supply.OAK_PLANKS, 20 - i);
+            }
+            case LIGHT -> {
+                Pos p = i == 0 ? WEST : EAST;
+                require(site.block(p, 0).equals("grass_block"));
+                place(p, 1, Supply.LANTERN, 2 - i);
+            }
+            case LOAD -> inventory(STORE, Supply.WHEAT, 64, 0);
+            case DELIVER -> {
+                inventory(DEPOT, Supply.WHEAT, 0, 64);
+                state.delivered = true;
+            }
+            case WALK, CROSS, INSPECT -> {
+                require(deck() == 20);
+                if (job.action == Action.CROSS) state.crossed |= 1 << i;
+            }
+            case REST -> {
+                if (state.step == PLAN.size() - 1) {
+                    require(deck() == 20 && lights() == 2 && state.crossed == 31
+                            && site.count(DEPOT, Supply.WHEAT) == 64);
+                }
+            }
+            case RETURN -> require(deck() == 20);
+        }
+    }
+
+    // Replaying a pending operation after a crash accepts its exact postcondition, never a second debit.
+    private void place(Pos p, int y, Supply supply, int before) {
+        String kind = supply.name().toLowerCase(java.util.Locale.ROOT);
+        require(site.count(STORE, supply) == before ||
+                (site.block(p, y).equals(kind) && site.count(STORE, supply) == before - 1));
+        change(p, y, "air", kind);
+        inventory(STORE, supply, before, before - 1);
+    }
+    private void inventory(Pos chest, Supply supply, int before, int after) {
+        if (site.count(chest, supply) == after) return;
+        require(site.count(chest, supply) == before);
+        site.stock(chest, supply, after);
+        require(site.count(chest, supply) == after);
+    }
+    private void change(Pos p, int height, String before, String after) {
+        if (site.block(p, height).equals(after)) return;
+        require(site.block(p, height).equals(before) && !site.occupied(p));
+        site.replace(p, height, after);
+        require(site.block(p, height).equals(after));
+    }
+    private static void require(boolean ok) {
+        if (!ok) throw new IllegalStateException("Unverified site");
+    }
+    private boolean clear(Pos p) {
+        return site.block(p, 1).equals("air") && site.block(p, 2).equals("air");
+    }
+    private int deck() {
+        int count = 0;
+        for (int x = 0; x < 10; x++) for (int z = 0; z < 2; z++) {
+            Pos p = new Pos(x, z);
+            if (site.block(p, 0).equals("oak_planks") && clear(p)) count++;
+        }
+        return count;
+    }
+    private int lights() {
+        return (int) List.of(WEST, EAST).stream().filter(p -> site.block(p, 1).equals("lantern")).count();
+    }
+    Frame observe(int who, String action, String journal) {
+        List<int[]> positions = new ArrayList<>();
+        for (int n = 0; n < 5; n++) positions.add(site.position(n).pair());
+        Frame frame = new Frame(state.tick, IDS.get(who), action, journal, positions, deck(), lights(),
+                Integer.bitCount(state.crossed), state.delivered);
+        state.frames.add(frame);
+        if (state.frames.size() > 100) state.frames.removeFirst();
+        return frame;
+    }
+}
