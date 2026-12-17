@@ -43,16 +43,14 @@ Cloudflare allowances. If uncertain leave publishing off and do not start a paid
 2. While stopped, apply `server.properties.example` before the first generation of the
    `crossing` level. Preserve host networking. Disable the End in the server configuration
    and any host idle suspension. Add only Citizens and the built plugin to `plugins/`.
-   The pilot is disabled by default. Start once, use the host console to run
-   `whitelist add <Michael's Java name>` and `whitelist list`, then stop. No operators.
-3. In the private panel set `spectator-uuid` in the generated Crossing config to that
-   allowlist entry's UUID. Leave the publisher token blank for local testing. Back up the
+   The pilot is disabled by default. Start once, confirm `whitelist list` reports zero
+   entries and there are no operators, then stop. Keep online mode and allowlist enforcement on.
+3. For browser-only viewing, leave `spectator-uuid` blank and the allowlist empty.
+   No Java player name or game login is needed. Leave the publisher token blank for local testing. Back up the
    blank level and plugin directory together. Set `enable-pilot: true`, then start. The plugin
    verifies the world identity and flat plot before carving a shallow stream around spawn.
    Do not reinitialize an existing level or delete checkpoints to bypass a startup failure.
-4. Confirm the five NPCs stay active with nobody online. Michael joins Java 1.21.11 via
-   **Multiplayer → Add Server → address:port → Done → Join Server** as spectator.
-   Verify only the intended player can join and cannot change blocks. Spot-check the event
+4. Confirm the five NPCs stay active with nobody online. Spot-check the event
    log against the actual bridge and both inventories. Confirm empty-server operation,
    restart, a blocked path and detached restore before relying on unattended operation.
 5. A failed navigation retries twice, then releases the task and eventually holds for
@@ -62,6 +60,11 @@ Cloudflare allowances. If uncertain leave publishing off and do not start a paid
    expected block and exact before/after inventory counts. Take private consistent backups
    while stopped: the world, plugin checkpoint and append-only event journal together.
    Never publish the plugin configuration, raw save or backup.
+
+**Optional Java spectator:** Only if requested, allowlist one authenticated player and
+set `spectator-uuid` to that player's UUID before restarting. The plugin requires an
+exact match and forces spectator mode. To return to browser-only, remove the allowlist
+entry and clear `spectator-uuid` together. Never disable the allowlist or online mode.
 
 ## Web boundary
 
