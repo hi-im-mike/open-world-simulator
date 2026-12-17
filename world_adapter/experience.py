@@ -1,0 +1,178 @@
+"""Translate Paper evidence into the same private minds, field missions and council as Atlas."""
+
+from simulator import atlas, autonomy, expeditions, missions, social, village, whispers
+
+from . import Choice, Observation, Outcome
+
+
+ACTORS = ("juniper", "mei", "okafor", "tasha", "norm")
+TASKS = {
+    "explore": ("curiosity", "Scout a reachable route"),
+    "survey": ("recognition", "Survey the river and record supplies"),
+    "rest": ("comfort", "Take a break at camp"),
+    "gather": ("wealth", "Accept the council terms and gather one log"),
+    "stock": ("purpose", "Stock the shared chest"),
+    "build": ("creativity", "Place a supported crossing block"),
+    "light": ("creativity", "Install a light at an approach"),
+    "deliver": ("belonging", "Deliver supplies to the other bank"),
+    "petition": ("independence", "Seek terms for timber at the store"),
+}
+INTERESTS = {
+    "trail": {"explore", "survey", "build"}, "stock": {"survey", "gather", "stock"},
+    "market": {"petition", "stock", "deliver"}, "shelter": {"build", "light", "rest"},
+    "festival": {"light", "deliver", "explore"},
+}
+
+
+def initial(roster):
+    # These are renewable council permits, never a second simulation of the
+    # blocks, inventory or terrain. Only Paper can say a log actually exists.
+    regions = {
+        key: {"name": name, "biome": "river", "discovered": None, "seed": atlas.number(731, key),
+              "deposits": {"pine": {"capacity": 5, "stock": 5}} if key == "camp" else {}}
+        for key, name in (("home", "Store"), ("camp", "Camp"), ("river", "Crossing"), ("grove", "Grove"))
+    }
+    a = {"turn": 0, "seed": 731, "season": "Spring", "weather": "Clear", "people": {},
+         "missions": True, "regions": regions, "routes": [], "log": [], "treasury": 0,
+         "landmarks": {}, "materials": {"pine": atlas.material("Timber permit", "Common", 12,
+                                                            "Renewable", "#b27848")}}
+    for actor, profile in roster.items():
+        atlas.join(a, actor, profile)
+        p = a["people"][actor]
+        p.update(region="camp", known={k: {} for k in regions},
+                 mind={"goals": [], "memories": [], "drives": autonomy.drives(a, actor)})
+        missions.enroll(a, actor, profile)
+    return {"atlas": a, "states": {k: village.initial_state(v) for k, v in roster.items()}}
+
+
+def observation(shared, context, request):
+    actor = request["actor"]
+    a = shared["atlas"]
+    p = a["people"][actor]
+    profile = context["profile"]
+    # Profile edits and memories come from this turn's read-only live projection.
+    p["ambition"] = profile["ambition"]
+    missions.enroll(a, actor, profile)
+    offer = p["offer"]
+    drives = p["mind"]["drives"]
+    interests = set().union(*(INTERESTS[i] for i in p["mission"]["interests"]))
+    recent = tuple(Outcome(r["choice"], r["result"]) for r in p.get("recent", ()))
+    energy = shared["states"][actor]["energy"]
+
+    def score(key):
+        drive = TASKS[key][0]
+        value = drives[drive] + context["drives"].get(drive, 0) + 40 * (key in interests)
+        if key == "rest":
+            value += 300 if not energy else -80
+        if recent and recent[-1].key == key:
+            value -= 60 if recent[-1].result == "success" else 500
+        return value
+
+    options = list(request["choices"])
+    if "gather" in options and not (offer and offer["quantity"] and offer["cost"] <= p["gold"]):
+        options.remove("gather")
+    if "petition" in options and (offer or not a["regions"]["camp"]["deposits"]["pine"]["stock"]):
+        options.remove("petition")
+    if not options:
+        raise ValueError("Need a fresh observation")
+    choices = tuple(Choice(k, TASKS[k][1]) for k in sorted(options, key=score, reverse=True))
+    task = (f"{p['ambition']}. Shared planks: {request['stock']}. {a['season']}. "
+            f"Personal drives: {drives}. Millbrook goal: {context['goal'] or profile['goal']}. "
+            f"Millbrook memories: {context['memories'] or context['recent']}. "
+            f"Trust in Millbrook: {context['trust']}. "
+            f"Local memories: {[m['text'] for m in p['mind']['memories'][-3:]]}. "
+            f"Local partners: {[(k, b['trust']) for k, b in p['bonds'].items()]}. "
+            + missions.context(a, actor) + social.context(p, [{"type": "intent"}]))
+    if offer:
+        task += f" A permit costs {offer['cost']} of your {p['gold']} gold. Other choices decline."
+    note = whispers.pending(shared, actor)
+    inspiration = whispers.context(note) if note and len(choices) > 1 else None
+    return Observation(request["world"], request["version"], actor, profile["name"], profile["role"],
+                       profile["goal"], f"Minecraft ({request['x']}, {request['z']})", energy,
+                       task, choices, recent, inspiration=inspiration)
+
+
+def council_menu(shared, roster, actor):
+    p = shared["atlas"]["people"][actor]
+    p.update(region="camp", petition="pine", god="Aurum" if p["ambition"] == "prosper" else "Gaia")
+    return village.menu({}, roster, shared, actor, shared["states"][actor], include_commons=False)[0]
+
+
+def council_observation(shared, roster, event):
+    actor = event["actor"]
+    menu = council_menu(shared, roster, actor)
+    a = shared["atlas"]
+    god = a["people"][actor]["god"]
+    return Observation(event["world"], event["version"], actor, god, "Council", atlas.GODS[god],
+                       "Camp", 0, f"Answer {roster[actor]['name']}'s timber petition.",
+                       tuple(Choice(m["god"], expeditions.describe(a, m)) for m in menu), council=god)
+
+
+def _resolve(shared, roster, actor, move):
+    # No private note may be delivered to a council member or a forced action.
+    a = shared["atlas"]
+    return village.resolve({}, roster, {"atlas": a}, shared["states"], actor, move, a["turn"] + 1)
+
+
+def record(shared, roster, event, decree=None):
+    """Commit only checked events. A failed route is a memory, never a success."""
+    actor, key, result = event["actor"], event["choice"], event["result"]
+    if result == "stale":
+        return
+    a = shared["atlas"]
+    p, state = a["people"][actor], shared["states"][actor]
+    text = f"{key} {result} at ({event['x']}, {event['z']}); {event['stock']} shared planks"
+    p.setdefault("recent", []).append(event)
+    del p["recent"][:-3]
+    if result == "success":
+        if p["offer"]:
+            p["region"] = "camp"
+            options = expeditions.responses(a, p)
+            if key == "gather":
+                permit = next(m for m in options if m["type"] == "harvest_resource" and m["quantity"] == 1)
+                _resolve(shared, roster, actor, permit)
+                expeditions.take(p, "pine")  # spent at the tree, not a virtual second log
+            else:
+                _resolve(shared, roster, actor, options[-1])  # decline
+        if key == "petition":
+            menu = council_menu(shared, roster, actor)
+            move = next(m for m in menu if m["god"] == decree.key)
+            text += ". " + _resolve(shared, roster, actor, move)["text"]
+        x = event["x"]
+        region = "camp" if x < 0 else "river" if x < 10 else "grove"
+        p["region"] = region
+        turn = a["turn"] + 1
+        if key in ("survey", "explore"):
+            # Fortuna records first discoveries of real places, never invents ore in Paper.
+            site = a["regions"][region]
+            if site["discovered"] is None:
+                site["discovered"] = turn
+                atlas.record(a, turn, actor, "Fortuna", f"First route to {site['name']}: {text}")
+            p["known"][region]["seams"] = {"planks": event["stock"]}
+            move = {"type": "prospect" if key == "survey" else "explore_region", "energy": 1}
+            missions.observe(a, actor, move, turn)
+            social.record(a, actor, move, turn)
+        if key in ("build", "light", "stock"):
+            atlas.record(a, turn, actor, "Vulcan", text)
+            social.record(a, actor, {"type": "craft"}, turn)
+        if key == "stock":
+            a["supplier"] = actor
+        if key == "build" and (peer := a.get("supplier")) and peer != actor:
+            social.remember(p, peer, turn, "Used shared supplies", 4, 2)
+            social.remember(a["people"][peer], actor, turn, "Built from our supplies", 4, 2)
+        if key == "rest":
+            social.record(a, actor, {"type": "rest"}, turn)
+        state["energy"] = village.MAX_ENERGY if key == "rest" else max(0, state["energy"] - 1)
+        p["mission"]["lesson"] = text
+    turn = a["turn"] + 1
+    # Atlas's bare "gather" is a social gathering, not timber harvesting.
+    goal = {"title": TASKS[key][1], "purpose": p["mission"]["aim"], "steps": ["minecraft:" + key],
+            "progress": int(result == "success"), "id": turn}
+    p["mind"]["goals"].append(goal)
+    del p["mind"]["goals"][:-10]
+    autonomy.finish(a, actor, goal, turn, text)
+    drives = p["mind"]["drives"]
+    for drive in drives:
+        drives[drive] = max(0, drives[drive] - 25) if drive == TASKS[key][0] else min(100, drives[drive] + 2)
+    atlas.record(a, turn, actor, roster[actor]["name"], text)
+    atlas.tick(a, turn, actor)

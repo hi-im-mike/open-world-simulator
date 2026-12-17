@@ -183,6 +183,11 @@ def main():
                       WatchServer(replay, args.viewer_port, host=args.bind, live=live, meshes=meshes,
                                   origin=origin, api_port=None if origin else
                                   published_port(args.bind, "OWS_PUBLIC_API_PORT", api.server_port)) as ui):
+                    if paper_world := os.getenv("OWS_MINECRAFT_WORLD"):
+                        from world_adapter.minecraft import Minecraft
+                        if not origin or not live or not village_world:
+                            parser.error("Minecraft requires the private live Atlas service")
+                        ui.minecraft = Minecraft(live, blobs, paper_world)
                     viewer_port = published_port(args.bind, "OWS_PUBLIC_VIEWER_PORT", ui.server_port)
                     if ui.api_port:
                         print(f"API: http://127.0.0.1:{ui.api_port}/worlds")

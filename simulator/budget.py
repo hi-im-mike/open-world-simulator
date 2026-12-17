@@ -25,17 +25,18 @@ def encode(period, spent):
 
 
 class MonthlyBudget:
-    def __init__(self, store, dollars):
+    def __init__(self, store, dollars, *, key=KEY):
         if store is None or not re.fullmatch("[1-9][0-9]{0,5}", dollars):
             raise ValueError("OWS_FOUNDRY_BUDGET_USD requires whole positive dollars and Azure storage")
         self.store = store
+        self.key = key
         self.limit = int(dollars) * USD
 
     def reserve(self, max_completion):
         # The client bounds the ASCII prompt at 8 KiB. Allow another 8 KiB for
         # instructions, the constrained schema and message framing.
         maximum = cost(16384, max_completion)
-        saved = self.store.read(KEY, 256)
+        saved = self.store.read(self.key, 256)
         if not saved:
             raise ValueError("Missing Foundry budget")
         raw, tag = saved
@@ -50,7 +51,7 @@ class MonthlyBudget:
         spent = state["spent_nusd"] if state["month"] == period else 0
         if spent + maximum > self.limit:
             return None
-        tag = self.store.put(KEY, encode(period, spent + maximum), etag=tag)
+        tag = self.store.put(self.key, encode(period, spent + maximum), etag=tag)
         return period, spent, tag
 
     def reconcile(self, reservation, usage):
@@ -63,6 +64,6 @@ class MonthlyBudget:
             return
         period, spent, tag = reservation
         try:
-            self.store.put(KEY, encode(period, spent + cost(prompt, completion)), etag=tag)
+            self.store.put(self.key, encode(period, spent + cost(prompt, completion)), etag=tag)
         except OSError:
             pass

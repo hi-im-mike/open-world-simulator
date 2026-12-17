@@ -1,0 +1,175 @@
+from http.client import HTTPConnection
+import json
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+from simulator import budget, foundry, live, missions, watch
+from simulator.engine import Refused
+from simulator.service import Service
+from test_blob import Store
+
+from . import allowance, experience, minecraft
+
+
+WORLD = "12345678-1234-1234-1234-123456789abc"
+
+
+class PaperTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.store.put(budget.KEY, budget.encode(budget.month(), 0))
+        self.service = Service(":memory:")
+        self.addCleanup(self.service.close)
+        roster = self.service.roster(missions.WORLD)[0]
+        with self.assertRaises(ValueError):
+            minecraft.prepare(self.store, WORLD, roster, 0)  # no invented Norm
+        self.service.join(missions.WORLD, "norm", dict(roster["mei"], name="Norm", role="Entertainer"))
+        self.roster = self.service.roster(missions.WORLD)[0]
+        minecraft.prepare(self.store, WORLD, self.roster, 0)
+        model = foundry.Foundry("https://example.openai.azure.com", "gpt-5.4-nano", "fake",
+                                meter=budget.MonthlyBudget(self.store, "100"))
+        self.live = live.VillageLive(self.service, missions.WORLD, select=model)
+        self.addCleanup(self.live.close)
+        self.now = 1
+        self.env = self.restart()
+        self.assertTrue(self.env.controls()["paused"])
+        self.env.controls({"action": "resume"})
+        self.env.controls({"action": "model-on"})
+        self.views = []
+        self.want = "Scout"
+        connect = patch("simulator.foundry.HTTPSConnection")
+        self.addCleanup(connect.stop)
+        self.http = connect.start().return_value
+        self.http.request.side_effect = self.choose
+        self.http.getresponse.return_value.status = 200
+
+    def restart(self):
+        return minecraft.Minecraft(self.live, self.store, WORLD, clock=lambda: self.now)
+
+    def choose(self, method, path, body, headers):
+        view = json.loads(json.loads(body)["messages"][1]["content"])
+        self.views.append(view)
+        index = next((i for i, label in enumerate(view["labels"]) if label.startswith(self.want)), 0)
+        self.http.getresponse.return_value.read.return_value = json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"choice": index})}}],
+            "usage": {"prompt_tokens": 1200, "completion_tokens": 128},
+        }).encode()
+
+    def request(self, actor="juniper", version=1, *extra):
+        return dict(world=WORLD, actor=actor, version=version, x=-2, z=4, stock=4,
+                    choices=["survey", "explore", *extra])
+
+    def report(self, reply, result="success"):
+        return dict({k: v for k, v in reply.items() if k != "reason"}, result=result, x=-4, z=2, stock=4)
+
+    def test_two_decisions_each_isolation_and_replay(self):
+        before = self.service.village_data(missions.WORLD)
+        self.env.controls(dict(action="whisper", actor="norm", message="private note", voice="ghost"))
+        for n in (1, 2):
+            replies = []
+            for actor in experience.ACTORS:
+                request = self.request(actor, n)
+                response = self.env.paper(request)
+                self.assertEqual(response["source"], "foundry")
+                self.assertEqual(response["choice"], "explore")
+                self.assertEqual(response, self.env.paper(request))
+                self.assertNotIn("private note", repr(response))
+                self.assertEqual("inspiration" in self.views[-1], actor == "norm" and n == 1)
+                replies.append(response)
+            self.env = self.restart()
+            for reply in replies:
+                outcome = self.report(reply, "blocked" if n == 1 else "success")
+                self.assertTrue(self.env.paper(outcome, outcome=True)["accepted"])
+                self.env.paper(outcome, outcome=True)
+            self.now += 900
+        self.assertEqual(len(self.views), 10)
+        self.assertTrue(all("explore: blocked" in v["task"] for v in self.views[5:]))
+        self.assertEqual(set(v["name"] for v in self.views), {p["name"] for p in self.roster.values()})
+        self.assertEqual(before, self.service.village_data(missions.WORLD))
+        self.assertEqual(self.env.controls()["turn"], 10)
+        for actor in experience.ACTORS:
+            p = self.env.data["atlas"]["people"][actor]
+            self.assertEqual(p["mission"]["observations"]["camp"]["legs"], 1)
+            self.assertEqual([g["status"] for g in p["mind"]["goals"]], ["abandoned", "completed"])
+        for key in (allowance.METER, budget.KEY):
+            self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], 10 * budget.cost(1200, 128))
+
+    def test_council_then_actual_harvest_and_chronos(self):
+        self.want = "Seek"
+        reply = self.env.paper(self.request("mei", 1, "petition", "gather"))
+        self.assertEqual(reply["choice"], "petition")
+        self.assertNotIn("Accept", str(self.views[0]["labels"]))
+        self.want = "Gaia"
+        self.env.paper(self.report(reply), outcome=True)
+        self.assertEqual(self.views[-1]["role"], "Council")
+        self.assertEqual(self.env.controls()["offers"]["mei"]["quantity"], 2)
+        self.now += 900
+        self.want = "Accept"
+        reply = self.env.paper(self.request("mei", 2, "gather"))
+        self.assertEqual(reply["choice"], "gather")
+        self.env.paper(self.report(reply), outcome=True)
+        self.assertIsNone(self.env.controls()["offers"]["mei"])
+        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 4)
+        self.env.controls({"action": "model-off"})
+        for n in range(3, 47):
+            self.env.paper(self.report(self.env.paper(self.request("mei", n))), outcome=True)
+        self.assertEqual(self.env.data["atlas"]["season"], "Summer")
+        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 5)
+
+    def test_no_replay_or_premature_credit(self):
+        request = self.request()
+        with self.assertRaises(ValueError):
+            self.env.paper(dict(request, world="other"))
+        decision = self.env.paper(request)
+        with self.assertRaises(Refused):
+            self.env.paper(dict(self.report(decision), choice="build"), outcome=True)
+        self.assertFalse(self.env.controls()["turn"])
+        self.env.paper(self.report(decision, "stale"), outcome=True)
+        self.assertFalse(self.env.controls()["turn"])
+        with self.assertRaises(Refused):
+            self.env.paper(request)
+        self.assertEqual(self.env.paper(self.request(version=2))["reason"], "paced")
+        self.assertEqual(len(self.views), 1)
+
+    def test_fallback_and_lost_write(self):
+        self.env.controls(dict(action="pause"))
+        with self.assertRaises(Refused):
+            self.env.paper(self.request())
+        self.env.controls(dict(action="resume"))
+        self.env.controls(dict(action="model-off"))
+        reply = self.env.paper(self.request())
+        self.assertEqual(reply["source"], "rules")
+        self.assertFalse(self.views)
+        put = self.store.put
+
+        def lost(*args, **kwargs):
+            put(*args, **kwargs)
+            raise OSError("lost response")
+
+        with patch.object(self.store, "put", side_effect=lost), self.assertRaises(OSError):
+            self.env.paper(self.report(reply), outcome=True)
+        self.env.paper(self.report(reply), outcome=True)
+        self.assertEqual(self.env.controls()["turn"], 1)
+
+    def test_both_budget_limits_and_no_reset(self):
+        for actor, key, cap in [("mei", budget.KEY, 100), ("norm", allowance.METER, 7)]:
+            self.store.put(key, budget.encode(budget.month(), cap * budget.USD), etag=self.store.read(key, 256)[1])
+            self.assertEqual(self.restart().paper(self.request(actor))["reason"], "monthly budget reached")
+            self.assertFalse(self.views)
+        with self.assertRaises(ValueError):
+            minecraft.prepare(self.store, WORLD, self.roster, 0)
+
+    def test_private_viewer_route(self):
+        with watch.WatchServer(None, 0, live=self.live) as http:
+            http.minecraft = self.env
+            worker = Thread(target=http.handle_request)
+            worker.start()
+            conn = HTTPConnection(*http.server_address, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request("POST", "/minecraft/decide", json.dumps(self.request()), {"Content-Type": "application/json"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertEqual(json.loads(response.read())["decisionId"], "juniper:1")
+            worker.join()

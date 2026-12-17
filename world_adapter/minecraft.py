@@ -1,0 +1,237 @@
+"""Private Paper environment of the running Atlas writer, not a second simulator."""
+
+import argparse
+from contextlib import closing
+from copy import deepcopy
+import json
+import logging
+from threading import Lock
+from time import time
+from uuid import UUID
+
+from simulator import blob, budget, missions, whispers
+from simulator.definitions import unique_fields
+from simulator.engine import Refused
+from simulator.service import Service
+
+from . import Policy, allowance, experience
+from .experience import ACTORS, TASKS
+
+
+LOG = logging.getLogger("minecraft")
+MAX_SAVE = 256 * 1024
+BASE = {"world", "actor", "version", "x", "z", "stock"}
+
+
+def key(world):
+    if str(UUID(world)) != world:
+        raise ValueError("Expected the existing Paper UUID")
+    return f"v1/minecraft/{world}.json"
+
+
+def prepare(store, world, roster, pilot_cents):
+    """Explicit, create-only provisioning. Never called at startup or on restore."""
+    if not set(ACTORS) <= roster.keys() or not 0 <= pilot_cents <= 700:
+        raise ValueError("Verify all five live explorers and reconciled pilot spend")
+    name = key(world)
+    if store.read(name, MAX_SAVE):
+        raise ValueError("Already prepared; do not reset the environment")
+    if not store.read(budget.KEY, 256):
+        raise ValueError("Verify the existing Atlas budget first")
+    shared = experience.initial({k: roster[k] for k in ACTORS})
+    shared.update(world=world, paused=True, modelOff=True, pending={}, completed={}, nextCall={})
+    store.put(allowance.METER, budget.encode(budget.month(), pilot_cents * budget.USD // 100))
+    store.put(name, json.dumps(shared).encode())
+
+
+def validate(data, world, outcome):
+    fields = {"decisionId", "choice", "source", "result"} if outcome else {"choices"}
+    if (not isinstance(data, dict) or data.keys() != BASE | fields or data["world"] != world
+            or data["actor"] not in ACTORS or type(data["version"]) is not int
+            or not 0 < data["version"] < 2**53 or type(data["stock"]) is not int
+            or not 0 <= data["stock"] <= 64
+            or any(type(data[k]) is not int or not -128 <= data[k] < 128 for k in ("x", "z"))):
+        raise ValueError("Invalid Paper observation")
+    if outcome:
+        if (data["decisionId"] != f"{data['actor']}:{data['version']}"
+                or not isinstance(data["choice"], str) or data["choice"] not in TASKS
+                or data["source"] not in ("foundry", "rules")
+                or data["result"] not in ("success", "blocked", "stale")):
+            raise ValueError("Invalid outcome")
+    else:
+        options = data["choices"]
+        if (not isinstance(options, list) or not 1 <= len(options) <= len(TASKS)
+                or not all(isinstance(k, str) and k in TASKS for k in options)
+                or len(set(options)) != len(options)):
+            raise ValueError("Invalid options")
+
+
+class Minecraft:
+    def __init__(self, live, store, world, *, clock=time):
+        if live.world != missions.WORLD or store is None:
+            raise ValueError("Minecraft requires live Millbrook with Azure storage")
+        self.live, self.store, self.world, self.clock = live, store, world, clock
+        self.name = key(world)
+        self.lock = Lock()
+        self.actors = {k: Lock() for k in ACTORS}
+        select = allowance.selector(live)
+        self.policies = {k: Policy(select, timeout=6) for k in ACTORS}
+        self.rules = Policy()
+        self.data = None
+
+    def _load(self):
+        if self.data is None:
+            row = self.store.read(self.name, MAX_SAVE)
+            if not row:
+                raise OSError("Not prepared")
+            raw, self.tag = row
+            data = json.loads(raw, object_pairs_hook=unique_fields)
+            if (data["world"] != self.world or set(data["atlas"]["people"]) != set(ACTORS)
+                    or any(type(data[k]) is not bool for k in ("paused", "modelOff"))):
+                raise OSError("Invalid Minecraft checkpoint")
+            self.data = data
+        return deepcopy(self.data)
+
+    def _commit(self, data):
+        # A lost acknowledgement must reload before the next retry. No second
+        # Atlas writer and no SQLite access from a request thread.
+        encoded = json.dumps(data, separators=(",", ":")).encode()
+        if len(encoded) > MAX_SAVE:
+            raise OSError("Environment too large")
+        self.data = None
+        self.tag = self.store.put(self.name, encoded, etag=self.tag)
+        self.data = data
+
+    def controls(self, command=None):
+        self.live.explorer_context(ACTORS)
+        with self.lock:
+            data = self._load()
+            if command is not None:
+                if not isinstance(command, dict):
+                    raise ValueError
+                action = command.get("action")
+                if action in ("whisper", "cancel_whisper"):
+                    request = dict(command)
+                    actor = request.pop("actor", None)
+                    if "type" in request or "agent" in request:
+                        raise ValueError
+                    request.update(type=request.pop("action"), agent=actor)
+                    whispers.send(data, actor, request, data["atlas"]["turn"])
+                elif set(command) == {"action"} and action in ("pause", "resume", "model-off", "model-on"):
+                    if action in ("pause", "resume"):
+                        data["paused"] = action == "pause"
+                    else:
+                        data["modelOff"] = action == "model-off"
+                else:
+                    raise ValueError
+                self._commit(data)
+            people = data["atlas"]["people"]
+            return {"paused": data["paused"], "modelOff": data["modelOff"],
+                    "whispers": data.get("whispers", {}), "turn": data["atlas"]["turn"],
+                    "offers": {k: p["offer"] for k, p in people.items()},
+                    "lessons": {k: p["mission"].get("lesson") for k, p in people.items()},
+                    "activity": data["atlas"]["log"][-20:]}
+
+    def paper(self, request, *, outcome=False):
+        validate(request, self.world, outcome)
+        actor = request["actor"]
+        # Independent clocks: an in-flight inference cannot reserve another actor.
+        with self.actors[actor]:
+            context = self.live.explorer_context(ACTORS)
+            with self.lock:
+                data = self._load()
+                previous = data["completed"].get(actor)
+                if previous and previous["version"] >= request["version"]:
+                    if outcome and previous == request:
+                        return {"accepted": True}
+                    raise Refused("Stale version")
+                pending = data["pending"].get(actor)
+                if not outcome:
+                    if data["paused"]:
+                        raise Refused("Paused")
+                    if pending:
+                        if pending["request"] == request:
+                            return pending["reply"]
+                        raise Refused("Unconfirmed intent")
+            if outcome:
+                return self._outcome(request, data, context, pending)
+            return self._decide(request, data, context[actor])
+
+    def _decide(self, request, data, context):
+        actor = request["actor"]
+        obs = experience.observation(data, context, request)
+        now = int(self.clock())
+        paced = now < data["nextCall"].get(actor, 0)
+        use_model = not data["modelOff"] and not paced and len(obs.choices) > 1
+        if use_model:
+            # Persist pacing before a paid attempt, even if the process dies mid-request.
+            with self.lock:
+                current = self._load()
+                if current["paused"] or current["modelOff"]:
+                    raise Refused("Control changed")
+                current["nextCall"][actor] = now + 900
+                self._commit(current)
+        intent, reason = (self.policies[actor] if use_model else self.rules).decision(obs)
+        source = "foundry" if reason == "selected" else "rules"
+        if paced and not data["modelOff"]:
+            reason = "paced"
+        reply = {"world": self.world, "actor": actor, "version": intent.version, "choice": intent.key,
+                 "source": source, "reason": reason, "decisionId": f"{actor}:{intent.version}"}
+        with self.lock:
+            current = self._load()
+            if current["paused"] or (use_model and current["modelOff"]):
+                raise Refused("Control changed")
+            note = whispers.pending(data, actor) if obs.inspiration else None
+            if note and note != whispers.pending(current, actor):
+                raise Refused("Withdrawn whisper")
+            current["pending"][actor] = {"request": request, "reply": reply, "note": note and note["id"]}
+            self._commit(current)
+        return reply
+
+    def _outcome(self, event, data, context, pending):
+        actor, choice = event["actor"], event["choice"]
+        # A transport timeout can leave an unreceived selection. Paper's
+        # checked local action wins in this case; never credit it to Foundry.
+        local = event["source"] == "rules"
+        if pending:
+            if pending["reply"]["version"] != event["version"]:
+                raise Refused("Wrong intent")
+            if local and choice not in pending["request"]["choices"]:
+                raise Refused("Not offered")
+        if not local and (not pending or any(pending["reply"][k] != event[k]
+                                             for k in ("choice", "source", "decisionId"))):
+            raise Refused("Not selected")
+        roster = {k: v["profile"] for k, v in context.items()}
+        decree = None
+        if event["result"] == "success" and choice == "petition":
+            obs = experience.council_observation(data, roster, event)
+            policy = self.rules if data["modelOff"] or data["paused"] else self.policies[actor]
+            decree, reason = policy.decision(obs)
+            LOG.info("Council actor=%s decision=%s terms=%s reason=%s", actor, event["decisionId"],
+                     decree.key, reason)
+        with self.lock:
+            current = self._load()
+            p = current["atlas"]["people"][actor]
+            if choice == "gather" and event["result"] == "success" and not p["offer"]:
+                raise Refused("No timber permit")
+            experience.record(current, roster, event, decree)
+            note = whispers.pending(current, actor)
+            if note and pending and pending["note"] == note["id"] and event["result"] != "stale":
+                note.update(resolved=current["atlas"]["turn"], decision=event["source"],
+                            outcome=f"{choice}: {event['result']}")
+            current["pending"].pop(actor, None)
+            current["completed"][actor] = event
+            self._commit(current)
+        return {"accepted": True}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Prepare an existing Paper world without writing to Atlas")
+    parser.add_argument("--prepare", required=True, metavar="PAPER_UUID")
+    parser.add_argument("--pilot-reserved-cents", required=True, type=int)
+    args = parser.parse_args()
+    storage = blob.configured()
+    if not storage:
+        parser.error("Require private Azure storage")
+    with closing(Service(":memory:", blobs=storage)) as service:
+        prepare(storage, args.prepare, service.roster(missions.WORLD)[0], args.pilot_reserved_cents)

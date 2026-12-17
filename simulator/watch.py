@@ -44,6 +44,8 @@ FOCUS = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
 class WatchServer(ThreadingHTTPServer):
+    minecraft = None  # Only mounted inside the private, explicitly enabled Atlas container.
+
     def __init__(self, replay, port, *, host="127.0.0.1", api_port=None, live=None, meshes=None, origin=None):
         if origin is not None and not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", origin):
             raise ValueError("OWS_PUBLIC_ORIGIN must be an HTTPS origin without a path")
@@ -244,7 +246,35 @@ class WatchHandler(BaseHTTPRequestHandler):
 class LiveHandler(WatchHandler):
     """Optional controller, never installed by the standalone read-only player."""
 
+    def paper(self):
+        # Only the private Atlas service binding forwards these exact paths.
+        environment = self.server.minecraft
+        if environment is None:
+            return self.send_error(404)
+        mime = "application/json"
+        try:
+            if self.command == "GET":
+                result = environment.controls()
+            else:
+                size = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get_content_type() != mime or not 0 < size <= 4096:
+                    raise ValueError
+                body = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
+                if self.path == "/minecraft/command":
+                    result = environment.controls(body)
+                else:
+                    result = environment.paper(body, outcome=self.path == "/minecraft/outcome")
+        except Refused:
+            return self.send_data(mime, b'{"error":"Refresh the observation"}', status=409)
+        except (ValueError, RecursionError):
+            return self.send_data(mime, b'{"error":"Invalid request"}', status=400)
+        except (OSError, LookupError):
+            return self.send_data(mime, b'{"error":"Environment unavailable"}', status=503)
+        self.send_data(mime, json.dumps(result).encode())
+
     def do_GET(self):
+        if self.path == "/minecraft/status":
+            return self.paper()
         path, _, query = self.path.partition("?")
         if self.server.atlas and path.startswith(("/sites/", "/computer/")):
             # Cloudflare only forwards /sites/ and numbered published editions
@@ -288,6 +318,8 @@ class LiveHandler(WatchHandler):
             super().do_GET()
 
     def do_POST(self):
+        if self.path in ("/minecraft/command", "/minecraft/decide", "/minecraft/outcome"):
+            return self.paper()
         architect = self.server.atlas and self.path == "/live/architect"
         hold = self.server.atlas and self.path in ("/live/hold", "/live/auto")
         if not architect and not hold and self.path not in ("/live/pause", "/live/resume"):

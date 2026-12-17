@@ -1,5 +1,6 @@
 *
 !simulator/
+!world_adapter/
 !worlds/
 !guide/
 !examples/

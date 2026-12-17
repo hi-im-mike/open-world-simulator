@@ -23,6 +23,7 @@ RUN set -eu; \
     forma version
 RUN mkdir /data && chown 10001:10001 /data
 COPY simulator/ simulator/
+COPY world_adapter/ world_adapter/
 COPY worlds/ worlds/
 COPY guide/ guide/
 COPY examples/ examples/
