@@ -2,13 +2,38 @@ from importlib.util import find_spec
 import hmac
 import json
 import os
+from pathlib import Path
 import secrets
+from tempfile import TemporaryDirectory
 from time import time
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from . import hosted, pilot
+
+
+class SetupTest(unittest.TestCase):
+    def test_existing_checkpoint_only_yields_scoped_token_and_no_owner_data_on_paper(self):
+        with TemporaryDirectory() as folder:
+            checkpoint, fragment, notes = [Path(folder, n) for n in ("checkpoint", "paper", "notes")]
+            save = {"world": str(uuid4()), "end": int(time() * 1000) + 600_000, "state": {}}
+            checkpoint.write_text(json.dumps(save))
+            notes.write_text(json.dumps({"juniper": "private"}))
+            result = pilot.setup(checkpoint, fragment, notes)
+            config = json.loads(result["CROSSING_HOSTED"])
+            self.assertEqual(result["CROSSING_MODEL"], "off")
+            self.assertEqual(config["guidance"]["minecraft:" + save["world"]]["juniper"], "private")
+            self.assertEqual(fragment.stat().st_mode & 0o777, 0o600)
+            self.assertTrue(config["token"] in fragment.read_text())
+            self.assertTrue(config["signing"] not in fragment.read_text() and "private" not in fragment.read_text())
+            self.assertEqual(json.loads(checkpoint.read_text()), save)
+            with self.assertRaises(FileExistsError):
+                pilot.setup(checkpoint, fragment, notes)
+            save["state"]["modelOff"] = True
+            checkpoint.write_text(json.dumps(save))
+            with self.assertRaises(ValueError):
+                pilot.setup(checkpoint, fragment, notes)
 
 
 @unittest.skipUnless(find_spec("simulator"), "use the pinned Atlas snapshot")

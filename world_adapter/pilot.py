@@ -59,24 +59,51 @@ def prepay(store, config, other_cents, pilot_cents, end):
     return {"CROSSING_MODEL": json.dumps({"payload": payload, "signature": signature})}
 
 
+def setup(checkpoint, paper, guidance):
+    save = json.loads(checkpoint.read_text())
+    end = save["end"]
+    if (type(end) is not int or end <= time() * 1000 or save["state"].get("modelOff")
+            or save["state"].get("paused")):
+        raise ValueError
+    result = bootstrap(save["world"])
+    config = json.loads(result["CROSSING_HOSTED"])
+    config["end"] = end
+    if guidance:
+        notes = json.loads(guidance.read_text())
+        for actor, note in notes.items():
+            if (actor not in ("juniper", "mei", "okafor", "tasha", "norm")
+                    or not isinstance(note, str) or not note.isprintable() or not 1 <= len(note) <= 280):
+                raise ValueError
+        config["guidance"] = {config["world"]: notes}
+    result["CROSSING_HOSTED"] = json.dumps(config)
+    with private_file(paper) as out:
+        out.write('local-decisions: false\nhosted-decisions: true\ndecision-token: "' + config["token"] + '"\n')
+    return result
+
+
+def private_file(path):
+    if path.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     action = parser.add_subparsers(dest="action", required=True)
-    setup = action.add_parser("setup")
-    setup.add_argument("--uuid", required=True)
+    init = action.add_parser("setup")
+    init.add_argument("--checkpoint", type=Path, required=True)
+    init.add_argument("--paper", type=Path, required=True)
+    init.add_argument("--guidance", type=Path)
     paid = action.add_parser("prepay")
     paid.add_argument("--setup", type=Path, required=True)
     paid.add_argument("--other-cents", type=int, required=True)
     paid.add_argument("--pilot-cents", type=int, required=True)
-    paid.add_argument("--end-ms", type=int, required=True)
     paid.add_argument("--approved", action="store_true", required=True)
     args = parser.parse_args()
-    if args.output.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
-        parser.error("Use a new private file outside the repository")
-    with os.fdopen(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+    with private_file(args.output) as out:
         if args.action == "setup":
-            result = bootstrap(args.uuid)
+            result = setup(args.checkpoint, args.paper, args.guidance)
         else:
             from simulator.blob import AzureBlobs
             config = json.loads(json.loads(args.setup.read_text())["CROSSING_HOSTED"])
@@ -85,7 +112,7 @@ def main():
             if params.get("sr") != ["b"] or params.get("sp") != ["rw"] or params.get("spr") != ["https"]:
                 raise ValueError
             store = AzureBlobs(os.environ["OWS_AZURE_CONTAINER_URL"], sas)
-            result = prepay(store, config, args.other_cents, args.pilot_cents, args.end_ms)
+            result = prepay(store, config, args.other_cents, args.pilot_cents, config["end"])
         json.dump(result, out)
 
 
