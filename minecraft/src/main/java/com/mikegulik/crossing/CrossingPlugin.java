@@ -28,7 +28,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     private record Save(UUID world, int ground, long end, State state) {}
     private record Command(String action) {}
     private Path checkpoint;
-    private UUID owner;
+    private Set<UUID> spectators = Set.of();
     private Save save;
     private List<Persona> cast;
     private PaperSite site;
@@ -39,6 +39,20 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     private String token;
     private long nextSync;
 
+    static Set<UUID> spectatorAccess(String configured, Set<UUID> allowlist) {
+        String value = configured.strip();
+        Set<UUID> expected = Set.of();
+        if (!value.isEmpty()) {
+            UUID spectator = UUID.fromString(value);
+            if (!spectator.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException("Invalid spectator UUID");
+            expected = Set.of(spectator);
+        }
+        if (!expected.equals(allowlist)) {
+            throw new IllegalStateException("Paper allowlist must be empty or match the single configured spectator");
+        }
+        return expected;
+    }
+
     @Override public void onEnable() {
         saveDefaultConfig();
         if (!getConfig().getBoolean("enable-pilot")) {
@@ -46,14 +60,15 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             return;
         }
         try {
-            owner = UUID.fromString(getConfig().getString("spectator-uuid", ""));
             world = getServer().getWorlds().getFirst();
             if (!getServer().getOnlineMode() || !getServer().hasWhitelist() || !getServer().isWhitelistEnforced()
                     || !world.getName().equals("crossing") || world.getSeed() != 731
-                    || !getServer().getOnlinePlayers().isEmpty() || !getServer().getOperators().isEmpty()
-                    || !getServer().getWhitelistedPlayers().stream().map(OfflinePlayer::getUniqueId).toList().equals(List.of(owner))) {
-                throw new IllegalStateException("Require a dedicated crossing world, online mode, only the owner allowlisted and no operators");
+                    || !getServer().getOnlinePlayers().isEmpty() || !getServer().getOperators().isEmpty()) {
+                throw new IllegalStateException("Require a dedicated crossing world, online mode, enforced allowlist and no players or operators");
             }
+            spectators = spectatorAccess(getConfig().getString("spectator-uuid", ""),
+                    getServer().getWhitelistedPlayers().stream().map(OfflinePlayer::getUniqueId)
+                            .collect(java.util.stream.Collectors.toSet()));
             try (Reader reader = new InputStreamReader(Objects.requireNonNull(getResource("cast.json")), StandardCharsets.UTF_8)) {
                 cast = List.of(JSON.fromJson(reader, Persona[].class));
             }
@@ -121,7 +136,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onJoin(PlayerJoinEvent event) {
         var player = event.getPlayer();
         if (player.hasMetadata("NPC")) return;
-        if (!owner.equals(player.getUniqueId())) player.kick(Component.text("Private pilot"));
+        if (!spectators.contains(player.getUniqueId())) player.kick(Component.text("Private pilot"));
         else player.setGameMode(GameMode.SPECTATOR);
     }
     @EventHandler public void onPortal(PlayerPortalEvent event) { event.setCancelled(true); }
@@ -142,7 +157,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             if (frame != null) persist(frame);
             if (client != null && !sending && now >= nextSync) {
                 nextSync = now + 30_000;
-                String body = JSON.toJson(new Feed(now, now, save.state.paused || save.state.held, cast,
+                String body = JSON.toJson(new Feed(now, now, save.state.paused, cast,
                         save.state.frames, site.surface()));
                 sync(body);
             }

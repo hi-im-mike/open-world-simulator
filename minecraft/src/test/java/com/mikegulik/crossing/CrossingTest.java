@@ -12,6 +12,24 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 class CrossingTest {
+    @Test void browserOnlyRequiresAnEmptyAllowlist() {
+        UUID player = UUID.randomUUID();
+        assertTrue(CrossingPlugin.spectatorAccess("", Set.of()).isEmpty());
+        assertTrue(CrossingPlugin.spectatorAccess("  ", Set.of()).isEmpty());
+        assertThrows(IllegalStateException.class, () -> CrossingPlugin.spectatorAccess("", Set.of(player)));
+    }
+
+    @Test void optionalSpectatorMustMatchTheOnlyAllowlistedPlayer() {
+        UUID player = UUID.randomUUID(), other = UUID.randomUUID();
+        String configured = player.toString();
+        assertEquals(Set.of(player), CrossingPlugin.spectatorAccess(configured, Set.of(player)));
+        for (Set<UUID> invalid : List.of(Set.<UUID>of(), Set.of(other), Set.of(player, other))) {
+            assertThrows(IllegalStateException.class, () -> CrossingPlugin.spectatorAccess(configured, invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> CrossingPlugin.spectatorAccess("invalid", Set.of()));
+        assertThrows(IllegalArgumentException.class, () -> CrossingPlugin.spectatorAccess("1-2-3-4-5", Set.of()));
+    }
+
     private static class Bank implements Site {
         private record Cell(Pos pos, int y) {}
         private final Map<Cell, String> blocks = new HashMap<>();
@@ -132,6 +150,11 @@ class CrossingTest {
         for (int i = 0; i < 40; i++) crossing.advance();
         assertTrue(state.held);
         assertEquals(5, site.changes);
+        var positions = List.copyOf(site.crew);
+        for (int i = 0; i < 65; i++) crossing.advance();
+        assertNotEquals(positions, site.crew);
+        assertTrue(state.held);
+        assertEquals(5, site.changes);
     }
 
     @Test void pauseAndBoundedStuckRecovery() {
@@ -143,10 +166,10 @@ class CrossingTest {
         for (int i = 0; i < 250; i++) crossing.advance();
         assertTrue(state.held);
         assertEquals(0, state.step);
-        assertEquals(4, state.frames.size());
+        assertEquals(3, state.frames.stream().filter(f -> f.action().equals("retry")).count());
         site.stuck = false;
-        crossing.command("resume");
-        for (int i = 0; i < 20; i++) crossing.advance();
+        restart();
+        for (int i = 0; i < 80; i++) crossing.advance();
         assertTrue(state.step > 0);
         assertThrows(IllegalArgumentException.class, () -> crossing.command("arbitrary"));
     }

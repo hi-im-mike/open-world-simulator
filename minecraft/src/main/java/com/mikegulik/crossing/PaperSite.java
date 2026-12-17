@@ -91,8 +91,9 @@ final class PaperSite implements Site {
 
     public boolean standing(int actor, Pos target) {
         var entity = crew.get(actor).getEntity();
-        return position(actor).equals(target) && entity.isOnGround()
-                && entity.getLocation().distanceSquared(feet(target)) <= .22;
+        // Citizens can settle off-centre on a valid work cell. Verify support and feet height.
+        return position(actor).equals(target) && cell(target, 0).getType().isSolid()
+                && Math.abs(entity.getLocation().getY() - (ground + 1)) < .1;
     }
 
     public void walk(int actor, Pos target) {
