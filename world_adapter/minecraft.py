@@ -254,8 +254,11 @@ class Minecraft:
                             outcome=f"{choice}: {event['result']}")
             if pending:
                 history = current.setdefault("evidence", {}).setdefault(actor, [])
+                reason = pending["reply"]["reason"]
+                if local and pending["reply"]["source"] != "rules":
+                    reason = "transport"
                 history.append({**event, "selectedAt": pending["selectedAt"], "options": pending["options"],
-                                "confirmedAt": int(self.clock())})
+                                "reason": reason, "confirmedAt": int(self.clock())})
                 del history[:-8]
             current["pending"].pop(actor, None)
             current["completed"][actor] = event

@@ -8,7 +8,7 @@
   "routes": [
     { "pattern": "atlas.mikegulik.com/minecraft/*", "zone_name": "mikegulik.com" },
     { "pattern": "world.mikegulik.com/minecraft/*", "zone_name": "mikegulik.com" },
-    { "pattern": "crossing-sync.mikegulik.com/minecraft/sync", "zone_name": "mikegulik.com" }
+    { "pattern": "crossing-sync.mikegulik.com/minecraft/*", "zone_name": "mikegulik.com" }
   ],
   "assets": {
     "directory": "./public",
@@ -17,8 +17,13 @@
     "html_handling": "none"
   },
   "secrets": {
-    "required": ["CROSSING_SYNC_SECRET", "CROSSING_ACCESS_ISSUER", "CROSSING_ACCESS_AUD", "CROSSING_OWNER_EMAIL"]
+    "required": [
+      "CROSSING_SYNC_SECRET", "CROSSING_DECISION_SECRET", "CROSSING_MAP_SECRET",
+      "CROSSING_ACCESS_ISSUER", "CROSSING_ACCESS_AUD", "CROSSING_OWNER_EMAIL"
+    ]
   },
+  "services": [{ "binding": "ATLAS", "service": "millbrook-atlas", "entrypoint": "Minecraft" }],
+  "r2_buckets": [{ "binding": "MAP_BUCKET", "bucket_name": "millbrook-crossing-map" }],
   "durable_objects": {
     "bindings": [{ "name": "CROSSING", "class_name": "Crossing" }]
   },

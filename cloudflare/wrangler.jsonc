@@ -32,7 +32,10 @@
   "durable_objects": {
     "bindings": [{ "name": "WORLD", "class_name": "Atlas" }]
   },
-  "exports": { "Atlas": { "type": "durable-object", "storage": "sqlite" } },
+  "exports": {
+    "Atlas": { "type": "durable-object", "storage": "sqlite" },
+    "Minecraft": { "type": "worker" }
+  },
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": {
     "enabled": true,

@@ -1,13 +1,13 @@
-# Set only on the new, blank, flat crossing world after checking server.properties.
-enable-pilot: false
+# Only after backing up the existing crossing world and checkpoint.json together.
+# A missing checkpoint is an error. The former enable-pilot flag has no effect.
+enable-intelligence: false
 # Browser only by default: keep Paper's allowlist enabled, enforced and empty.
 # Optional in-game access: set the UUID of the sole allowlisted Java spectator.
 spectator-uuid: ""
-# Leave blank for a fully local run. Set privately in the host panel after edge deployment.
+# Three different private bearer tokens. Set only in the host panel.
+# /minecraft/sync
 publisher-token: ""
-# Optional private loopback sidecar. Requires a separate CROSSING_DECISION_TOKEN.
-local-decisions: false
-# Managed host alternative. Set only after the private Crossing Worker is ready.
-# Use its separate decision token, never a publisher token, Azure key or signing key.
-hosted-decisions: false
+# /minecraft/decide and /minecraft/outcome
 decision-token: ""
+# BlueMap uploads from the server's bluemap/web directory.
+map-token: ""

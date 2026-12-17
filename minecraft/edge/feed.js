@@ -1,4 +1,7 @@
-const ids = ["juniper", "mei", "okafor", "tasha", "norm"];
+export const ids = ["juniper", "mei", "okafor", "tasha", "norm"];
+const actions = ["explore", "survey", "rest", "gather", "stock", "build", "light", "deliver", "petition", "waiting"];
+const sources = ["foundry", "rules", "waiting"];
+const results = ["success", "blocked", "stale", "pending", "waiting"];
 
 export class InvalidFeed extends Error {}
 
@@ -6,70 +9,22 @@ function check(ok) {
   if (!ok) throw new InvalidFeed();
 }
 
-function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
-  check(Number.isSafeInteger(value) && value >= min && value <= max);
-  return value;
+function marker(value) {
+  check(ids.includes(value?.id));
+  const { id, x, y, z, action, source, decisionId, result } = value;
+  check([x, y, z].every(n => Number.isFinite(n) && Math.abs(n) <= 30_000_000));
+  check(actions.includes(action) && sources.includes(source) && results.includes(result));
+  check(typeof decisionId === "string" && (decisionId === "" ||
+    (decisionId.startsWith(id + ":") && /^[1-9]\d{0,18}$/.test(decisionId.slice(id.length + 1)))));
+  return { id, x, y, z, action, source, decisionId, result };
 }
 
-function text(value, limit) {
-  check(typeof value === "string" && value.trim() && value.length <= limit);
-  check(!/[\x00-\x1f\x7f<>]/.test(value));
-  return value;
-}
-
-function tuple(value, size) {
-  check(Array.isArray(value) && value.length === size);
-  return value;
-}
-
-function agent(value, index) {
-  check(value?.id === ids[index]);
-  const { id, name, role, goal, color } = value;
-  check(typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color));
-  return { id, name: text(name, 64), role: text(role, 96), goal: text(goal, 512), color };
-}
-
-function frame(value) {
-  check(ids.includes(value?.actor) && typeof value.delivered === "boolean");
-  const positions = tuple(value.positions, ids.length).map(position => {
-    const [x, z] = tuple(position, 2);
-    return [integer(x, -8, 17), integer(z, -7, 7)];
-  });
-  return {
-    tick: integer(value.tick),
-    actor: value.actor,
-    action: text(value.action, 128),
-    // Walking waypoints record positions without a new journal entry.
-    journal: value.journal === "" ? "" : text(value.journal, 512),
-    positions,
-    deck: integer(value.deck, 0, 20),
-    lights: integer(value.lights, 0, 2),
-    crossed: integer(value.crossed, 0, ids.length),
-    delivered: value.delivered,
-  };
-}
-
-// Only these fields may leave the plugin boundary, including inside nested arrays.
+// Rebuild the public representation. Never store player data, free text, or private fields.
 export function publicFeed(value) {
-  check(typeof value?.paused === "boolean");
-  check(Array.isArray(value.frames) && value.frames.length <= 100);
-  const occupied = new Set();
-  const terrain = tuple(value.terrain, 390).map(cell => {
-    const [x, y, z, kind] = tuple(cell, 4);
-    integer(x, -8, 17);
-    integer(y, -2, 8);
-    integer(z, -7, 7);
-    check(typeof kind === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(kind));
-    occupied.add(`${x},${z}`);
-    return [x, y, z, kind];
-  });
-  check(occupied.size === terrain.length);
-  return {
-    updated: integer(value.updated, 0, 8.64e15),
-    terrainAt: integer(value.terrainAt, 0, 8.64e15),
-    paused: value.paused,
-    agents: tuple(value.agents, ids.length).map(agent),
-    frames: value.frames.map(frame),
-    terrain,
-  };
+  check(Number.isSafeInteger(value?.time) && value.time > 0 && value.time <= 8.64e15);
+  check(typeof value.paused === "boolean" && typeof value.modelOff === "boolean");
+  check(Array.isArray(value.actors) && value.actors.length === ids.length);
+  const actors = value.actors.map(marker);
+  check(new Set(actors.map(actor => actor.id)).size === ids.length);
+  return { time: value.time, paused: value.paused, modelOff: value.modelOff, actors };
 }

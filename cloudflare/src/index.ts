@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const ORIGIN = "https://world.mikegulik.com";
@@ -9,7 +9,8 @@ const PUBLIC_ASSETS = new Set([
   ...VIEWER_MODULES, "/atlas.css", "/analytics.js", "/player.js", "/terrain.js", "/globe.js", "/village3d.js", "/vendor/three.js",
 ]);
 
-export class Atlas extends DurableObject<Env> {
+// Optional secret: Atlas deployments without a Paper world need no new configuration.
+export class Atlas extends DurableObject<Env & { OWS_MINECRAFT_WORLD?: string }> {
   private starting?: Promise<void>;
   private ready = false;
 
@@ -38,6 +39,7 @@ export class Atlas extends DurableObject<Env> {
           OWS_FOUNDRY_KEY: this.env.OWS_FOUNDRY_KEY,
           OWS_AZURE_CONTAINER_URL: this.env.OWS_AZURE_CONTAINER_URL,
           OWS_AZURE_SAS: this.env.OWS_AZURE_SAS,
+          ...(this.env.OWS_MINECRAFT_WORLD?.trim() && { OWS_MINECRAFT_WORLD: this.env.OWS_MINECRAFT_WORLD.trim() }),
         },
       });
     }
@@ -161,6 +163,34 @@ async function proxy(env: Env, request: Request, cache = "private, no-store") {
   }
 }
 
+// Only the Crossing service binding selects this named entrypoint. The synthetic
+// hostname isn't a route, and neither credentials nor routing headers cross it.
+export class Minecraft extends WorkerEntrypoint<Env> {
+  async fetch(request: Request) {
+    const { href, pathname } = new URL(request.url);
+    if (href !== `https://minecraft.internal${pathname}` ||
+        !/^\/minecraft\/(decide|outcome|command|status)$/.test(pathname)) {
+      return new Response(null, { status: 404 });
+    }
+    const method = pathname === "/minecraft/status" ? "GET" : "POST";
+    if (request.method !== method) return new Response(null, { status: 405 });
+
+    const headers = new Headers();
+    if (method === "POST") headers.set("Content-Type", "application/json");
+    if (pathname === "/minecraft/command") {
+      headers.set("Origin", ORIGIN);
+      headers.set("X-Crossing", "owner");
+    }
+    // Re-establish a fixed byte length at the service boundary. Python reads
+    // bounded JSON with Content-Length, not chunked transfer encoding.
+    const body = method === "POST" ? await request.arrayBuffer() : undefined;
+    if (body && body.byteLength > 4096) return new Response(null, { status: 413 });
+    return proxy(this.env, new Request(ORIGIN + pathname, {
+      method, headers, body, redirect: "manual",
+    }));
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -183,6 +213,9 @@ export default {
     if (url.origin !== ORIGIN || !await isOwner(request, env)) {
       return new Response("Forbidden", { status: 403 });
     }
+    // Never fall through to Python if the more-specific Crossing route is absent.
+    // BaseHTTPRequestHandler collapses multiple leading slashes.
+    if (/^\/+minecraft(?:\/|$)/.test(url.pathname)) return new Response("Not found", { status: 404 });
 
     // Allowlist headers: no Access JWT, cookies, credentials or routing overrides.
     const headers = new Headers();

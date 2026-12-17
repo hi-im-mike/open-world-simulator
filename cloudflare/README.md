@@ -104,7 +104,7 @@ viewer release. A mismatch refuses to replace the writer. Never use that
 tag for storage, model, secret, image or simulator changes. Verify that the
 same turn or later, active watch countdown and budget continue after upload.
 
-Only the storage and inference settings reach Python alongside `OWS_STORAGE=azure`,
+Only the storage and inference settings and optional `OWS_MINECRAFT_WORLD` reach Python alongside `OWS_STORAGE=azure`,
 `OWS_WORLD=millbrook-atlas`, `OWS_MODEL=foundry` and
 `OWS_PUBLIC_ORIGIN=https://world.mikegulik.com`.
 
@@ -126,6 +126,47 @@ eligible decision, with output limited to a legal choice index. No generated
 text from that call is published. Sending or withdrawing updates a private
 revision, not the simulation clock. Withdrawal cancels pending influence; it
 does not erase stored history or recall a request already sent to the model.
+
+## Optional Minecraft connection
+
+After approval and backup, use the same account, named Atlas instance and private
+viewer port 8081. Keep the two Custom Domains and their root routes as they are.
+
+1. Include `OWS_MINECRAFT_WORLD` (the exact Paper world UUID, not the level name)
+   in Atlas's protected secrets file. Use a **full** Atlas deployment with the
+   updated Python image, not a viewer-only release. The additional named Worker
+   entrypoint `Minecraft` is for a [private service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/#named-entrypoints)
+   only. Never create a DNS record or public route for `minecraft.internal`.
+2. Confirm the existing Access application covers **all** `world.mikegulik.com`
+   paths, with no bypass. Verify the dedicated `crossing-sync.mikegulik.com`
+   hostname has a proxied, originless DNS record (not the Paper server). Require
+   HTTPS. Provision a private `millbrook-crossing-map` R2 bucket, no public domain
+   or `r2.dev` access. Check R2, Workers and Durable Object quotas before enabling.
+3. In `../minecraft/edge/`, run `npm ci`, `npm test`, `npm run dry-run`. The edge
+   Worker binds `ATLAS` to `millbrook-atlas#Minecraft`, `MAP_BUCKET` to the bucket
+   above and `CROSSING` to its existing SQLite Durable Object. Its three Worker
+   routes cover only `/minecraft/*` on the spectator, owner and sync hosts.
+   Supply these **six edge secrets** separately from the Atlas secrets:
+
+   | Secret | Value |
+   | --- | --- |
+   | `CROSSING_ACCESS_ISSUER` | `https://<ACCESS_TEAM>.cloudflareaccess.com` without trailing slash |
+   | `CROSSING_ACCESS_AUD` | Owner Access application's AUD tag |
+   | `CROSSING_OWNER_EMAIL` | Michael's single exact email claim, not a list |
+   | `CROSSING_SYNC_SECRET` | Paper publisher token, for `POST /minecraft/sync` |
+   | `CROSSING_DECISION_SECRET` | Paper decision token, for `POST /minecraft/decide` and `/minecraft/outcome` |
+   | `CROSSING_MAP_SECRET` | BlueMap publisher token, for `PUT /minecraft/map/*` |
+
+   Use three independent random 32-byte tokens encoded as unpadded base64url.
+   Pass each only as an HTTPS bearer credential to the sync host. Never use
+   production credentials for local tests.
+4. Before enabling publishers, check both Atlas roots, unsigned owner denial,
+   anonymous sync denial, spectator write denial and absence of public status.
+   Only owner `POST /minecraft/command` with matching `Origin` and `X-Crossing: owner`
+   writes controls. A successful command updates the edge's two cached booleans;
+   sync refreshes them from Python at most once per minute. If Python is unavailable,
+   sync keeps the last confirmed flags or returns 503 if none exist. Check applied
+   flags on the feed, not just the command response. Whispers never enter that feed.
 
 ## Verify and operate
 

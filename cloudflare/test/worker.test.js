@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { createExecutionContext } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import worker, { Atlas } from "../src/index";
+import worker, { Atlas, Minecraft } from "../src/index";
 
 const origin = "https://world.mikegulik.com";
 const spectator = "https://atlas.mikegulik.com";
@@ -85,6 +86,53 @@ it("shares startup, pins 8081, and passes only simulator settings to the contain
   container.running = false;
   await visit();
   expect(container.start).toHaveBeenCalledTimes(2);
+});
+
+it("passes the configured Paper UUID to the same writer, never Access credentials", async () => {
+  const world = crypto.randomUUID();
+  const { atlas, container } = runtime({ ...env, OWS_MINECRAFT_WORLD: world });
+  await atlas.fetch(new Request(`${origin}/minecraft/status`));
+  const settings = container.start.mock.calls[0][0].env;
+  expect(settings.OWS_MINECRAFT_WORLD).toBe(world);
+  expect(settings).not.toHaveProperty("OWNER_EMAIL");
+});
+
+it("only the named service entrypoint forwards Minecraft requests to the viewer", async () => {
+  const binding = new Minecraft(createExecutionContext(), env);
+  const headers = {
+    Authorization: "Bearer private", Cookie: "private", "Cf-Access-Jwt-Assertion": owner,
+    "cf-container-target-port": "8084", Origin: spectator, "X-Simulator": "live",
+  };
+  for (const name of ["decide", "outcome", "command", "status"]) {
+    const path = `/minecraft/${name}`;
+    const method = name === "status" ? "GET" : "POST";
+    const body = method === "POST" ? '{"test":true}' : undefined;
+    const response = await binding.fetch(new Request("https://minecraft.internal" + path, { method, body, headers }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const [sent] = upstream.mock.lastCall;
+    expect(sent.url).toBe(origin + path);
+    expect(sent.method).toBe(method);
+    expect(await sent.text()).toBe(body ?? "");
+    for (const header of Object.keys(headers)) {
+      expect(sent.headers.get(header)).toBe(name === "command" && header === "Origin" ? origin : null);
+    }
+    expect(sent.headers.get("X-Crossing")).toBe(name === "command" ? "owner" : null);
+    expect(sent.headers.get("Content-Type")).toBe(body ? "application/json" : null);
+    expect((await binding.fetch(new Request("https://minecraft.internal" + path, {
+      method: method === "GET" ? "POST" : "GET",
+    }))).status).toBe(405);
+    for (const host of [origin, spectator]) {
+      expect((await visit(owner, { url: host + path, method, headers })).ok).toBe(false);
+      expect((await visit(owner, { url: host + "/" + path })).ok).toBe(false);
+    }
+  }
+  for (const url of [origin + "/minecraft/status", "https://minecraft.internal/live",
+                     "https://minecraft.internal/minecraft/status?x", "https://minecraft.internal/minecraft/other"]) {
+    expect((await binding.fetch(new Request(url))).status).toBe(404);
+  }
+  expect(upstream).toHaveBeenCalledTimes(4);
+  expect(env.WORLD.getByName).toHaveBeenCalledWith("millbrook-atlas");
 });
 
 it("replaces an old release and never retries an ambiguous command", async () => {
