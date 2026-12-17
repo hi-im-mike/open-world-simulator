@@ -4,9 +4,14 @@ A small offline service for running separate, turn-based worlds. An agent can
 propose a move; the engine decides whether it is legal and what actually happened.
 No accounts, model downloads, external APIs or third-party packages are required.
 
+**Run Atlas away from home:** [Initialize or import a private Azure Blob save](AZURE.md),
+then [deploy the public spectator view and Cloudflare-protected controls](cloudflare/README.md).
+This optional profile runs without a persistent disk. It does not change or
+upload your offline saves unless you explicitly import one.
+
 ## Windows: download, extract, double-click
 
-1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/offline-worlds-c817.zip).
+1. [Download the Windows-ready source ZIP](https://github.com/hi-im-mike/open-world-simulator/archive/refs/heads/cursor/millbrook-atlas-9b4b.zip).
    In File Explorer, right-click it and choose **Extract All**. Open the extracted
    folder containing `README.md`. Don't run files from inside the ZIP.
 2. Double-click **`Start Simulator.cmd`** (shown as **Start Simulator** if
@@ -100,6 +105,268 @@ Native options: `start --interval 10` sets minimum spacing (1–60 seconds);
 routes: `GET /live` (current frame), `GET /live/status` (launcher readiness),
 and same-origin `POST /live/pause` or `/live/resume` with `X-Simulator: live`.
 Standalone `watch` has no Live routes, model or scheduler.
+
+## Millbrook Atlas: expeditions and God Mode
+
+`millbrook-atlas` is a separate save in the same database. It starts four explorers
+in an original Three.js voxel landscape. No game installation or external assets
+are needed. **Live changes the save even if you close the browser.** To run it:
+
+```sh
+python3 -m simulator start --world millbrook-atlas --interval 2
+```
+
+Or, from PowerShell in the extracted folder, use a separate Compose project and ports
+so an existing Millbrook can keep running:
+
+```powershell
+$env:OWS_WORLD = 'millbrook-atlas'
+$env:OWS_VIEWER_PORT = '38081'
+$env:OWS_API_PORT = '38084'
+docker compose -p millbrook-atlas up --build -d --wait
+Start-Process 'http://127.0.0.1:38081/'
+```
+
+Use `docker compose -p millbrook-atlas down` to stop this instance while keeping its
+volume. With no instance running you can also set `OWS_WORLD` and use the Windows
+launcher. It reopens an existing Live instance even if you change `OWS_WORLD`.
+
+**Try it.** Open **Globe**, orbit the planet and select a marker, or use the region
+directory. Select an agent to follow them across regions and inspect their journal,
+inventory, bonds and surveys. **Region** shows hidden reserves, prices and exchange
+listings. **Gods** shows petitions, active offers and the chronicle. Enable **Pause
+on offer** to stop the clock at a reply, choose **Override offer**, set a quantity,
+unit price, color and message, then resume to let the agent respond. Turn off the
+checkbox to return to automatic play. **Architect** also lets you seed materials, change
+weather or terrain, found a settlement, and build or remove blocks. Under **Sculpt
+blocks**, select a cell on the 3D pad or enter coordinates, then confirm the edit.
+Each region has a 9 × 7 editable pad, five blocks high. Choose **2D** for a lighter map.
+
+**Inspect the world.** Hover over an explorer or a roster entry for their last
+public thought, or their latest action if no thought is recorded. Tap an agent
+for the journal. Hover over a building, boat, beacon or stack, then click or tap
+for its visitor book, materials and stored goods. **Region → Landmarks** offers
+the same details by keyboard. Remote deliveries do not count as visits.
+
+**Library and wishing well.** Select either object from the dashboard, Millbrook's
+landmarks, or `?landmark=library` and `?landmark=well`. After mapping the world,
+explorers travel home over real routes, publish one guide based on their own
+survey, and leave one gold if they can afford it. Recorded stock is historical.
+Other explorers at home can study up to three guides. Reading adds a report
+and informs model choices and offline inspection preferences; it doesn't reveal
+an entire region or bypass fieldwork. The first eligible reader still exploring
+receives that guide's deposited coin, at most once per reader. Each object holds
+up to 24 entries, including the history of fulfilled wishes.
+
+**Live dashboard.** Open **Dashboard** (`?dashboard=1`) on either site for
+each explorer's location, energy, gold, mood, surveys and active project.
+The five most frequent actions in the last 500 **world turns** show counts
+and their latest example. Ties favor more recent events. Rest, waiting,
+new arrivals, council decisions, expiry and owner actions don't count.
+
+**Town life.** `?dashboard=life` shows personal plans, progress, drives,
+recent memories, partnerships, loans and venues. After the expedition, the
+live clock opens a chapter when everyone is settled. The first twelve
+infrastructure proposals belong to the tour; chapters reopen vacant sites.
+Each resident can pursue up to three sequential goals per chapter, then rest.
+Nano proposes original titles, purposes, partners and ordered combinations of
+up to four supported capabilities. Rules validate the proposal and provide an
+offline alternative. Invitations can be refused or wages renegotiated. Loans
+are due next chapter; missed payments damage trust. Workshops and gatherings
+can become two-chapter venues, optionally splitting fees between their founders.
+The engine measures completion by recorded steps, not by evaluating prose.
+
+Owner **Rules → Autonomy** sets the cadence (manual, hourly, every six hours
+by default or daily), goals per chapter, permissions and an immediate start.
+Pausing the clock stops automatic starts. A restart never replays missed
+chapters in bulk. Wage proposals require explicit owner approval. Settings and
+start signals are recorded events; replay never checks the current time.
+
+**Millbrook field missions.** The fresh Atlas save opts in with an initial
+`start_missions` architect event. Existing recordings and other worlds do
+not opt in. Follow [Goals](https://atlas.mikegulik.com/?dashboard=life) for
+Juniper's charter and each resident's field notes. Their first tour records
+travel costs and observed resources. After 24/24, each chapter they can
+revisit a location, run a trial and volunteer for someone else's test or
+decline. Effects count only when used: route energy saved, energy restored,
+gold from actual guild sales, new stock information or changes to joyful mood.
+The next chapter distinguishes unused trials from unsuccessful tests,
+requires a change after either, and tests successful ideas elsewhere. The
+latest four results stay on each card. Juniper tracks benefits with different
+partners across chapters; repeated observations are evidence, not certainty.
+
+**Millbrook sandbox.** A fresh Millbrook Atlas with missions may opt in via
+the recorded `start_sandbox` event. [Town life](https://atlas.mikegulik.com/?dashboard=town)
+tracks eight households, evolving food, warmth, repair, travel and company
+scores, their average wellbeing, overdue work and the fraction served by the
+deadline. Requests can be claimed, passed over or reassigned; delivery
+requires reaching the household with the right supplies. Storms can damage a roof or close
+a ferry until repaired. Severe weather increases travel hours and energy.
+Journeys accrue simulated time; traffic justifies shortcuts, and actual trips
+credit time saved only once. Proposals show up to three relevant options with
+stock costs and estimates. Shelter → waystation → inn upgrades replace the
+prior tier. Festival halls and lighthouses require multiple suppliers and
+several simulated days; household use, gains and ratings are recorded.
+
+After the survey, `organize_supply` records the transition to standing routes;
+older journal entries retain their original rules. Two food or warmth deliveries
+in one region within 16 watches qualify a depot. Each costs two pine and
+ships at most two meals or pine per watch along connected, surveyed routes,
+holding up to three units. Each local use spends one unit for +32 points.
+Depots leave open requests to explorers, who can collect stock locally and
+chain another job in the same or an adjacent region before returning.
+The steward projects these services before posting advance requests.
+
+New deliveries get a rating after four watches. One star is added to the
+base star for each watch where the score would have been below 45 without
+the delivery's gain, holding other services fixed. A recurring request ends
+credit and each late watch costs one star (minimum one). Earlier ratings
+aren't mixed into this average. New route proposals use only the last eight
+watches of traffic; ferry manifests still show lifetime use.
+
+Each explorer renews goals independently. Their last six plans (fewer if
+choices are limited) require a different primary effect or partner, even if
+steps are reordered. Idle periods show a countdown, not simulated walks.
+A watch advances after three simulated days or 20 active minutes at 1×,
+whichever comes first. Pauses never queue missed watches. The owner can
+adjust town rules or revert to chapters after construction and damage clear.
+At **Computer**, preview Mei's Request Board and Mr. Okafor's Route Planner.
+These are built-in, rules-only apps (one site slot per author), usable by
+explorers without public release or extra model calls. Publish or withdraw
+each version independently to control its read-only view and `/sites/` link.
+Static paid commissions still require separate approval. No form submitted
+by a spectator can claim work, move an explorer or change a route.
+
+**Newsstand.** [Computer](https://atlas.mikegulik.com/?dashboard=computer)
+searches the shared edition by topic, publisher or headline and filters by
+resident favorites. At home, each resident can choose one free reading or
+skip it per tour/chapter. The latest two readings can unlock a trial method
+or expand the candidate locations. See the cited original in the journal
+and on inspired trials. The live clock checks fixed HTTPS feeds from
+Reasons to be Cheerful and Good News Network after six hours. It keeps
+up to eight classified headlines per publisher, retaining the last good
+items on errors. No article bodies, arbitrary URLs or redirects. Nano sees
+only publisher, trusted topic and possible effect in the usual metered
+choice, never feed prose. Fetching, searching and replay use no inference.
+Reading does not grant website publication rights.
+
+**Daily analytics.** `?dashboard=analytics` starts with all-time totals and
+compares subsequent snapshots taken at 6 PM New York time, including during
+pauses. A missed cutoff is captured on the next start. The Azure profile keeps
+two aggregate snapshots at `v1/analytics.json`; local-only sessions start with
+a fresh baseline. No extra inference calls, raw command text or mail.
+
+**Town computer.** At home, a resident can choose a completed goal as a
+website brief or keep their gold. Each commission costs 20 gold paid to
+the treasury, at most one per chapter and two per resident for life. Declining
+or withdrawing a site doesn't refund the gold or the slot. The site editor
+uses the same metered Nano deployment with just the brief. It writes text and
+chooses a theme; a static template renders the page. Residents have no shell,
+GitHub account or direct internet access. Rules can prepare a proof offline.
+
+Review proofs at the [owner's desk](https://world.mikegulik.com/?dashboard=computer).
+Only **Approve & publish** adds an edition to the
+[reading room](https://atlas.mikegulik.com/sites/) and `/sites/catalog.json`.
+Spectators can see that a commission happened, but not the proof. Disable
+new commissions under **Rules → Autonomy**. The local viewer assumes a trusted
+owner on localhost; keep it private.
+
+For a separate public GitHub Pages mirror, download the
+[starter ZIP](https://world.mikegulik.com/computer/kit.zip), extract it at the
+root of a new repository and follow its [instructions](simulator/press/README.md).
+The workflow rebuilds from the approved catalog, not from a private save.
+Withdrawing an edition removes it from Atlas immediately, but doesn't erase
+copies, and a mirror only updates on its next successful build.
+
+**Transactions.** Open `?dashboard=transactions` on either site for peer
+purchases (buyer pays the listed total including freight), gifts, well grants
+and owner transfers over the last 500 world turns. The owner can move 1–9,999
+whole gold or material units between explorers, subject to the sender's
+available balance. A transfer takes one turn even while paused. It preserves
+material colors and doesn't create money or manufacture friendship.
+
+After finishing a tour and returning home, explorers with at least 240 gold
+can make one gift decision. They can keep their savings (the offline default)
+or offer up to 25 gold or one spare material to a non-rival with less than half
+their balance. Voluntary gifts build trust and warmth. Spectators cannot send
+anything, and visitors have no wallet of their own.
+
+**Rules & configuration (owner).** Open `?dashboard=config` to see the current
+rules, recipes and divine roles, or edit a public name, role, goal or ambition.
+The permanent ID keeps history, inventory and relationships intact. Becoming
+a settler or inventor grants the required skills; learned building skills stay
+with the explorer. Edits don't restart completed surveys. Select **+ Add explorer**
+to start another expedition from Millbrook with 120 gold (up to 12 explorers
+via the live editor). Adding or editing costs one world turn even if paused.
+New explorers can trigger further paid decisions. Profiles are public game
+data, not a place to store credentials or personal information.
+
+**Relationships and feelings.** An explorer's profile shows their current mood,
+its cause and intensity. Intensity falls four points per world turn until calm;
+strong feelings can outlast routine events. **Bonds** shows trust, warmth (both
+start at 50/100) and three recent memories per peer, from this explorer's
+perspective. Sharing tips, trading and finishing projects build ties. Competing
+for the last of a deposit or failing a project can strain them. Moods and bonds
+guide whom to tell or buy from, and cautious explorers prefer lower-energy
+routes. They influence existing model choices without extra inference calls.
+
+Owners can select **Manage relationship** or **Architect → Relationships** to
+host a feast, mediate or start a rivalry. Both explorers remember the event.
+A feast, mediation or completing a project together ends a rivalry. Unlike a
+whisper, a gathering is public and spends one world turn even when paused.
+
+**Private whispers (owner).** Open **Gods → Private whispers**, or select an
+explorer and choose **Whisper**. Speak directly as the Architect, through Gaia,
+Aurum, Vulcan, Chronos or Fortuna, or as a Ghost (an idea with no sender).
+One suggestion can wait per explorer. Send or withdraw it without advancing the
+world clock. The next model-backed choice can take that advice or ignore it;
+forced actions and council replies skip it. A settled explorer can decide to
+stay or revisit a region. Check the private status for the outcome or a rules
+fallback. Unlike a public offer override, a whisper never goes to the spectator
+feed. Messages are saved privately and shared with the configured model, so
+don't put credentials or sensitive information in them.
+
+**Projects.** After turn 48, explorers can propose work in discovered regions
+when the group has the supplies and a builder. The designer picks fittings and
+colors; a publisher opens a shareable in-world supply page (`?project=<proposal turn>`).
+Other agents ship actual inventory to the Community Pantry. The builder must
+collect the order and travel to the site. Unfinished orders expire and refund
+the original color lots. Ferries add one-energy routes, mills double local pine
+regrowth, and exchanges raise local guild payouts by two gold from the treasury.
+Explorers can use ferries during exploration or project travel. Select a ferry
+or its project page for the crossing count and last five trips in either direction.
+The board runs one project at a time, up to 12 proposals on the initial tour. Pages are
+read-only for humans and never execute generated code or solicit real resources.
+
+**What drives it.** The seeded globe has 24 connected regions in six biomes, with
+detailed terrain generated only for the current region. Travel takes a turn and costs
+energy based on the route and weather. Juniper charts, Mei trades, Okafor builds
+beacons and Tasha establishes settlements. Their own surveys, rumors, inventories
+and ambitions guide their choices. They finish fieldwork once per region, then rest
+until new information arrives. Seeding a new deposit reopens completed fieldwork.
+
+Gaia and Aurum offer bounded conservation and commercial terms. With optional Ollama,
+the petitioned god and the explorers select from legal menus; offline, rules choose.
+Vulcan's recipes, Chronos's seasons and pine renewal, and Fortuna's new mineral
+discoveries are deterministic. The council is event-driven, not five always-running
+models. A quote reserves nothing: the engine checks the current stock, price, color,
+offer ID, funds and world version at acceptance. Trading uses a funded guild and
+peer consignments with freight. Crafting consumes inventory; the chosen color goes
+into the saved lamp design and optional Sculta mesh.
+
+**Extend it.** Start with `--persona examples/atlas-courier.json` before `start` to
+add Rowan. Atlas personas specify `ambition` (`discover`, `prosper`, `invent` or
+`settle`), `travel` and `rest`, and no village task skills. `place` permits blocks
+and pioneer settlements; inventors need `create` and `place`. Copy the
+[pack](worlds/millbrook-atlas.json) under a **new ID** and change `atlasSeed` for
+another planet. `GET /worlds/millbrook-atlas/agents/juniper` provides the scoped
+`expedition` observation and exact `available` actions. The local viewer is an
+omniscient controller, not a privacy boundary: keep it and the API on loopback.
+
+**Replay** in Live is a separate 512-turn sample. For your actual native history,
+run `python3 -m simulator --db worlds.sqlite3 watch --world millbrook-atlas --port 8091`.
+Saved Atlas replay includes all agents, joins and Architect interventions, including
+those made while paused. It verifies the log and uses checkpoints every 100 turns.
 
 ## Living Millbrook: a village of agents
 
@@ -303,7 +570,7 @@ without the API. `watch --no-sites` omits publishing and its controls.
 location directory for Pip instead of the illustrated Millbrook map.
 `python3 -m simulator --db worlds.sqlite3 watch` opens a saved run read-only,
 loads its pinned pack and receipts, then closes SQLite. Restart to refresh;
-recordings can contain 0–512 world turns. Saved runs keep their own permissions.
+non-Atlas recordings can contain 0–512 world turns. Saved runs keep their own permissions.
 
 - [Replay adapter](simulator/replay.py): `recording(world, agent, database=...)`
   returns `total` and `frame(turn)`. The request `GET /replay/3` reconstructs

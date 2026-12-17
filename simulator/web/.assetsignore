@@ -1,0 +1,4 @@
+# Only these read-only viewer modules ship independently from the simulator.
+*
+!atlas.js
+!town-text.js

@@ -4,7 +4,7 @@ FROM python:3-slim
 # village agents design. It runs as a separate program; the pinned release is checksum-verified.
 ARG SCULTA_VERSION=0.4.6
 ARG TARGETARCH
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OWS_SCULTA=/usr/local/bin/forma
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OWS_SCULTA=/usr/local/bin/forma OWS_DB=/data/worlds.sqlite3
 WORKDIR /app
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \
@@ -29,4 +29,4 @@ COPY examples/ examples/
 
 USER 10001:10001
 EXPOSE 8081 8084
-CMD ["python", "-m", "simulator", "--db", "/data/worlds.sqlite3", "start", "--bind", "0.0.0.0", "--port", "8084"]
+CMD ["python", "-m", "simulator", "start", "--bind", "0.0.0.0", "--port", "8084"]

@@ -126,7 +126,7 @@ def _overlap(a, b, slack=0.0):
     return all(a[0][k] <= b[1][k] + slack and b[0][k] <= a[1][k] + slack for k in range(3))
 
 
-def canonical(design, function=None):
+def canonical(design, function=None, *, limits=None):
     """Validate, then normalize so the object stands at y=0 centred on x/z. Raises DesignError."""
     if not isinstance(design, dict):
         raise DesignError("a design must be an object with name, function and parts")
@@ -140,7 +140,10 @@ def canonical(design, function=None):
     kind = design.get("function", function)
     if function is not None and kind != function:
         raise DesignError(f"this request needs a {function}, not a {kind}")
-    if kind not in FUNCTIONS:
+    # Atlas blueprints have their own build pads and do not grant village verbs.
+    if kind not in FUNCTIONS and not (limits and kind in (
+            "ferry", "mill", "exchange", "shelter", "waystation", "inn",
+            "road", "bridge", "lighthouse", "festival-hall")):
         raise DesignError(f"function must be one of {', '.join(FUNCTIONS)}")
     raw_parts = design.get("parts")
     if not isinstance(raw_parts, list) or not 1 <= len(raw_parts) <= MAX_PARTS:
@@ -166,7 +169,7 @@ def canonical(design, function=None):
     for p in parts:
         p["at"] = [round(p["at"][k] + shift[k], 3) for k in range(3)]
     size = [round(high[k] - low[k], 3) for k in range(3)]
-    limit = FUNCTIONS[kind]["max"]
+    limit = limits or FUNCTIONS[kind]["max"]
     for k, axis in enumerate(("wide", "tall", "deep")):
         if size[k] > limit[k]:
             raise DesignError(f"a {kind} can be at most {limit[k]} m {axis}; this one is {size[k]:g} m")

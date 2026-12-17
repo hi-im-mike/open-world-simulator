@@ -1,11 +1,12 @@
-"""Paced decisions on the API server's thread; only local inference and design run off-thread."""
+"""Paced decisions on the API server's thread; inference and design run off-thread."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, time
 from uuid import uuid4
 
-from . import designs, engine, ollama, village
+from . import (analytics, atlas, autonomy, commons, computer, dashboard, designs, engine, inventions,
+               missions, newsstand, ollama, sandbox, social, townsfolk, transfers, village, whispers)
 
 
 def menu(view):
@@ -203,6 +204,7 @@ class VillageLive:
         self.service, self.world, self.pack = service, world, service.pack(world)
         self.interval, self.timeout = interval, 20
         self.select, self.design, self.desktop, self.meshes = select, design, desktop, meshes
+        self.provider = getattr(select, "provider", "Ollama")
         self.benches, self.attempts = benches, attempts
         self.lock = Lock()
         self.paused = False
@@ -210,8 +212,20 @@ class VillageLive:
         self.last = None
         self.model = "waiting"
         self.drafts, self.notes = {}, {}
+        self.intervention = None
+        self.pause_on_offer = False
+        self.base_interval = interval
         self.pool = ThreadPoolExecutor(max_workers=benches, thread_name_prefix="design")
+        self.edition_job = None
+        self.retry_news = 0
+        self.town_elapsed = 0
+        self.town_tick = monotonic()
         self.refresh()
+        self.daily = None
+        if "atlas" in self.data["shared"]:
+            self.daily = analytics.Daily(service.journal.store if service.journal else None)
+            self.report = self.daily.refresh(service.db, world, self.data["turn"])
+            self.report_minute = int(time()) // 60
         if meshes:
             for obj in self.data["shared"]["objects"].values():
                 meshes.request(obj["design"])
@@ -219,30 +233,109 @@ class VillageLive:
 
     def refresh(self):
         self.data = self.service.village_data(self.world)
+        if "atlas" in self.data["shared"]:
+            self.interval = self.base_interval / self.data["shared"]["atlas"]["speed"]
+            events = dashboard.recent(self.service.db, self.world, self.data["turn"])
+            self.activities = dashboard.activities(events)
+            self.transactions = transfers.ledger(events, self.data["shared"]["atlas"])
         self.pub = village.public(self.pack, self.data["roster"], self.data["joined"], self.data["shared"],
                                   self.data["states"], self.data["turn"])
         self.last = self.last or next((e["agent"] for j in self.data["journals"].values() for e in j
                                        if e["version"] == self.data["turn"]), None)
 
-    def status(self, paused=None):
+    def intervene(self, command):
+        """Marshal one HTTP request onto the simulation thread that owns SQLite."""
+        if ("atlasSeed" not in self.pack or not isinstance(command, dict)
+                or set(command) != {"version", "action"} or not isinstance(command["action"], dict)
+                or type(command["version"]) is not int or command["version"] < 0):
+            raise engine.Refused("Expected an atlas version and intervention")
+        result = Future()
         with self.lock:
+            if self.intervention:
+                raise engine.Refused("Another intervention is pending")
+            self.intervention = (command, result)
+        try:
+            return result.result(timeout=5)
+        except TimeoutError:
+            result.cancel()
+            raise engine.Refused("Clock unavailable; refresh before retrying") from None
+
+    def _apply_intervention(self):
+        command, result = self.intervention
+        self.intervention = None
+        if not result.set_running_or_notify_cancel():
+            return
+        action = command["action"]
+        if action.get("type") == "open_chapter":
+            if set(action) != {"type"} or not self.pub["settled"]:
+                result.set_exception(engine.Refused("Wait for the current chapter to finish."))
+                return
+            action = {**action, "started": int(time())}
+            command = {**command, "action": action}
+        # Interventions are attached to a recipient for event storage only;
+        # they never consume that explorer's energy or rotation slot.
+        recipient = action.get("agent", next(iter(self.data["roster"])))
+        private = action.get("type") in ("whisper", "cancel_whisper")
+        try:
+            if action.get("type") == "add_explorer":
+                profile = dashboard.profile(self.pack, self.data["roster"], action)
+                self.service.join(self.world, recipient, profile, version=command["version"])
+            elif not isinstance(recipient, str) or recipient not in self.data["roster"]:
+                raise engine.Refused("Unknown agent")
+            elif private:
+                self.service.whisper(self.world, command)
+            else:
+                self.service.act(self.world, recipient, {**command, "id": uuid4().hex},
+                                 decision="Architect", architect=True)
+        except engine.Refused as exc:
+            result.set_exception(exc)
+            return
+        if not private or (self.pending and self.pending[0] == recipient):
+            self.pending = None
+        self.refresh()
+        if not private:
+            self.next_at = monotonic() + self.interval
+        result.set_result({"ok": True})
+
+    def status(self, paused=None, *, pause_on_offer=None):
+        with self.lock:
+            if pause_on_offer is not None:
+                self.pause_on_offer = pause_on_offer
+                if pause_on_offer and any(p["offer"] for p in self.data["shared"]["atlas"]["people"].values()):
+                    paused = True
             if paused is not None and paused != self.paused:
                 self.paused = paused
+                self.town_tick = monotonic()
                 self.pending = None  # discard any late prediction, even across pause/resume
                 self.next_at = monotonic() + self.interval
             return {"protocol": "millbrook-live-1", "paused": self.paused, "world": self.world,
-                    "model": self.model, "turn": self.data["turn"]}
+                    "provider": self.provider, "model": self.model, "turn": self.data["turn"]}
 
     def read(self, focus=None):
         with self.lock:
             frame = village.view(self.pack, self.data, focus, self.pub)
+            if "atlas" in frame:
+                frame["activities"] = self.activities
+                frame["analytics"] = self.report
+                frame["transactions"] = self.transactions
+                frame["configuration"] = dashboard.configuration(frame["atlas"])
+                if "town" in frame["atlas"]:
+                    frame["town"] = sandbox.dashboard(frame["atlas"], owner=True)
+                    if (self.pub["settled"] and not self.paused and sandbox.active(frame["atlas"])
+                            and autonomy.policy(frame["atlas"])["enabled"]):
+                        frame["watchIn"] = max(0, round((townsfolk.INTERVAL - self.town_elapsed)
+                                                       / frame["atlas"]["speed"]))
+                # Owner control state only; not in the Atlas map, agent API or public projection.
+                frame["whispers"] = self.data["shared"].get("whispers", {})
+                frame["whisperRevision"] = self.data["shared"].get("whisperRevision", 0)
             frame["agents"] = {k: {**v} for k, v in frame["agents"].items()}
             for agent, note in self.notes.items():
                 if agent in frame["agents"]:
                     frame["agents"][agent]["note"] = note
             thinking = self.pending is not None and self.pending[3] is not None and not self.pending[3].done()
             designing = sorted(a for (a, _), job in self.drafts.items() if not job.done())
-            return {**frame, "paused": self.paused, "model": self.model, "thinking": thinking,
+            return {**frame, "paused": self.paused, "pauseOnOffer": self.pause_on_offer,
+                    "model": self.model, "thinking": thinking,
                     "designing": designing, "next": self.pending[0] if self.pending else None}
 
     def brief(self, agent, task):
@@ -279,7 +372,55 @@ class VillageLive:
         state = self.data["states"][agent]
         profile = self.data["roster"][agent]
         claim = self.pub["agents"][agent]["claim"]
-        labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c) for c in choices]
+        labels = [village.describe(self.pack, self.data["roster"], self.data["shared"], c, agent) for c in choices]
+        if "atlasSeed" in self.pack:
+            a = self.data["shared"]["atlas"]
+            if choices[0]["type"] == "compose_site":
+                return computer.writer_view(a, choices[0])
+            p = a["people"][agent]
+            god = p["god"] if p["petition"] else None
+            offer = p["offer"]
+            task = (f"Respond to {profile['name']}'s petition for {p['petition']}. Choose one council policy."
+                    if god else f"{p['ambition']}. {p['gold']} gold. Inventory: {p['inventory']}.")
+            if not god:
+                task += social.context(p, choices)
+                if p.get("mission") and choices[0]["type"] in (
+                        "read_news", "choose_inquiry", "volunteer", "explore_region", "reflect", "claim_request"):
+                    task += missions.context(a, agent)
+                if sandbox.active(a) and choices[0]["type"] in ("claim_request", "reflect", "help_repair", "choose_route"):
+                    town = a["town"]
+                    ag = town["agendas"][agent]
+                    task += (f" Watch {town['watch']}. Satisfaction: {townsfolk.wellbeing(town)['categories']}. "
+                             f"Recent service: {ag['recent'][-2:]}. Favor urgent needs and measurable improvement. "
+                             "Choose an affordable trip or freely decline work.")
+                    if ag.get("failed"):
+                        task += f" Request #{ag['failed']} failed previously. Try a different approach."
+                if choices[0]["type"] in ("inspect_material", "explore_region", "revisit_region"):
+                    lessons = [commons.topic(a, b) for b in commons.studied(a, p)]
+                    if lessons:
+                        task += " Studied field guides: " + "; ".join(lessons) + "."
+            if offer:
+                task += f" Offer: {offer}"
+            if choices[0]["type"] in inventions.CREATIVE:
+                plan = inventions.active(a)
+                task += (f" Project: {plan['kind']} · {plan['title']}. {plan['purpose']} "
+                         f"Effect: {plan['effect']} Materials needed: {plan['requires']}.")
+            planning = {}
+            if choices[0]["type"] == "reflect":
+                available = autonomy.capabilities(a, agent)
+                planning = {"capabilities": available, "partners": autonomy.peers(a, agent) or [agent]}
+                task += autonomy.brief(a, agent)
+                if recent := autonomy.recent_outcomes(a, agent):
+                    planning["recent"] = recent
+                    task += (f" Do not repeat these outcome/partner pairs: {recent}. Outcome is the first "
+                             "applicable effect in priority order: lend, hire, admission, supply, petition, "
+                             "teach, gather, study, rest. Petition, study and rest are solo.")
+                task += " Capabilities: " + "; ".join(f"{key}: {autonomy.CAPABILITIES[key]}" for key in available)
+            note = whispers.pending(self.data["shared"], agent)
+            private = {"inspiration": whispers.context(note)} if note and whispers.eligible(choices) else {}
+            return {**private, **planning, "format": "village", "name": god or profile["name"], "role": "Council" if god else profile["role"],
+                    "goal": atlas.GODS[god] if god else profile["goal"], "location": a["regions"][p["region"]]["name"],
+                    "energy": state["energy"], "task": task, "labels": labels}
         return {"format": "village", "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
                 "location": state["location"], "energy": state["energy"],
                 "task": f"{claim['kind']} the {claim['title'].lower()}" if claim else None, "labels": labels}
@@ -289,6 +430,8 @@ class VillageLive:
         shared, states = self.data["shared"], self.data["states"]
         for agent in rotation(list(self.data["roster"]), self.last):
             choices, _ = village.menu(self.pack, self.data["roster"], shared, agent, states[agent])
+            if not choices and whispers.pending(shared, agent):
+                choices = whispers.idle_choices(shared["atlas"]["people"][agent])
             if not choices:
                 self.notes.pop(agent, None)
                 continue
@@ -327,48 +470,116 @@ class VillageLive:
             self.worker.start()
         return answer
 
+    def refresh_news(self):
+        """Fetch at most one edition for the entire town. Keep the last good one on failure."""
+        if self.world != missions.WORLD or self.provider != "Foundry" or self.pending:
+            return False
+        a = self.data["shared"]["atlas"]
+        stamp = int(time())
+        if not a.get("missions") or not autonomy.policy(a)["enabled"]:
+            return False
+        old = a.get("newsstand", {})
+        if self.edition_job is None:
+            if stamp >= max(self.retry_news, old.get("fetched", 0) + newsstand.HOURS * 3600):
+                self.edition_job = self.pool.submit(newsstand.fetch, old.get("items", []))
+            return False
+        if not self.edition_job.done():
+            return False
+        job, self.edition_job = self.edition_job, None
+        self.retry_news = stamp + 3600
+        if job.exception() or not (items := job.result()) or items == old.get("items"):
+            return False
+        self.service.act(self.world, "juniper", {"id": f"news-{stamp}", "version": self.data["turn"],
+                         "action": {"type": "deliver_news", "items": items, "fetched": stamp}},
+                         architect=True, decision="Newsstand")
+        self.refresh()
+        return True
+
     def tick(self):
         with self.lock:
+            minute = int(time()) // 60
+            if self.daily and minute != self.report_minute:
+                self.report = self.daily.refresh(self.service.db, self.world, self.service.turn(self.world))
+                self.report_minute = minute
+            if self.intervention:
+                self._apply_intervention()
+                return
             if self.service.turn(self.world) != self.data["turn"]:
                 self.refresh()
                 self.pending = None
                 self.next_at = monotonic() + self.interval
+            clock = monotonic()
+            town = self.data["shared"].get("atlas")
+            running = (town and sandbox.active(town) and autonomy.policy(town)["enabled"])
+            if running and not self.paused:
+                self.town_elapsed += (clock - self.town_tick) * town["speed"]
+            self.town_tick = clock
             if self.paused:
+                return
+            if running and not self.pending and (self.town_elapsed >= townsfolk.INTERVAL or
+                    town["town"]["clock"] - town["town"]["watchStart"] >= 144):
+                # One recorded weather/needs transition, never a backlog on restart.
+                self.service.act(self.world, "juniper", {
+                    "id": f"watch-{self.data['turn']}", "version": self.data["turn"],
+                    "action": {"type": "town_watch", "watch": town["town"]["watch"] + 1},
+                }, decision="Chronos", architect=True)
+                self.town_elapsed = 0
+                self.refresh()
+                return
+            if self.refresh_news():
                 return
             now = monotonic()
             if self.pending is None:
                 found = self.ready()
                 if not found:
+                    a = self.data["shared"].get("atlas")
+                    stamp = int(time())
+                    if a and now >= self.next_at and self.pub["settled"] and autonomy.due(a, stamp):
+                        self.service.act(self.world, next(iter(self.data["roster"])), {
+                            "id": f"chapter-{self.data['turn']}", "version": self.data["turn"],
+                            "action": {"type": "open_chapter", "started": stamp},
+                        }, decision="Chronos", architect=True)
+                        self.refresh()
+                        self.next_at = now + self.interval
                     return
                 agent, choices, source = found
-                answer = self.predict(agent, choices) if len(choices) > 1 else None
+                if (whispers.pending(self.data["shared"], agent) and self.worker
+                        and self.worker.is_alive() and monotonic() < self.deadline):
+                    # An intervention can invalidate an in-flight decision. Give
+                    # the old request time to finish before asking the recipient.
+                    return
+                creative = self.provider == "Foundry" and choices[0]["type"] in (*inventions.CREATIVE, "reflect", "compose_site")
+                answer = self.predict(agent, choices) if creative or len(choices) > 1 else None
                 self.pending = (agent, self.data["turn"], choices, answer, source)
             if now < self.next_at:
                 return
             agent, turn, choices, answer, source = self.pending
             if answer is not None and not answer.done() and now < self.deadline:
                 return
-            index = 0
+            action = choices[0]
             source = source or "Rules · required step"
             if answer is not None:
                 selected, self.model = answer.result() if answer.done() else (None, "timed out")
                 if selected is not None:
                     self.timeout = 12
-                    index, source = selected, f"Ollama · {self.model}"
+                    action = selected if isinstance(selected, dict) else choices[selected]
+                    source = f"{self.provider} · {self.model}"
                 else:
                     self.timeout = 20
-                    source = f"Rules · Ollama {self.model}"
+                    source = f"Rules · {self.provider} {self.model}"
             self.pending = None
             self.next_at = now + self.interval
-            action = choices[index]
             try:
                 self.service.act(self.world, agent, {"id": uuid4().hex, "version": turn, "action": action},
                                  decision=source)
             except engine.Refused as exc:
                 # A manual writer won the race, or a draft no longer fits. Never replay a stale choice.
-                self.notes[agent] = f"Couldn't {village.describe(self.pack, self.data['roster'], self.data['shared'], action)}: {exc}"
+                label = village.describe(self.pack, self.data['roster'], self.data['shared'], action, agent)
+                self.notes[agent] = f"Couldn't {label}: {exc}"
             else:
                 self.last = agent
+                if self.pause_on_offer and action["type"] in ("decree", "counter"):
+                    self.paused = True
                 if action.get("op") == "create":
                     self.drafts.pop((agent, action["task"]), None)
             self.refresh()

@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Lock
+from threading import RLock
 
 from . import designs
 
@@ -51,12 +51,16 @@ def _feedback(text, names):
 
 
 class Meshes:
-    def __init__(self, directory, command="auto", *, workers=1, timeout=20, max_bytes=4_000_000):
-        self.directory = Path(directory)
+    def __init__(self, directory=None, command="auto", *, workers=1, timeout=20, max_bytes=4_000_000, blobs=None):
+        self.blobs = blobs
+        # Sculta needs real files. In Azure mode the entire working directory
+        # is disposable; only a verified remote copy can become ready.
+        self.scratch = tempfile.TemporaryDirectory() if blobs else None
+        self.directory = Path(self.scratch.name if blobs else directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.command = discover() if command == "auto" else command
         self.timeout, self.max_bytes = timeout, max_bytes
-        self.lock = Lock()
+        self.lock = RLock()
         self.jobs, self.errors = {}, {}
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mesh")
 
@@ -82,6 +86,21 @@ class Meshes:
         target = self.path(digest)
         if target.is_file():
             return "ready", ""
+        key = f"v1/meshes/{target.name}"
+        if self.blobs:
+            try:
+                stored = self.blobs.read(key, self.max_bytes)
+                if stored:
+                    data, _ = stored
+                    if data[:8] != b"glTF\x02\0\0\0":
+                        return self._fail(digest, "invalid stored mesh")
+                    with tempfile.TemporaryDirectory(dir=self.directory) as scratch:
+                        out = Path(scratch) / target.name
+                        out.write_bytes(data)
+                        os.replace(out, target)
+                    return "ready", ""
+            except OSError:
+                return self._fail(digest, "mesh storage unavailable")
         if not self.command:
             return "unavailable", "Sculta is not installed; the viewer draws the parts instead"
         text, names = designs.to_sculta(design)
@@ -114,6 +133,11 @@ class Meshes:
                 return self._fail(digest, "Sculta finished without writing a mesh")
             if size > self.max_bytes or header[:4] != b"glTF" or int.from_bytes(header[4:8], "little") != 2:
                 return self._fail(digest, "the mesh was not a valid GLB within the size limit")
+            if self.blobs:
+                try:
+                    self.blobs.put(key, out.read_bytes())
+                except OSError:
+                    return self._fail(digest, "mesh storage unavailable")
             os.replace(out, target)
         with self.lock:
             self.errors.pop(digest, None)
@@ -127,7 +151,7 @@ class Meshes:
     def request(self, design):
         """Queue a build in the background; returns the current status."""
         digest = designs.digest(design)
-        if self.path(digest).is_file() or not self.command:
+        if self.path(digest).is_file() or not (self.command or self.blobs):
             return self.status(digest)
         with self.lock:
             job = self.jobs.get(digest)
@@ -137,4 +161,6 @@ class Meshes:
         return "pending"
 
     def close(self):
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.pool.shutdown(wait=bool(self.scratch), cancel_futures=True)
+        if self.scratch:
+            self.scratch.cleanup()

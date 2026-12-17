@@ -7,7 +7,8 @@ starts from a request or a finished step, so when every task is done the village
 
 import math
 
-from . import designs
+from . import (atlas, autonomy, commons, computer, dashboard, designs, expeditions, inventions,
+               landmarks, missions, newsstand, sandbox, social, transfers, whispers, works)
 from .engine import Refused
 
 
@@ -55,8 +56,22 @@ def initial_state(profile):
     return {"location": profile["start"], "energy": MAX_ENERGY, "claim": None, "carrying": None}
 
 
-def initial_shared():
-    return {"tasks": {}, "objects": {}, "messages": [], "next": {"task": 1, "object": 1}}
+def initial_shared(world=None):
+    shared = {"tasks": {}, "objects": {}, "messages": [], "next": {"task": 1, "object": 1}}
+    if world and "atlasSeed" in world:
+        shared["atlas"] = atlas.initial(world)
+        for agent, profile in world["agents"].items():
+            landmarks.arrive(shared["atlas"], agent, profile["start"], 0)
+    return shared
+
+
+def joined(shared, agent, profile, turn):
+    if "atlas" in shared:
+        atlas.join(shared["atlas"], agent, profile)
+        missions.enroll(shared["atlas"], agent, profile)
+        sandbox.enroll(shared["atlas"], agent)
+        landmarks.arrive(shared["atlas"], agent, profile["start"], turn)
+        atlas.tick(shared["atlas"], turn, agent)
 
 
 def requests(profile):
@@ -297,8 +312,80 @@ def _finish(world, roster, shared, states, turn, agent, task, did):
         _announce(world, roster, shared, turn, agent, task)
 
 
-def resolve(world, roster, shared, states, agent, action, turn):
+def resolve(world, roster, shared, states, agent, action, turn, *, architect=False, decision=None, replay=False):
     """Apply one legal move to isolated copies of the shared and agent states."""
+    if "atlas" in shared:
+        expedition = shared["atlas"]
+        origin = expedition["people"][agent]["region"]
+        kind = action.get("type")
+        if architect and world["id"] == missions.WORLD and isinstance(kind, str) and kind in sandbox.CONTROL:
+            return sandbox.control(expedition, action, turn,
+                                   chronos=(replay and kind == "town_watch") or decision == "Chronos")
+        if architect and kind == "start_missions" and world["id"] == missions.WORLD:
+            return missions.start(roster, expedition, action, turn)
+        if (architect and kind == "deliver_news" and world["id"] == missions.WORLD
+                and (replay or decision == "Newsstand")):
+            return newsstand.deliver(expedition, action, turn)
+        if architect and kind == "review_site":
+            return computer.review(expedition, action, turn)
+        if architect and isinstance(kind, str) and kind in autonomy.CONTROL:
+            return autonomy.control(expedition, action, turn)
+        if architect and kind == "edit_explorer":
+            result = dashboard.edit(world, roster, expedition, agent, action, turn)
+            missions.enroll(expedition, agent, roster[agent])
+            return result
+        note = None if architect else whispers.pending(shared, agent)
+        reconsider = kind in ("stay", "revisit_region")
+        if note or reconsider:
+            # Old recordings can contain an idle choice before the library opened.
+            choices, _ = menu(world, roster, shared, agent, states[agent], include_commons=not reconsider)
+            # Private mail isn't in the public event stream. An idle choice
+            # still has to be legal against the explorer's recorded geography.
+            if not choices and (note or replay):
+                choices = whispers.idle_choices(expedition["people"][agent])
+            if not whispers.eligible(choices):
+                note = None
+        move = dict(action)
+        if "thought" in move and not architect and kind != "decree":
+            inventions.validate_text(move.pop("thought"), 140)
+        if reconsider:
+            _require(not architect and action in choices, "No expedition to reconsider")
+            result = whispers.resume(shared, agent, roster[agent]["name"], action, turn)
+        elif not architect and isinstance(kind, str) and kind in inventions.STEPS:
+            result = inventions.resolve(roster, shared, states, agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in commons.STEPS:
+            result = commons.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in missions.STEPS:
+            result = missions.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in newsstand.STEPS:
+            result = newsstand.resolve(roster, expedition, agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in sandbox.STEPS:
+            result = sandbox.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in autonomy.STEPS:
+            result = autonomy.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif not architect and isinstance(kind, str) and kind in computer.STEPS:
+            _require("thought" not in action or kind != "compose_site", "Proofs cannot include public thoughts")
+            result = computer.resolve(roster, expedition, states[agent], agent, move, turn)
+        elif kind in ("transfer", "gift", "keep_savings"):
+            result = transfers.resolve(roster, expedition, states[agent], agent, move, turn, architect=architect)
+        else:
+            result = expeditions.resolve(roster, shared, states, agent, move, turn, architect=architect)
+        if "thought" in action:
+            expedition["people"][agent]["thought"] = {"turn": turn, "text": action["thought"]}
+            result["action"] = action
+        if note and move in choices:
+            note.update(resolved=turn, outcome=result["text"], decision=decision)
+        if not architect:
+            if "town" in expedition:
+                expedition["town"]["clock"] += 1
+                works.travel(expedition, agent, origin, expedition["people"][agent]["region"], result)
+            missions.observe(expedition, agent, move, turn)
+            if kind == "complete_survey":
+                sandbox.renew(expedition, agent, turn)
+            social.record(expedition, agent, move, turn)
+        landmarks.record(expedition, agent, result, turn, origin)
+        return result
+    _require(not architect, "Architect controls require an atlas")
     state = states[agent]
     check(world, roster, shared, agent, state, action)
     kind = action["type"]
@@ -443,8 +530,29 @@ def board(world, roster, shared, author, action):
 
 # ---- policy: purposeful next moves ---------------------------------------------------------
 
-def menu(world, roster, shared, agent, state):
+def menu(world, roster, shared, agent, state, *, include_commons=True):
     """(choices, reason). Choices are concrete legal proposals; a create choice has no design yet."""
+    if "atlas" in shared:
+        # Scheduling priority changes, but historical expedition commands remain legal on replay.
+        expedition = shared["atlas"]
+        on_delivery = expedition.get("town", {}).get("agendas", {}).get(agent, {}).get("claim")
+        options = (sandbox.choices(expedition, agent, state["energy"]) if on_delivery else
+                   inventions.agenda(expedition, roster, agent, state["energy"]))
+        if not options and include_commons:
+            options = (newsstand.choices(expedition, agent)
+                       or sandbox.choices(expedition, agent, state["energy"])
+                       or commons.choices(expedition, agent, state["energy"])
+                       or transfers.choices(expedition, agent, state["energy"])
+                       or missions.choices(expedition, agent, state["energy"])
+                       or autonomy.choices(expedition, agent, state["energy"]))
+        if not options:
+            p = expedition["people"][agent]
+            options = expeditions.choices(expedition, agent, roster[agent], state["energy"])
+            options = commons.apply_lessons(expedition, p, social.prefer(p, missions.prioritize(expedition, p, options)))
+        if not options and include_commons:
+            options = sandbox.review(expedition, agent, state["energy"])
+        waiting = "Between plans" if expedition.get("life") else "Atlas complete · watching for new discoveries"
+        return options, "" if options else waiting
     if state["energy"] == 0:
         return [{"type": "rest"}], ""
     here = state["location"]
@@ -507,8 +615,35 @@ def menu(world, roster, shared, agent, state):
     return [], "Waiting for news"
 
 
-def describe(world, roster, shared, action):
+def describe(world, roster, shared, action, agent=None):
     """Short label for a proposal, for status panels and local model menus."""
+    if "atlas" in shared:
+        expedition = shared["atlas"]
+        if (agent and sandbox.active(expedition) and "energy" in action and action.get("target") in expedition["regions"]):
+            hours, saved = works.duration(expedition, expedition["people"][agent]["region"], action["target"])
+            return (f"{action['type'].replace('_', ' ')} to {expedition['regions'][action['target']]['name']} · "
+                    f"{hours}h ({sum(saved.values())}h saved) · {action['energy']} energy")
+        if action["type"] == "stay":
+            return "stay here and wait for discoveries"
+        if action["type"] == "revisit_region":
+            return "resume fieldwork at " + shared["atlas"]["regions"][action["target"]]["name"]
+        if action["type"] in inventions.STEPS:
+            return inventions.describe(shared["atlas"], action)
+        if action["type"] in commons.STEPS:
+            return commons.describe(shared["atlas"], action)
+        if action["type"] in missions.STEPS:
+            return missions.describe(shared["atlas"], agent, action)
+        if action["type"] in newsstand.STEPS:
+            return newsstand.describe(shared["atlas"], action)
+        if action["type"] in sandbox.STEPS:
+            return sandbox.describe(shared["atlas"], action)
+        if action["type"] in autonomy.STEPS:
+            return autonomy.describe(shared["atlas"], action)
+        if action["type"] in computer.STEPS:
+            return computer.describe(shared["atlas"], action)
+        if action["type"] in ("gift", "keep_savings"):
+            return transfers.describe(shared["atlas"], action)
+        return expeditions.describe(shared["atlas"], action)
     kind = action["type"]
     if kind == "travel":
         return f"walk to {place_name(world, action['target'])}"
@@ -551,7 +686,7 @@ def public(world, roster, joined, shared, states, turn):
             "avatar": profile.get("avatar"), "color": profile.get("color"), "skills": profile["skills"],
             "location": state["location"], "energy": state["energy"], "claim": claim,
             "carrying": state["carrying"], "joined": joined[agent],
-            "next": describe(world, roster, shared, choices[0]) if choices else None,
+            "next": describe(world, roster, shared, choices[0], agent) if choices else None,
             "waiting": None if choices else reason,
         }
     tasks = {}
@@ -586,11 +721,13 @@ def view(world, data, focus=None, pub=None):
     wanted = {n for e in journal for n in e["sources"]} | set(letter["sources"] if letter else ())
     return {
         "world": world["id"], "worldName": world["name"], "turn": data["turn"],
-        "minutes": data["turn"] * world["minutesPerTurn"], "recipient": world["recipient"], "post": world["post"],
+        "minutes": shared.get("atlas", {}).get("town", {}).get("clock", data["turn"]) * world["minutesPerTurn"],
+        "recipient": world["recipient"], "post": world["post"],
         "places": world["places"], "maxEnergy": MAX_ENERGY,
         "needs": {k: {"title": n["title"], "place": n["place"], "function": n["function"]}
                   for k, n in world["needs"].items()},
         **pub,
+        **({"atlas": shared["atlas"], "speed": shared["atlas"]["speed"]} if "atlas" in shared else {}),
         "agent": focus, "name": profile["name"], "role": profile["role"], "goal": profile["goal"],
         "canPublish": "publish" in profile["actions"], "energy": state["energy"], "location": state["location"],
         "site": state.get("site"), "journal": journal,

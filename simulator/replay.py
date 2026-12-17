@@ -1,6 +1,7 @@
 """Adapter from a scoped simulator event log to the read-only player contract."""
 
 from contextlib import closing
+from copy import deepcopy
 import json
 from pathlib import Path
 import sqlite3
@@ -77,8 +78,10 @@ class VillageReplay:
         if self.pack["id"] != world or self.pack.get("format") != "village":
             raise ValueError("unknown recording scope")
         self.total = row[1]
-        if self.total > 512:
+        self.atlas = "atlasSeed" in self.pack
+        if self.total > 512 and not self.atlas:
             raise ValueError("watch supports recordings up to 512 turns")
+        self.checkpoints = {}
         self.agent = agent if agent in self.pack["agents"] else next(iter(self.pack["agents"]))
         rows = db.execute("SELECT turn, agent, request, receipt FROM events WHERE world=? ORDER BY turn", (world,))
         self.events = [(turn, agent, json.loads(req), json.loads(rec)) for turn, agent, req, rec in rows]
@@ -90,10 +93,14 @@ class VillageReplay:
         pack = self.pack
         roster = dict(pack["agents"])
         joined = {a: 0 for a in roster}
-        shared = village.initial_shared()
+        shared = village.initial_shared(pack)
         states = {a: village.initial_state(p) for a, p in roster.items()}
-        journals, moments = {a: [] for a in roster}, {}
-        for number, agent, request, event in self.events:
+        # Atlas expeditions span thousands of turns. During initial verification,
+        # freeze sparse checkpoints; every HTTP reader gets an isolated copy.
+        start = max((n for n in self.checkpoints if n <= turn), default=0)
+        if start:
+            roster, joined, shared, states = deepcopy(self.checkpoints[start])
+        for number, agent, request, event in self.events[start:]:
             if number > turn:
                 break
             action = request["action"]
@@ -102,18 +109,25 @@ class VillageReplay:
                 if agent in roster:
                     raise ValueError(f"recording inconsistent at turn {number}")
                 roster[agent], joined[agent] = action["profile"], number
-                states[agent], journals[agent] = village.initial_state(action["profile"]), []
+                states[agent] = village.initial_state(action["profile"])
+                village.joined(shared, agent, action["profile"], number)
                 outcome = {"text": village.arrival(pack, action["profile"]), "sources": []}
             else:
                 try:
-                    outcome = village.resolve(pack, roster, shared, states, agent, action, number)
+                    outcome = village.resolve(pack, roster, shared, states, agent, action, number,
+                                              architect=request.get("architect", False), replay=True)
                 except (engine.Refused, KeyError) as exc:
                     raise ValueError(f"recording inconsistent at turn {number}") from exc
             if (event["version"] != number or event["agent"] != agent or event["world"] != pack["id"]
                     or event["location"] != states[agent]["location"]
                     or event["text"] != outcome["text"] or event["sources"] != outcome["sources"]):
                 raise ValueError(f"recording inconsistent at turn {number}")
-            journals[agent].append(event)
+            if self.atlas and number % 100 == 0 and number not in self.checkpoints:
+                self.checkpoints[number] = deepcopy((roster, joined, shared, states))
+        journals, moments = {a: [] for a in roster}, {}
+        for number, agent, _, event in self.events[:turn]:
+            if not event.get("architect"):
+                journals[agent].append(event)
             moments[number] = event
         data = {"turn": turn, "roster": roster, "joined": joined, "shared": shared, "states": states,
                 "journals": journals, "moments": moments, "latest": moments.get(turn)}
