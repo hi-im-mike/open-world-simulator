@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "millbrook-crossing-edge",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "routes": [
+    { "pattern": "atlas.mikegulik.com/minecraft/*", "zone_name": "mikegulik.com" },
+    { "pattern": "crossing-sync.mikegulik.com/minecraft/sync", "zone_name": "mikegulik.com" },
+    { "pattern": "crossing-sync.mikegulik.com/minecraft/decide", "zone_name": "mikegulik.com" }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "secrets": {
+    "required": ["CROSSING_SYNC_SECRET", "CROSSING_HOSTED", "CROSSING_MODEL"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "CROSSING", "class_name": "Crossing" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Crossing"] }],
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}

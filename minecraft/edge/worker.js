@@ -1,10 +1,12 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { InvalidFeed, publicFeed } from "./feed.js";
+import { decide, observation } from "./decide.js";
 export { Crossing } from "./crossing.js";
 
 const PUBLIC = "https://atlas.mikegulik.com";
 const OWNER = "https://world.mikegulik.com";
 const SYNC = "https://crossing-sync.mikegulik.com/minecraft/sync";
+const DECIDE = "https://crossing-sync.mikegulik.com/minecraft/decide";
 const FEED = "/minecraft/feed";
 const ASSETS = new Set(["/minecraft/", "/minecraft/index.html", "/minecraft/app.js", "/minecraft/styles.css"]);
 const ACTIONS = new Set(["pause", "resume", "reassign", "model-off"]);
@@ -88,6 +90,15 @@ async function feed(env, ctx, owner) {
 
 async function route(request, env, ctx) {
   const { origin, pathname, href } = new URL(request.url);
+  if (href === DECIDE) {
+    if (request.method !== "POST") throw new RequestError(405);
+    const config = JSON.parse(env.CROSSING_HOSTED || "{}");
+    if (!/^[\w-]{43}$/.test(config?.token) || !await isPlugin(request, config.token)
+        || await isPlugin(request, env.CROSSING_SYNC_SECRET)) throw new RequestError(403);
+    const obs = await readJSON(request, 8192);
+    if (!observation(obs, config.world)) throw new RequestError(400);
+    return decide(obs, config, env.CROSSING_MODEL, world(env), readJSON);
+  }
   if (href === SYNC) {
     if (request.method !== "POST") throw new RequestError(405);
     if (!await isPlugin(request, env.CROSSING_SYNC_SECRET)) throw new RequestError(403);
