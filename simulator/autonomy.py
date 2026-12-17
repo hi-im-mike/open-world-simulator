@@ -136,7 +136,7 @@ def capabilities(a, agent):
                 available.append("lend")
             if config["invention"]:
                 available.append("admission")
-    if a.get("town", {}).get("settings", {}).get("sandbox"):
+    if a.get("town", {}).get("settings", {}).get("sandbox") and "depots" not in a["town"]:
         # A new title alone isn't a new plan. Rotate one recently used capability.
         goals = p["mind"]["goals"]
         if goals:
@@ -146,6 +146,24 @@ def capabilities(a, agent):
             if "admission" in available and not {"gather", "teach"}.intersection(available):
                 available.remove("admission")
     return available
+
+
+def outcome(plan):
+    """The concrete commitment, not its title, step order or incidental preparation."""
+    steps = plan["steps"]
+    primary = next(k for k in ("lend", "hire", "admission", "supply", "petition", "teach", "gather",
+                               "study", "rest") if k in steps)
+    return primary, plan.get("partner") if primary in PAIRED else None
+
+
+def recent_outcomes(a, agent):
+    if "depots" not in a.get("town", {}) or not a["town"]["settings"]["sandbox"]:
+        return []
+    # Keep at least one viable option even when only study and rest remain.
+    partners = peers(a, agent)
+    possible = sum(len(partners) if k in PAIRED else 1 for k in capabilities(a, agent))
+    count = min(6, possible - 1)
+    return [outcome(g) for g in a["people"][agent]["mind"]["goals"][-count:]]
 
 
 def brief(a, agent):
@@ -172,11 +190,19 @@ def default_plan(a, agent):
         steps.insert(0, "gather" if "gather" in options else "teach")
     partners = peers(a, agent)
     partner = min(partners, key=lambda k: (a["people"][k]["gold"], k)) if partners else agent
+    recent = recent_outcomes(a, agent)
+    if recent:
+        # A rejected model draft must still have a valid, non-repeating rules option.
+        alternatives = [steps] + [[k] for k in options if k != "admission"] + [["gather", "admission"]]
+        steps, partner = next((candidate, other) for candidate in alternatives
+                              if all(k in options for k in candidate)
+                              for other in [partner, *partners]
+                              if outcome({"steps": candidate, "partner": other}) not in recent)
     return {"title": " & ".join(s.title() for s in steps), "purpose": CAPABILITIES[steps[0]].capitalize() + ".",
             "steps": steps, "partner": partner}
 
 
-def validate_plan(plan, options, partners):
+def validate_plan(plan, options, partners, recent=()):
     if not isinstance(plan, dict) or set(plan) != {"title", "purpose", "steps", "partner"}:
         raise Refused("Invalid goal fields")
     inventions.validate_text(plan["title"], 60)
@@ -186,6 +212,8 @@ def validate_plan(plan, options, partners):
             or len(set(steps)) != len(steps) or plan["partner"] not in partners
             or ("admission" in steps and not {"teach", "gather"}.intersection(steps))):
         raise Refused("Choose distinct available capabilities and a valid partner")
+    if outcome(plan) in recent:
+        raise Refused("Choose a different outcome or partner")
     return plan
 
 
@@ -392,7 +420,7 @@ def resolve(roster, a, state, agent, action, turn):
         text = "Rested on the way to town."
     elif kind == "reflect":
         plan = default_plan(a, agent) if draft is None else draft
-        plan = validate_plan(plan, capabilities(a, agent), peers(a, agent) or [agent])
+        plan = validate_plan(plan, capabilities(a, agent), peers(a, agent) or [agent], recent_outcomes(a, agent))
         goal = {**plan, "id": turn, "chapter": a["life"]["number"], "progress": 0, "results": [],
                 "wage": a.get("wage", 4), "status": "working"}
         if a.get("town", {}).get("settings", {}).get("sandbox"):

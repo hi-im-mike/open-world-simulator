@@ -44,6 +44,14 @@ def duration(a, origin, dest):
     return left, savings
 
 
+def trim_traffic(town):
+    """Keep the current watch and seven prior watches for new construction."""
+    for edge, counts in list(town["recentTraffic"].items()):
+        counts[:] = [row for row in counts if town["watch"] - row[0] < 8]
+        if not counts:
+            del town["recentTraffic"][edge]
+
+
 def travel(a, agent, origin, dest, receipt):
     """Charge the clock at arrival. Elapsed time drives deadlines and construction."""
     if not enabled(a):
@@ -62,9 +70,16 @@ def travel(a, agent, origin, dest, receipt):
         savings = {}
     else:
         agenda["place"] = "arrival"
+        if dest == "home" and agenda.pop("chain", None) == town["watch"]:
+            agenda.update(wake=town["watch"] + 1, wait="Service complete; watching for new needs")
         hours, savings = duration(a, origin, dest)
         edge = ":".join(sorted((origin, dest)))
         town["traffic"][edge] = town["traffic"].get(edge, 0) + 1
+        if "recentTraffic" in town:
+            counts = town["recentTraffic"].setdefault(edge, [])
+            if not counts or counts[-1][0] != town["watch"]:
+                counts.append([town["watch"], 0])
+            counts[-1][1] += 1
     town["clock"] += hours * 2 - 1  # the normal action already counted half an hour
     saved = sum(savings.values())
     for plan in built(a):
@@ -97,6 +112,9 @@ def proposals(a, roster, agent):
     if a["people"][agent]["mission"]["interests"][0] == "festival":
         focus = "company"
     options = []
+    traffic = t["traffic"]
+    if "recentTraffic" in t:
+        traffic = {edge: sum(count for _, count in rows) for edge, rows in t["recentTraffic"].items()}
 
     def offer(kind, place, reason, weight, target=None):
         if (place, kind) in built_here or WOOD[kind] > stock - 2:
@@ -128,7 +146,7 @@ def proposals(a, roster, agent):
                 if kind != "shelter" and not any(p["region"] == key and p["kind"] in TIERS
                                                   and p["uses"] >= 2 for p in built(a)):
                     continue
-            if kind == "lighthouse" and not any(key in e.split(":") for e in t["traffic"]):
+            if kind == "lighthouse" and not any(key in e.split(":") for e in traffic):
                 continue
             if kind == "mill" and "pine" not in r["deposits"]:
                 continue
@@ -136,7 +154,7 @@ def proposals(a, roster, agent):
             count = sum(f["scores"][need] < 60 for f in local)
             if count:
                 offer(kind, key, f"{count} local {need} needs below 60", count * 2 + 2)
-    for edge, trips in sorted(t["traffic"].items()):
+    for edge, trips in sorted(traffic.items()):
         if trips < 3:
             continue
         x, y = edge.split(":")
@@ -146,7 +164,8 @@ def proposals(a, roster, agent):
             kind = "ferry"
         else:
             kind = "road"
-        offer(kind, x, f"{trips} recorded crossings", min(trips, 7), y)
+        reason = f"{trips} crossings in the last 8 watches" if "recentTraffic" in t else f"{trips} recorded crossings"
+        offer(kind, x, reason, min(trips, 7), y)
     return [o for _, o in sorted(options, key=lambda item: -item[0])[:3]]
 
 

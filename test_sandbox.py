@@ -147,6 +147,117 @@ class SandboxTests(TestCase):
             self.assertNotIn("watchIn", spectator_frame(live.read()))
             self.assertNotIn("watchIn", spectator_frame(self.s.frame(WORLD)))
 
+    def organize(self):
+        self.a["life"] = {"number": 1}
+        self.t["requests"].clear()
+        for f in self.t["folk"].values():
+            f["scores"] = dict.fromkeys(townsfolk.NEEDS, 100)
+        choice = {"type": "organize_supply"}
+        sandbox.resolve(self.roster, self.a, {"energy": 5}, "mei", choice, 4)
+        with self.assertRaises(Refused):
+            sandbox.resolve(self.roster, self.a, {"energy": 5}, "mei", choice, 5)
+
+    def test_two_deficits_unlock_finite_stock_and_forecasts_cannot_spend_it(self):
+        a, t = self.a, self.t
+        self.organize()
+        pine = a["regions"]["home"]["deposits"]["pine"]
+        pine["stock"] = 12
+        t["watch"] = 16
+        t["history"] = [dict(region="home", need=need, finished=w)
+                        for need in ("food", "warmth") for w in (0, 15)]
+        townsfolk.provision(a)
+        self.assertFalse(t["depots"])  # watch zero is no longer evidence
+        t["history"].extend(dict(region="home", need=need, finished=16) for need in ("food", "warmth"))
+        townsfolk.provision(a)
+        self.assertEqual((pine["stock"], t["meals"]), (6, 6))
+        self.assertEqual([d["stock"] for d in t["depots"]], [2, 2])
+        for name in ("Dev", "Iris"):
+            t["folk"][name]["scores"]["food"] = 50
+        before = deepcopy(a)
+        self.assertEqual(townsfolk.anticipate(a), 0)
+        self.assertEqual(a, before)
+        t["requests"].append({"person": "Iris", "need": "food"})
+        townsfolk.distribute(t)
+        self.assertEqual(t["folk"]["Iris"]["scores"]["food"], 50)
+        self.assertEqual(t["folk"]["Dev"]["scores"]["food"], 82)
+        self.assertEqual(t["depots"][0]["stock"], 1)
+        self.assertEqual(t["stats"]["served"], 0)
+        t["settings"]["routes"] = False
+        before = deepcopy(a)
+        townsfolk.provision(a)
+        townsfolk.distribute(t)
+        self.assertEqual(a, before)
+
+    def test_quiet_watch_skips_empty_steward_trip(self):
+        self.organize()
+        for p in self.a["people"].values():
+            p["completed"] = list(self.a["regions"])
+        townsfolk.advance(self.a)
+        self.assertFalse(self.t["requests"])
+        self.assertFalse(sandbox.review(self.a, sorted(self.a["people"])[1], 5))
+
+    def test_chain_adjacent_job_with_local_stock_without_returning_home(self):
+        a, t = self.a, self.t
+        self.organize()
+        for r in a["regions"].values():
+            r["discovered"] = 1
+        here, dest = next((x, y) for x, y in a["routes"] if "home" not in (x, y))
+        a["people"]["mei"].update(region=here, completed=list(a["regions"]))
+        t["folk"]["Bea"]["home"] = here
+        t["folk"]["Dev"]["home"] = dest
+        t["folk"]["Bea"]["scores"]["company"] = t["folk"]["Dev"]["scores"]["food"] = 30
+        townsfolk.post(t)
+        t["depots"].append({"region": dest, "need": "food", "stock": 1})
+        state = {"energy": 5}
+        for turn in range(5, 20):
+            options = sandbox.choices(a, "mei", state["energy"])
+            choice = options[0]
+            if turn == 5:
+                choice = next(o for o in options if o.get("id") == t["requests"][0]["id"])
+            sandbox.resolve(self.roster, a, state, "mei", choice, turn)
+            self.assertNotEqual(a["people"]["mei"]["region"], "home")
+            if not t["requests"]:
+                break
+        self.assertEqual((t["stats"]["served"], t["chained"], t["depots"][0]["stock"]), (2, 1, 0))
+
+    def test_season_rating_only_credits_watches_that_needed_the_delivery(self):
+        self.organize()
+        t = self.t
+        t["history"] = [dict(person="Dev", need="food", gain=gain, observed=0,
+                             prevented=0, posted=0, finished=0, due=0) for gain in (40, 65)]
+        for i, score in enumerate((95, 90, 85, 80)):
+            t["watch"] = i + 1
+            t["folk"]["Dev"]["scores"]["food"] = score
+            self.assertIsNone(townsfolk.service(t)["stars"])
+            townsfolk.follow_up(t)
+        self.assertEqual([r["rating"] for r in t["history"]], [2, 5])
+        self.assertEqual(townsfolk.service(t)["stars"], 3.5)
+
+    def test_different_title_and_order_do_not_change_venue_outcome(self):
+        self.organize()
+        plan = dict(title="First", purpose="Open a paid venue.", steps=["gather", "admission"], partner="mei")
+        options, partners = ["study", "gather", "admission"], ["mei", "norm"]
+        recent = [autonomy.outcome(plan)]
+        copy = dict(plan, title="New", steps=["study", "admission", "gather"])
+        with self.assertRaises(Refused):
+            autonomy.validate_plan(copy, options, partners, recent)
+        autonomy.validate_plan(dict(copy, partner="norm"), options, partners, recent)
+        autonomy.validate_plan(dict(copy, steps=["study"]), options, partners, recent)
+
+    def test_traffic_expires_without_rewriting_lifetime_usage(self):
+        a, t = self.a, self.t
+        self.organize()
+        a["turn"] = 90
+        t["traffic"]["home:r7"] = 99
+        self.assertFalse(works.proposals(a, self.roster, "mei"))
+        for _ in range(3):
+            works.travel(a, "mei", "home", "r7", {"text": ""})
+        self.assertIn("last 8 watches", works.proposals(a, self.roster, "mei")[0]["reason"])
+        t["watch"] += 8
+        works.trim_traffic(t)
+        self.assertFalse(works.proposals(a, self.roster, "mei"))
+        self.assertEqual(t["traffic"]["home:r7"], 102)
+
     def test_real_cost_route_revalidation_and_storm(self):
         a = self.a
         for r in a["regions"].values():
@@ -215,6 +326,7 @@ class SandboxTests(TestCase):
         self.assertGreater(types["choose_route"], 0)
         self.assertGreater(types["test_trial"], 0)
         self.assertGreater(types["reflect"], 15)
+        self.assertEqual(types["organize_supply"], 1)
         self.assertEqual(types["open_chapter"], 0)
         self.assertFalse(autonomy.due(a, 99999999))
         self.assertLessEqual(len(t["history"]), 96)

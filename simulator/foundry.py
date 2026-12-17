@@ -21,8 +21,9 @@ def creative_task(kind):
              "modules": {"type": "array", "items": {"type": "string", "enum": inventions.MODULES}}},
         )
     return (
-        "Write an in-world supply page for this design. Give the headline (64 characters max) "
-        "and a persuasive message to other explorers (body, 200 max). Ask only for the stated materials.",
+        "Write a tiny supply notice. Headline: 3 to 5 short words (under 48 characters). "
+        "Body: one sentence under 120 characters asking for just the stated materials and quantity. "
+        "Do not repeat the project description.",
         {"headline": string, "body": string},
     )
 
@@ -123,17 +124,23 @@ class Foundry:
             if self.meter and isinstance(reply, dict):
                 self.meter.reconcile(reservation, reply.get("usage"))
             answer = reply["choices"][0]
+            if kind == "publish_project" and answer["finish_reason"] != "stop":
+                return None, "notice incomplete"
             if answer["finish_reason"] == "stop":
                 result = json.loads(answer["message"]["content"], object_pairs_hook=unique_fields)
                 extra = {}
                 if isinstance(result, dict) and "thought" in fields and "thought" in result:
                     extra["thought"] = inventions.validate_text(result.pop("thought"), 140)
                 if reflecting:
-                    draft = autonomy.validate_plan(result, view["capabilities"], view["partners"])
+                    draft = autonomy.validate_plan(result, view["capabilities"], view["partners"], view.get("recent", ()))
                     return {**choices[0], **extra, "draft": draft}, self.deployment
                 if kind == "compose_site":
                     return {**choices[0], "draft": computer.publish.validate(result)}, self.deployment
                 if creative:
+                    if kind == "publish_project" and isinstance(result, dict):
+                        for key, limit in (("headline", 64), ("body", 200)):
+                            if isinstance(result.get(key), str) and len(result[key]) > limit:
+                                return None, f"notice {key} too long"
                     draft = inventions.validate_draft(kind, result)
                     return {**choices[0], **extra, "draft": draft}, self.deployment
                 if isinstance(result, dict) and result.keys() == {"choice"}:

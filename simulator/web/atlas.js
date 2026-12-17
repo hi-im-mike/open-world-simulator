@@ -497,7 +497,7 @@ const host = $("#scene");
 function drawMap() {
   if (!scene || !frame) return;
   try {
-    scene.update(frame, region, following ? selected : null, live);
+    scene.update(frame, region, following ? selected : null);
   } catch (error) {
     if (flat) throw error;
     fallback(error);
@@ -1627,7 +1627,18 @@ function renderTown() {
     bar.setAttribute("aria-label", key);
     needs.append(group("summary", group("line", el("strong", key), el("small", value)), bar));
   }
-  root.append(needs, note(`Median wait: ${t.service.wait ?? "—"} ${t.service.wait === 1 ? "watch" : "watches"} · ${t.service.stars ?? "—"}/5 after follow-up. ${deliverySample(s.served)}`));
+  root.append(needs, note(`Median wait: ${t.service.wait ?? "—"} ${t.service.wait === 1 ? "watch" : "watches"}. ${deliverySample(s.served)}`));
+  if (t.depots) {
+    root.append(note(`Season ratings: ${t.service.stars == null ? "Awaiting results" : `${t.service.stars}/5`} · ${t.service.rated} rated · ${t.service.pending} pending. One star plus one per watch of shortage prevented across four watches, less any late watches.`));
+    root.append(el("h3", "Standing supply routes"), note(`${t.chained} nearby jobs claimed before returning home.`));
+    const routes = group("analytics-grid");
+    for (const d of t.depots) {
+      routes.append(metric(`${place(d.region)} · ${d.need === "food" ? "Food exchange" : "Heating depot"}`,
+        `${d.uses} local uses · +${d.gain} ${d.need}`,
+        `Opened after ${d.demand} deliveries · ${d.shipped} units shipped · ${d.stock} in stock`));
+    }
+    root.append(t.depots.length ? routes : note("No recurring food or heating shortages have qualified yet."));
+  } else root.append(note(`After follow-up: ${t.service.stars ?? "—"}/5.`));
   if (t.seasons.length) root.append(note(`Past seasons · on time / due: ${t.seasons.slice(-4).map(r => `${r.onTime}/${r.due}`).join(" · ")}`));
   for (const [key, app] of Object.entries(t.apps)) {
     root.append(button(`${app.title} →`, () => openDashboard(key), "secondary"));
@@ -1671,7 +1682,7 @@ function renderBoard(root, t) {
         note(`${r.lead ? name(r.lead) : "Unclaimed"}${r.helper ? ` + ${name(r.helper)}` : ""} · due watch ${r.due}`));
       if (r.supply) card.append(note(`${r.delivered}/${r.quantity} ${r.supply} delivered`));
       if (r.destination) card.append(note(`To ${place(r.destination)}`));
-      if (done) card.append(el("small", `+${r.gain} ${r.need} · ${r.rating ? `${r.rating}/5` : "Awaiting follow-up"}`));
+      if (done) card.append(el("small", `+${r.gain} ${r.need} · ${r.rating ? `${r.rating}/5` : "Awaiting follow-up"}${r.observed == null ? "" : ` · Shortage prevented in ${r.prevented} of ${r.observed} watches observed`}`));
       list.append(card);
     }
     if (!list.childElementCount) list.append(note("No matching requests."));
@@ -1914,7 +1925,7 @@ function playback(paused) {
 function watchStatus(next) {
   if (!live || next.paused || !next.settled || !Number.isFinite(next.watchIn)) return;
   const seconds = String(next.watchIn % 60).padStart(2, "0");
-  $("#state").textContent = `Next watch ${Math.floor(next.watchIn / 60)}:${seconds}`;
+  $("#state").textContent = `Idle · Next watch ${Math.floor(next.watchIn / 60)}:${seconds}`;
 }
 
 function draw(next, playing, speed) {
@@ -1930,7 +1941,7 @@ function draw(next, playing, speed) {
   if (following) region = atlas.people[selected].region;
   status.hidden = true;
   $("#town-tab").hidden = !frame.town;
-  $("#state").textContent = !live ? "Replay" : frame.paused ? "Paused" : frame.settled ? (frame.town?.active ? "Between needs" : "Settled") : "Live";
+  $("#state").textContent = !live ? "Replay" : frame.paused ? "Paused" : frame.settled ? (frame.town?.active ? "Idle" : "Settled") : "Live";
   $("#state").classList.toggle("still", !live || frame.paused || frame.settled);
   watchStatus(next);
   $("#turn").textContent = number(frame.turn);

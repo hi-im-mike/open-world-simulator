@@ -410,6 +410,11 @@ class VillageLive:
                 available = autonomy.capabilities(a, agent)
                 planning = {"capabilities": available, "partners": autonomy.peers(a, agent) or [agent]}
                 task += autonomy.brief(a, agent)
+                if recent := autonomy.recent_outcomes(a, agent):
+                    planning["recent"] = recent
+                    task += (f" Do not repeat these outcome/partner pairs: {recent}. Outcome is the first "
+                             "applicable effect in priority order: lend, hire, admission, supply, petition, "
+                             "teach, gather, study, rest. Petition, study and rest are solo.")
                 task += " Capabilities: " + "; ".join(f"{key}: {autonomy.CAPABILITIES[key]}" for key in available)
             note = whispers.pending(self.data["shared"], agent)
             private = {"inspiration": whispers.context(note)} if note and whispers.eligible(choices) else {}

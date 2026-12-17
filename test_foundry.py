@@ -62,6 +62,23 @@ class FoundryTests(unittest.TestCase):
             self.reply(content)
             self.assertEqual(self.model(self.view, self.choices), (None, "invalid reply"))
 
+    def test_supply_notice_diagnostics_keep_copy_private_and_retain_limits(self):
+        view = {**self.view, "labels": ["Publish notice"]}
+        choices = [{"type": "publish_project", "project": 3}]
+        draft = {"headline": "Pine for the hall", "body": "Please send two pine."}
+        self.reply(json.dumps(draft))
+        self.assertEqual(self.model(view, choices)[0]["draft"], draft)
+        for field, limit in (("body", 200), ("headline", 64)):
+            self.reply(json.dumps({**draft, field: "x" * (limit + 1)}))
+            self.assertEqual(self.model(view, choices), (None, f"notice {field} too long"))
+
+    def test_repeated_outcome_falls_back_before_commit(self):
+        view = {**self.view, "labels": ["Plan"], "capabilities": ["teach", "admission"],
+                "partners": ["mei"], "recent": [("admission", "mei")]}
+        self.reply(json.dumps({"title": "Another title", "purpose": "Teach a workshop.",
+                               "steps": ["teach", "admission"], "partner": "mei"}))
+        self.assertEqual(self.model(view, [{"type": "reflect"}]), (None, "invalid reply"))
+
     def test_throttled_or_failed_calls_back_off(self):
         self.response.status = 429
         self.assertEqual(self.model(self.view, self.choices), (None, "HTTP 429"))

@@ -1,5 +1,6 @@
 """Millbrook households, seasons and service outages. Only recorded events advance time."""
 
+from collections import Counter
 from copy import deepcopy
 from statistics import median
 
@@ -71,7 +72,63 @@ def post(town, *, forecast=None):
                 row.update(region=damage["region"], asset=damage["asset"])
 
 
-def anticipate(a):
+def provision(a):
+    """Stock regional depots on surveyed routes. Keep reserves for manual jobs."""
+    t = a["town"]
+    if "depots" not in t or not t["settings"]["routes"] or not t["settings"]["needs"]:
+        return
+    # Recompute connectivity after outages. A cut-off depot can still use its stock.
+    connected = {"home"}
+    pending = ["home"]
+    while pending:
+        here = pending.pop()
+        for left, right in a["routes"]:
+            if here not in (left, right):
+                continue
+            other = right if here == left else left
+            if other not in connected and a["regions"][other]["discovered"] is not None:
+                connected.add(other)
+                pending.append(other)
+    pine = a["regions"]["home"]["deposits"]["pine"]
+    demand = Counter((r["region"], r["need"]) for r in t["history"]
+                     if r["finished"] > t["watch"] - 4 * SEASON and r["need"] in ("food", "warmth"))
+    existing = {(d["region"], d["need"]) for d in t["depots"]}
+    for (region, need), count in demand.most_common():
+        if (count < 2 or region not in connected or (region, need) in existing or pine["stock"] < 6
+                or not a.get("policy", {}).get("invention", True)
+                or not any(f["home"] == region for f in t["folk"].values())):
+            continue
+        pine["stock"] -= 2
+        t["depots"].append({"region": region, "need": need, "opened": t["watch"], "demand": count,
+                            "stock": 0, "shipped": 0, "uses": 0, "gain": 0})
+    for d in t["depots"]:
+        if d["region"] not in connected:
+            continue
+        store, key = (t, "meals") if d["need"] == "food" else (pine, "stock")
+        count = min(2, 3 - d["stock"], max(0, store[key] - 2))
+        store[key] -= count
+        d["stock"] += count
+        d["shipped"] += count
+    atlas.price(a, "pine")
+
+
+def distribute(t):
+    """Cover at most two households per line per watch; never fulfill an open claim."""
+    if not t["settings"]["needs"] or not t["settings"]["routes"]:
+        return
+    busy = {(r["person"], r["need"]) for r in t["requests"]}
+    for d in t.get("depots", []):
+        need = d["need"]
+        local = [f["scores"] for name, f in t["folk"].items()
+                 if f["home"] == d["region"] and f["scores"][need] < 60 and (name, need) not in busy]
+        for scores in sorted(local, key=lambda s: s[need])[:min(2, d["stock"])]:
+            d["stock"] -= 1
+            d["uses"] += 1
+            scores[need] += 32
+            d["gain"] += 32
+
+
+def forecast_needs(a):
     """Review one season of consumption, allowing for existing buildings and their capacity.
 
     No foreknowledge of storms, speculative rewards or updates to real ratings/stock.
@@ -79,17 +136,27 @@ def anticipate(a):
     """
     town = a["town"]
     projection = {"town": deepcopy(town), "inventions": deepcopy(works.built(a))}
+    if "depots" in town:
+        projection.update(regions=deepcopy(a["regions"]), materials=deepcopy(a["materials"]),
+                          routes=a["routes"], policy=a.get("policy", {}))
     future = projection["town"]
     forecast = {}
     for _ in range(SEASON):
         future["watch"] += 1
+        if "depots" in future:
+            replenish(projection)
         consume(projection)
         post(future)
         for row in future["requests"]:
             key = row["person"], row["need"]
             if town["folk"][key[0]]["scores"][key[1]] <= 60 and len(forecast) < 3:
                 forecast.setdefault(key, future["watch"])
-    post(town, forecast=forecast)
+    return forecast
+
+
+def anticipate(a):
+    forecast = forecast_needs(a)
+    post(a["town"], forecast=forecast)
     return len(forecast)
 
 
@@ -139,6 +206,37 @@ def consume(a):
         for need, loss in decay.items():
             f["scores"][need] = max(0, f["scores"][need] - loss - int(f["preference"] == need))
     works.household_use(a)
+    distribute(town)
+
+
+def replenish(a):
+    town = a["town"]
+    season = atlas.SEASONS[(town["watch"] // SEASON) % 4]
+    town["meals"] = min(16, town["meals"] + (4 if season in ("Summer", "Autumn") else 2))
+    for r in a["regions"].values():
+        if pine := r["deposits"].get("pine"):
+            pine["stock"] = min(pine["capacity"], pine["stock"] + (4 if r.get("mill") else 2))
+    atlas.price(a, "pine")
+    provision(a)
+
+
+def follow_up(town):
+    """Compare with the same observed consumption and services minus this delivery."""
+    for row in town["history"]:
+        if "rating" in row:
+            continue
+        score = town["folk"][row["person"]]["scores"][row["need"]]
+        late = max(0, row["finished"] - row["due"])
+        if "prevented" not in row:  # deliveries recorded under the original rules
+            row["rating"] = max(1, 5 - min(3, late) - int(score < 65))
+            continue
+        if any(r["person"] == row["person"] and r["need"] == row["need"] for r in town["requests"]):
+            row["recurred"] = True
+        if not row.get("recurred") and score - row["gain"] < 45 <= score:
+            row["prevented"] += 1
+        row["observed"] += 1
+        if row["observed"] == SEASON:
+            row["rating"] = max(1, 1 + row["prevented"] - late)
 
 
 def advance(a):
@@ -151,11 +249,9 @@ def advance(a):
     season = atlas.SEASONS[(now // SEASON) % 4]
     a["season"] = season
     a["weather"] = atlas.WEATHER[atlas.number(a["seed"], now) % 4]
-    town["meals"] = min(16, town["meals"] + (4 if season in ("Summer", "Autumn") else 2))
-    for r in a["regions"].values():
-        if pine := r["deposits"].get("pine"):
-            pine["stock"] = min(pine["capacity"], pine["stock"] + (4 if r.get("mill") else 2))
-    atlas.price(a, "pine")
+    if "depots" in town:
+        works.trim_traffic(town)
+    replenish(a)
     for row in town["requests"] + town["history"]:
         if row["due"] == now - 1:
             town["due"] += 1
@@ -178,11 +274,10 @@ def advance(a):
         town["storm"] = True
         damage = storm(a)
     post(town)
-    # Judge the outcome after the next period's consumption and weather.
-    for row in town["history"]:
-        if "rating" not in row:
-            sustained = town["folk"][row["person"]]["scores"][row["need"]] >= 65
-            row["rating"] = max(1, 5 - min(3, max(0, row["finished"] - row["due"])) - int(not sustained))
+    follow_up(town)
+    # Do not give the steward another empty errand on a quiet watch.
+    if "depots" in town and not town["requests"] and not forecast_needs(a):
+        town["reviewed"] = now
     town["trend"].append(wellbeing(town)["score"])
     del town["trend"][:-16]
     return damage
@@ -190,7 +285,9 @@ def advance(a):
 
 def service(town):
     rows = town["history"]
-    ratings = [r["rating"] for r in rows if "rating" in r]
+    cohort = [r for r in rows if "prevented" in r] if "depots" in town else rows
+    ratings = [r["rating"] for r in cohort if "rating" in r]
     return {"wait": median([r["finished"] - r["posted"] for r in rows]) if rows else None,
+            "rated": len(ratings), "pending": len(cohort) - len(ratings),
             "stars": round(sum(ratings) / len(ratings), 1) if ratings else None,
             "late": sum(r["due"] < town["watch"] for r in town["requests"])}

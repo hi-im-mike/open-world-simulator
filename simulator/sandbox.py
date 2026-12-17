@@ -7,7 +7,7 @@ from .engine import Refused
 
 
 CONTROL = {"start_sandbox", "town_watch", "set_town", "publish_app"}
-STEPS = {"review_needs", "claim_request", "pass_board", "choose_route", "travel_delivery", "rest_delivery",
+STEPS = {"organize_supply", "review_needs", "claim_request", "pass_board", "choose_route", "travel_delivery", "rest_delivery",
          "gather_supply", "recover_load", "deliver_supply", "serve_neighbor", "release_claim", "help_repair"}
 FIT = {"trail": "travel", "market": "food", "festival": "company", "shelter": "warmth", "stock": "repairs"}
 
@@ -133,9 +133,15 @@ def request(town, key):
     return next((r for r in town["requests"] if r["id"] == key), None)
 
 
+def local_store(a, row):
+    if a["town"]["settings"]["routes"]:
+        return next((d for d in a["town"].get("depots", []) if d["region"] == row["region"]
+                     and d["need"] == row["need"] and d["stock"] >= row["quantity"] - row["delivered"]), None)
+
+
 def stops(a, row, here):
     pickup = row["supply"] and row["delivered"] < row["quantity"] and not row["cargo"]
-    result = ["home"] if pickup and here != "home" else []
+    result = ["home"] if pickup and here != "home" and not local_store(a, row) else []
     if "depot" in row:
         result.append(row["depot"])
     target = row["region"]
@@ -153,8 +159,10 @@ def dispatch(a, row, here, energy):
     key = {"id": row["id"]}
     if not energy:
         return [{"type": "rest_delivery", **key}]
-    if row["supply"] and not row["cargo"] and row["delivered"] < row["quantity"] and here == "home":
-        if stock(a, row["supply"]) < row["quantity"] - row["delivered"]:
+    depot = local_store(a, row)
+    if (row["supply"] and not row["cargo"] and row["delivered"] < row["quantity"]
+            and here == (row["region"] if depot else "home")):
+        if not depot and stock(a, row["supply"]) < row["quantity"] - row["delivered"]:
             return [{"type": "release_claim", **key}]
         return [{"type": "gather_supply", **key}]
     via = stops(a, row, here)
@@ -204,13 +212,17 @@ def dashboard(a, *, owner):
             "damage": [{k: d[k] for k in ("asset", "region", "watch")} for d in t["damage"]],
             "agendas": {k: {field: ag[field] for field in ("wait", "wake", "renew", "served", "hours", "saved")
                             if field in ag} for k, ag in t["agendas"].items()}}
+    if "depots" in t:
+        view["depots"] = [{k: d[k] for k in ("region", "need", "opened", "demand", "stock", "shipped", "uses", "gain")}
+                          for d in t["depots"]]
+        view["chained"] = t["chained"]
     if owner:
         view["settings"] = t["settings"]
     if "board" in apps:
         for key in ("requests", "history"):
             view[key] = [{k: r[k] for k in ("id", "need", "supply", "quantity", "urgent", "region", "person",
                           "lead", "helper", "delivered", "posted", "due", "rating", "finished", "gain", "asset",
-                          "attempts", "destination") if k in r} for r in t[key][-40:]]
+                          "attempts", "destination", "prevented", "observed") if k in r} for r in t[key][-40:]]
     if "routes" in apps:
         view["network"] = [[x, y, cost, works.duration(a, x, y)[0]] for x, y, cost in graph(a)]
     return view
@@ -255,6 +267,13 @@ def choices(a, agent, energy):
         return []
     if p["region"] != "home" and p["region"] not in p["completed"]:
         return []
+    # This recorded action is the rules boundary. Old journals still resolve
+    # their original reviews, traffic, plans and one-watch ratings unchanged.
+    if (a.get("life") and "depots" not in t and not t["requests"] and p["region"] == "home"
+            and not inventions.active(a)):
+        return [{"type": "organize_supply"}]
+    chaining = ag.get("chain") == t["watch"] and p["region"] != "home"
+    nearby = {p["region"], *expeditions.neighbors(a, p["region"])} if chaining else set()
     rows = []
     helpers = []
     for row in t["requests"]:
@@ -266,7 +285,12 @@ def choices(a, agent, energy):
         if row["need"] == "travel" and not any(
                 k != "home" and r["discovered"] is not None for k, r in a["regions"].items()):
             continue
-        if row["supply"] and not row.get("cargo") and stock(a, row["supply"]) < row["quantity"] - row["delivered"]:
+        depot = local_store(a, row)
+        if chaining and (row["region"] not in nearby or row.get("depot", row["region"]) not in nearby
+                         or (row["supply"] and not row.get("cargo") and not depot)):
+            continue
+        if (row["supply"] and not row.get("cargo") and not depot
+                and stock(a, row["supply"]) < row["quantity"] - row["delivered"]):
             continue
         rows.append({k: row[k] for k in ("id", "need", "urgent", "affected", "due")})
     preferences = [FIT[k] for k in p["mission"]["interests"]]
@@ -277,6 +301,8 @@ def choices(a, agent, energy):
 
 def describe(a, action):
     kind = action["type"]
+    if kind == "organize_supply":
+        return "Review recurring shortages and set up standing supply routes"
     if kind == "review_needs":
         return "Check the town computer for shortages expected over the next season"
     if kind == "pass_board":
@@ -302,6 +328,12 @@ def finish(a, row, action, turn):
     before = scores[need]
     scores[need] = min(100, before + 65)
     row.update(finished=t["watch"], turn=turn, gain=scores[need] - before)
+    if "depots" in t:
+        row.update(observed=0, prevented=0)
+        for prior in t["history"]:
+            if ("prevented" in prior and "rating" not in prior and prior["person"] == row["person"]
+                    and prior["need"] == need):
+                prior["recurred"] = True
     t["stats"]["served"] += 1
     if row["mode"]:
         t["stats"]["routed"] += 1
@@ -310,6 +342,8 @@ def finish(a, row, action, turn):
     ag = t["agendas"][row["lead"]]
     ag.pop("claim")
     ag.update(last=need, wake=t["watch"] + 1, wait="Service complete; watching for new needs")
+    if "depots" in t and a["people"][row["lead"]]["region"] != "home":
+        ag.update(chain=t["watch"], wake=t["watch"], wait="Checking nearby jobs before returning")
     ag["served"] += 1
     ag["recent"].append({k: row[k] for k in ("person", "need", "gain", "finished", "id")})
     del ag["recent"][:-4]
@@ -332,11 +366,19 @@ def resolve(roster, a, state, agent, action, turn):
         row["rests"] += 1
     else:
         state["energy"] -= action.get("energy", 1)
-    if kind == "review_needs":
+    if kind == "organize_supply":
+        t.update(depots=[], recentTraffic={}, chained=0)
+        townsfolk.provision(a)
+        townsfolk.distribute(t)
+        text = (f"Opened {len(t['depots'])} standing supply routes for recurring shortages. "
+                f"Local services: {sum(d['uses'] for d in t['depots'])}.")
+    elif kind == "review_needs":
         t["reviewed"] = t["watch"]
         count = townsfolk.anticipate(a)
         text = f"Checked seasonal demand against local services. Advance requests on Mei’s board: {count}."
     elif kind == "claim_request":
+        if ag.pop("chain", None) == t["watch"] and p["region"] != "home":
+            t["chained"] += 1
         ag.update(claim=row["id"], wait=f"Delivering #{row['id']} · {row['need']}")
         row.update(lead=agent, lease=t["watch"] + 3, cargo=row.get("cargo", 0), mode=None,
                    energy=0, rests=0, baseline=0, escorting=False)
@@ -353,7 +395,10 @@ def resolve(roster, a, state, agent, action, turn):
         del row["depot"]
     elif kind == "gather_supply":
         count = row["quantity"] - row["delivered"]
-        if row["supply"] == "meal":
+        depot = local_store(a, row)
+        if depot:
+            depot["stock"] -= count
+        elif row["supply"] == "meal":
             t["meals"] -= count
         else:
             a["regions"]["home"]["deposits"]["pine"]["stock"] -= count

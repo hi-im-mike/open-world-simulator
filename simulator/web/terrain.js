@@ -880,8 +880,8 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     dirty = true;
   });
 
-  let lastTurn, strolling = false, moving = false;
-  function update(frame, nextRegion, focusAgentId, live) {
+  let lastTurn, moving = false;
+  function update(frame, nextRegion, focusAgentId) {
     const {atlas} = frame, region = atlas.regions[nextRegion];
     const home = nextRegion === "home", places = home ? frame.places : {};
     const wharf = home && Object.values(frame.objects).some(o =>
@@ -892,11 +892,6 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     const advance = lastTurn != null && frame.turn > lastTurn;
     lastTurn = frame.turn;
     moving = !reduced.matches && !frame.paused;
-    // Off-duty walks are local scenery only. Never invent a region change,
-    // visit, delivery or credit. Replays show just the recorded movements.
-    const idle = moving && live && home && frame.settled && Number.isFinite(frame.watchIn);
-    const idleChanged = Boolean(idle) !== strolling;
-    strolling = Boolean(idle);
     const deposits = Object.keys(region.deposits);
     const key = JSON.stringify([nextRegion, region.seed, region.biome, region.settlement, places, deposits]);
     if (landKey !== key) {
@@ -946,16 +941,10 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
         scene.add(entry.model);
         agents.set(id, entry);
       }
-      if (idleChanged || !target.equals(entry.target) || !moving) {
+      if (!target.equals(entry.target) || !moving) {
         entry.route = moving ? route(entry.model.position, target, land.houses) : [];
         if (!entry.route.length) entry.model.position.copy(target);
         entry.target.copy(target);
-      }
-      if (strolling && (idleChanged || !entry.walkAt)) {
-        const index = frame.order.indexOf(id);
-        entry.walkAt = performance.now() + 500 + index * 2400;
-        entry.corner = Math.floor(index * promenade.length / frame.order.length);
-        entry.stop = null;
       }
       entry.ring.visible = id === focusAgentId;
     }
@@ -1076,7 +1065,6 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     }
   }
   const delta = new Vector3();
-  const promenade = [[-6,5], [-6,0], [-6,-5], [0,-5], [6,-5], [6,0], [6,5], [0,5]];
   let previous, lastPaint = 0, raf;
   function draw(now) {
     raf = requestAnimationFrame(draw);
@@ -1086,19 +1074,8 @@ export function createTerrain(host, {onSelect, onCell, onHoverObject, onSelectOb
     objects.tick(now, dt, moving && !reduced.matches);
     for (const entry of agents.values()) {
       const {model} = entry;
-      if (strolling && !reduced.matches && !entry.route.length && now >= entry.walkAt) {
-        for (let i = 0; i < promenade.length; i++) {
-          const corner = entry.corner++ % promenade.length;
-          if ([...agents.values()].some(other => other.stop === corner)) continue;
-          const [x,z] = promenade[corner];
-          entry.stop = corner;
-          entry.route = route(model.position, new Vector3(x, 0, z), land.houses);
-          break;
-        }
-        entry.walkAt = now + 11000 + (entry.corner % 3) * 1100;
-      }
       if (!entry.route.length) continue;
-      const next = entry.route[0], step = dt * (strolling ? 2.2 : 5);
+      const next = entry.route[0], step = dt * 5;
       delta.subVectors(next, model.position);
       model.rotation.y = Math.atan2(delta.x, delta.z);
       if (delta.length() <= step) {

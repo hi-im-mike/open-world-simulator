@@ -200,8 +200,7 @@ the recorded `start_sandbox` event. [Town life](https://atlas.mikegulik.com/?das
 tracks eight households, evolving food, warmth, repair, travel and company
 scores, their average wellbeing, overdue work and the fraction served by the
 deadline. Requests can be claimed, passed over or reassigned; delivery
-requires reaching the household with the right supplies. Ratings follow
-consumption and weather at the next watch. Storms can damage a roof or close
+requires reaching the household with the right supplies. Storms can damage a roof or close
 a ferry until repaired. Severe weather increases travel hours and energy.
 Journeys accrue simulated time; traffic justifies shortcuts, and actual trips
 credit time saved only once. Proposals show up to three relevant options with
@@ -209,7 +208,25 @@ stock costs and estimates. Shelter → waystation → inn upgrades replace the
 prior tier. Festival halls and lighthouses require multiple suppliers and
 several simulated days; household use, gains and ratings are recorded.
 
-Each explorer renews goals independently, even after the survey ends.
+After the survey, `organize_supply` records the transition to standing routes;
+older journal entries retain their original rules. Two food or warmth deliveries
+in one region within 16 watches qualify a depot. Each costs two pine and
+ships at most two meals or pine per watch along connected, surveyed routes,
+holding up to three units. Each local use spends one unit for +32 points.
+Depots leave open requests to explorers, who can collect stock locally and
+chain another job in the same or an adjacent region before returning.
+The steward projects these services before posting advance requests.
+
+New deliveries get a rating after four watches. One star is added to the
+base star for each watch where the score would have been below 45 without
+the delivery's gain, holding other services fixed. A recurring request ends
+credit and each late watch costs one star (minimum one). Earlier ratings
+aren't mixed into this average. New route proposals use only the last eight
+watches of traffic; ferry manifests still show lifetime use.
+
+Each explorer renews goals independently. Their last six plans (fewer if
+choices are limited) require a different primary effect or partner, even if
+steps are reordered. Idle periods show a countdown, not simulated walks.
 A watch advances after three simulated days or 20 active minutes at 1×,
 whichever comes first. Pauses never queue missed watches. The owner can
 adjust town rules or revert to chapters after construction and damage clear.
