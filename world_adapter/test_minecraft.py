@@ -14,6 +14,7 @@ from . import allowance, experience, minecraft
 
 
 WORLD = "12345678-1234-1234-1234-123456789abc"
+NEW_WORLD = "23456789-1234-1234-1234-123456789abc"
 
 
 class PaperTests(unittest.TestCase):
@@ -59,10 +60,111 @@ class PaperTests(unittest.TestCase):
 
     def request(self, actor="juniper", version=1, *extra):
         return dict(world=WORLD, actor=actor, version=version, x=-2, z=4, stock=4,
-                    choices=["survey", "explore", *extra], periodSeconds=300)
+                    choices=["rest", "explore", *extra], periodSeconds=300,
+                    survival=dict(y=72, food=20, wood=4, stone=0, night=False))
 
     def report(self, reply, result="success"):
         return dict({k: v for k, v in reply.items() if k != "reason"}, result=result, x=-4, z=2, stock=4)
+
+    def legacy(self, *, paused=True, pending=None):
+        data = self.env._load()
+        del data["paperWorld"]
+        data.update(paused=paused, pending=pending or {}, writes=120, refills=3, councilCalls=2,
+                    states={k: {"energy": 3} for k in experience.ACTORS}, nextCall={"juniper": 301},
+                    completed={"juniper": {"version": 87}},
+                    evidence={"juniper": [{"selectedAt": self.now, "source": "foundry", "result": "success"}]})
+        data["atlas"].update(turn=87, log=[{"text": "old project"}], regions={"camp": {}})
+        self.env._commit(data)
+        self.env = self.restart()
+        return dict(self.request(), world=NEW_WORLD)
+
+    def test_resume_migrates_once_under_same_key_and_preserves_counters(self):
+        self.env.controls(dict(action="whisper", actor="mei", message="Go exploring", voice="ghost"))
+        request = self.legacy()
+        meters = {key: self.store.read(key, 256) for key in (budget.KEY, allowance.METER)}
+        status = self.env.controls({"action": "resume"})
+        self.assertIsNone(status["paperWorld"])
+        self.assertFalse(status["activity"])
+        self.assertFalse(status["verified"]["juniper"])
+        self.env = self.restart()
+        reply = self.env.paper(request)
+        self.assertEqual((reply["world"], reply["reason"]), (NEW_WORLD, "paced"))
+        self.assertFalse(self.views)
+        self.assertEqual(meters, {key: self.store.read(key, 256) for key in meters})
+        self.assertEqual(set(self.store.objects), {*meters, minecraft.key(WORLD)})
+        data = self.env._load()
+        self.assertEqual((data["writes"], data["refills"], data["councilCalls"]), (124, 3, 2))
+        self.assertNotIn("regions", data["atlas"])
+        self.assertNotIn("states", data)
+        self.assertEqual(data["completed"], {})
+        self.assertEqual(self.restart().paper(request), reply)
+        self.env.paper(self.report(reply), outcome=True)
+        self.assertEqual(self.env.controls()["turn"], 88)
+        self.env.controls({"action": "pause"})
+        self.env = self.restart()
+        self.assertEqual(self.env.controls()["paperWorld"], NEW_WORLD)
+        for other in (WORLD, "3456789a-1234-1234-1234-123456789abc"):
+            with self.assertRaises(Refused):
+                self.env.paper(dict(request, world=other))
+            with self.assertRaises(Refused):
+                self.env.paper(dict(self.report(reply), world=other, source="rules"), outcome=True)
+        self.env.controls({"action": "resume"})
+        with self.assertRaises(Refused):
+            self.env.paper(self.request("mei"))
+        self.assertEqual(self.env.paper(dict(self.request("mei"), world=NEW_WORLD))["source"], "foundry")
+        self.assertEqual(self.views[-1]["inspiration"], {"idea": "Go exploring"})
+
+    def test_unpaused_or_undrained_legacy_checkpoint_cannot_switch(self):
+        for paused, pending in [(False, {}), (True, {"mei": {"request": {"version": 2}}})]:
+            request = self.legacy(paused=paused, pending=pending)
+            version = self.store.version
+            with self.assertRaises(Refused):
+                self.env.paper(request)
+            with self.assertRaises(Refused):
+                self.env.controls({"action": "resume"})
+            self.assertEqual(self.env.controls()["pending"], sorted(pending))
+            self.assertEqual(self.store.version, version)
+            self.assertFalse(self.views)
+            self.env.controls({"action": "pause"})
+            if not pending:
+                self.env.controls({"action": "resume"})
+
+    def test_only_valid_new_observation_binds_and_paused_probe_never_spends(self):
+        request = self.legacy()
+        version = self.store.version
+        with self.assertRaises(ValueError):
+            self.env.paper(dict(request, project={}))
+        with self.assertRaises(Refused):
+            self.env.paper(self.request())
+        with self.assertRaises(Refused):
+            self.env.paper(dict(world=NEW_WORLD, x=1, z=2, stock=0, actor="juniper", version=1,
+                                decisionId="juniper:1", choice="rest", source="rules", result="success"), outcome=True)
+        self.assertEqual(self.store.version, version)
+        with self.assertRaisesRegex(Refused, "Paused"):
+            self.env.paper(request)
+        self.assertEqual(self.restart().controls()["paperWorld"], NEW_WORLD)
+        self.assertFalse(self.views)
+
+    def test_binding_survives_lost_ack_and_cannot_be_overwritten_by_another_writer(self):
+        request = self.legacy()
+        self.env.controls({"action": "resume"})
+        competitor = self.restart()
+        competitor.controls()
+        put = self.store.put
+
+        def lost(*args, **kwargs):
+            put(*args, **kwargs)
+            raise OSError("lost binding ack")
+
+        with patch.object(self.store, "put", side_effect=lost), self.assertRaises(OSError):
+            self.env.paper(request)
+        other = dict(request, world="3456789a-1234-1234-1234-123456789abc")
+        with self.assertRaises(OSError):
+            competitor.paper(other)
+        with self.assertRaises(Refused):
+            self.env.paper(other)
+        self.assertEqual(self.env.controls()["paperWorld"], NEW_WORLD)
+        self.assertFalse(self.views)
 
     def test_two_decisions_each_isolation_and_replay(self):
         before = self.service.village_data(missions.WORLD)
@@ -93,21 +195,19 @@ class PaperTests(unittest.TestCase):
         self.assertEqual(self.env.controls()["turn"], 10)
         for actor in experience.ACTORS:
             p = self.env.data["atlas"]["people"][actor]
-            self.assertEqual(p["mission"]["observations"]["camp"]["legs"], 1)
+            self.assertEqual(p["lesson"], "explore success at (-4, 2); wood: 4")
             self.assertEqual([g["status"] for g in p["mind"]["goals"]], ["abandoned", "completed"])
         for key in (allowance.METER, budget.KEY):
             # Each restart discards the unused portion of the writer's credit.
             self.assertEqual(json.loads(self.store.read(key, 256)[0])["spent_nusd"], 2 * allowance.CENT)
 
-    def test_period_is_checked_and_persisted_per_explorer_including_legacy_paper(self):
+    def test_period_is_checked_and_persisted_per_explorer(self):
         for invalid in (None, 299, 86401, True, 300.5, "300"):
             with self.assertRaises(ValueError):
                 self.env.paper(dict(self.request(), periodSeconds=invalid))
         self.assertFalse(self.views)
         for actor, period in (("juniper", 300), ("mei", 600), ("norm", 900)):
             request = dict(self.request(actor), periodSeconds=period)
-            if actor == "norm":
-                del request["periodSeconds"]  # 2.0.0 during deployment
             reply = self.env.paper(request)
             self.assertEqual(reply["source"], "foundry")
             self.env.paper(self.report(reply), outcome=True)
@@ -120,83 +220,60 @@ class PaperTests(unittest.TestCase):
             self.assertEqual(self.env.paper(self.request(actor, 3))["source"], "foundry")
         self.assertEqual(len(self.views), 6)
 
-    def test_council_then_actual_harvest_and_chronos(self):
-        self.want = "Seek"
-        reply = self.env.paper(self.request("mei", 1, "petition", "gather"))
-        self.assertEqual(reply["choice"], "petition")
-        self.assertNotIn("Accept", str(self.views[0]["labels"]))
-        self.want = "Gaia"
-        self.env.paper(self.report(reply), outcome=True)
-        self.assertEqual(self.views[-1]["role"], "Council")
-        self.assertEqual(self.env.controls()["offers"]["mei"]["quantity"], 2)
-        self.now += 900
-        self.want = "Accept"
-        reply = self.env.paper(self.request("mei", 2, "gather"))
-        self.assertEqual(reply["choice"], "gather")
-        self.env.paper(self.report(reply), outcome=True)
-        self.assertIsNone(self.env.controls()["offers"]["mei"])
-        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 4)
-        self.env.controls({"action": "model-off"})
-        for n in range(3, 47):
-            self.env.paper(self.report(self.env.paper(self.request("mei", n))), outcome=True)
-        self.assertEqual(self.env.data["atlas"]["season"], "Summer")
-        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 5)
+    def test_survival_menu_reaches_model_and_checked_receipts_anywhere(self):
+        self.assertEqual(set(experience.TASKS), {"chop", "mine", "forage", "eat", "shelter", "rest", "explore"})
+        state = dict(y=-58, food=3, wood=2**31 - 1, stone=2**31 - 1, night=True)
+        for version, (key, (_, label)) in enumerate(experience.TASKS.items(), 1):
+            self.want = label
+            request = dict(self.request(version=version), x=-29999983, z=29999983, stock=state["wood"],
+                           survival=state, choices=list(experience.TASKS))
+            reply = self.env.paper(request)
+            self.assertEqual((reply["choice"], reply["source"]), (key, "foundry"))
+            view = self.views[-1]
+            self.assertEqual(view["location"], "Minecraft (-29999983, -58, 29999983)")
+            self.assertIn("night", view["task"])
+            self.assertIn("Food: 3/20; wood: 2147483647; stone: 2147483647", view["task"])
+            self.assertNotIn("Millbrook", repr(view))
+            self.env = self.restart()
+            self.env.paper(dict(self.report(reply), x=-29999984, z=29999982, stock=state["wood"]), outcome=True)
+            status = self.env.controls()
+            self.assertEqual(status["evidence"]["juniper"][-1]["survivalAtSelection"], state)
+            self.assertEqual(status["activity"][-1]["text"], f"{key} success at (-29999984, 29999982); wood: 2147483647")
+            self.now += 300
+        self.assertEqual(len(self.views), len(experience.TASKS))
 
-    def test_project_priority_reaches_model_rules_and_confirmed_evidence(self):
-        self.want = "Place a hay bale"
-        project = dict(name="depot-haystack", material="wheat", perBlock=9, total=4, remaining=4, available=64)
-        request = dict(self.request("tasha", 1, "build"), project=project, stock=0)
-        decision = self.env.paper(request)
-        self.assertEqual((decision["choice"], decision["source"]), ("build", "foundry"))
-        self.assertIn("finish the depot haystack", self.views[-1]["task"])
-        self.assertIn("9 wheat, 64 ready", self.views[-1]["task"])
-        self.env = self.restart()
-        self.env.paper(dict(self.report(decision), stock=0), outcome=True)
-        self.assertEqual(self.env.controls()["evidence"]["tasha"][0]["projectAtSelection"], project)
-        goals = self.env.data["atlas"]["people"]["tasha"]["mind"]["goals"]
-        self.assertEqual(goals[-1]["title"], "Build the depot haystack")
+    def test_survival_rules_prioritize_food_shelter_and_materials(self):
         self.env.controls({"action": "model-off"})
-        bridge = dict(name="bridge", material="oak_planks", perBlock=1, total=20, remaining=1, available=1)
-        rules = self.env.paper(dict(self.request("okafor", 1, "build"), project=bridge, stock=1))
-        self.assertEqual((rules["choice"], rules["source"]), ("build", "rules"))
-        self.assertEqual(len(self.views), 1)
+        for actor, food, night, wood, expected in [
+                ("mei", 1, False, 0, "eat"), ("juniper", 0, False, 0, "forage"),
+                ("okafor", 20, True, 0, "shelter"), ("tasha", 20, False, 0, "chop"),
+                ("norm", 20, False, 1, "mine")]:
+            options = [k for k in experience.TASKS if actor != "juniper" or k != "eat"]
+            req = dict(self.request(actor), choices=options, stock=wood,
+                       survival=dict(y=65, food=food, wood=wood, stone=0, night=night))
+            reply = self.env.paper(req)
+            self.assertEqual((reply["source"], reply["choice"]), ("rules", expected))
+        self.assertFalse(self.views)
 
-    def test_invalid_or_completed_project_never_spends(self):
-        project = dict(name="riverbank-bench", material="wheat", perBlock=9, total=3, remaining=3, available=28)
-        for invalid in (None, {}, dict(project, name="arbitrary text"), dict(project, remaining=0),
-                        dict(project, remaining=4), dict(project, available=True), dict(project, x=2),
-                        dict(project, perBlock=1), dict(project, material="diamond")):
-            with self.assertRaises(ValueError):
-                self.env.paper(dict(self.request(), project=invalid))
+    def test_invalid_survival_or_retired_action_never_spends(self):
+        request = self.request()
+        state = request["survival"]
+        invalid = [dict(request, survival=bad) for bad in (
+            None, {}, dict(state, extra=0), dict(state, y=True), dict(state, y=-65), dict(state, y=321),
+            dict(state, food=-1), dict(state, food=21), dict(state, food=0.0), dict(state, night=0),
+            dict(state, wood=3), dict(state, wood=4.0), dict(state, stone=-1), dict(state, stone=2**31))]
+        invalid.extend(dict(request, choices=[key]) for key in
+                       ("survey", "build", "gather", "petition", "deliver", "stock", "light"))
+        invalid.extend({k: v for k, v in request.items() if k != missing} for missing in ("periodSeconds", "survival"))
+        invalid.extend([dict(request, project={}), dict(request, choices=[]), dict(request, choices=["eat", "eat"]),
+                        dict(request, world=None), dict(request, world=WORLD.upper()), dict(request, stock=-1),
+                        dict(request, x=30_000_001), dict(request, z=True),
+                        dict(request, stock=2**31, survival=dict(state, wood=2**31))])
+        for bad in invalid:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.env.paper(bad)
         self.assertFalse(self.views)
         self.assertFalse(self.env.data["nextCall"])
-
-    def test_earthworks_keep_planks_and_journal_compatible_without_timber_permits(self):
-        project = dict(name="willow-maze", material="dirt", perBlock=1, total=26, remaining=26, available=0)
-        for index, (action, label) in enumerate(experience.EARTHWORK.items(), 1):
-            self.want = label
-            request = dict(self.request("tasha", index), choices=[action, "survey", "rest"], stock=0,
-                           project=dict(project, available=int(action == "build")))
-            decision = self.env.paper(request)
-            self.assertEqual((decision["choice"], decision["source"]), (action, "foundry"))
-            self.assertIn("willow maze", self.views[-1]["task"])
-            self.assertIn(label, self.views[-1]["labels"])
-            self.env.paper(dict(self.report(decision), stock=0), outcome=True)
-            self.now += 300
-        self.assertNotIn("supplier", self.env.data["atlas"])
-        self.assertEqual(self.env.data["councilCalls"], 0)
-        notes = [r["text"] for r in self.env.controls()["activity"] if r.get("agent") == "tasha"]
-        for action in experience.EARTHWORK:
-            self.assertTrue(any(t.startswith(f"{action} success at (-4, 2); 0 shared planks. willow maze:")
-                                for t in notes))
-        for key in ("petition", "gather", "light"):
-            with self.assertRaises(ValueError):
-                self.env.paper(dict(self.request("mei", 1, key), project=project))
-        self.env.controls({"action": "model-off"})
-        for key in experience.EARTHWORK:
-            req = dict(self.request("okafor"), project=project, choices=["survey", key])
-            obs = experience.observation(self.env._load(), self.live.explorer_context(experience.ACTORS)["okafor"], req)
-            self.assertEqual(self.env.rules.decide(obs).key, key)
 
     def test_acceptance_counts_only_matched_successful_choices_in_window(self):
         for version in (1, 2):
@@ -210,23 +287,44 @@ class PaperTests(unittest.TestCase):
         self.now += 301
         self.assertEqual(self.env.controls()["verified"], dict.fromkeys(experience.ACTORS, 1))
 
-    def test_accepted_permit_survives_delayed_paper_receipt_without_double_debit(self):
-        self.want = "Seek"
-        petition = self.env.paper(self.request("mei", 1, "petition"))
-        self.env.paper(self.report(petition), outcome=True)
-        self.now += 900
-        self.want = "Accept"
-        gather = self.env.paper(self.request("mei", 2, "gather"))
-        self.assertEqual(gather["choice"], "gather")
-        self.env.controls(dict(action="model-off"))
-        for n in range(1, 26):
-            decision = self.env.paper(self.request("norm", n))
-            self.env.paper(self.report(decision), outcome=True)
-        self.assertIsNone(self.env.controls()["offers"]["mei"])
-        self.env = self.restart()
-        for _ in range(2):
-            self.assertTrue(self.env.paper(self.report(gather), outcome=True)["accepted"])
-        self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 4)
+    def test_transport_fallback_can_confirm_any_offered_action_once(self):
+        for choice in experience.TASKS:
+            request = dict(self.request(version=len(self.views) + 1), choices=list(experience.TASKS))
+            reply = self.env.paper(request)
+            self.assertEqual(reply["source"], "foundry")
+            local = dict(self.report(reply), source="rules", choice=choice)
+            self.env = self.restart()
+            self.assertTrue(self.env.paper(local, outcome=True)["accepted"])
+            self.assertTrue(self.env.paper(local, outcome=True)["accepted"])
+            with self.assertRaises(Refused):
+                self.env.paper(self.report(reply), outcome=True)
+            with self.assertRaises(Refused):
+                self.env.paper(request)
+            status = self.env.controls()
+            self.assertEqual(status["turn"], request["version"])
+            self.assertEqual(status["verified"]["juniper"], 0)
+            receipt = status["evidence"]["juniper"][-1]
+            self.assertEqual((receipt["choice"], receipt["reason"]), (choice, "transport"))
+            self.assertEqual(self.env.data["atlas"]["people"]["juniper"]["mind"]["goals"][-1]["steps"],
+                             ["minecraft:" + choice])
+            self.now += 300
+
+    def test_rules_receipts_with_and_without_a_pending_decision(self):
+        reply = self.env.paper(self.request())
+        local = dict(self.report(reply), choice="mine", source="rules")
+        with self.assertRaises(Refused):
+            self.env.paper(local, outcome=True)  # mine was not offered
+        self.env.paper(dict(local, choice="rest"), outcome=True)
+        # The next observation never reached Atlas, so Paper's receipt is
+        # authoritative for the action but cannot earn Foundry credit.
+        offline = dict(local, version=2, decisionId="juniper:2")
+        with self.assertRaises(Refused):
+            self.env.paper(dict(offline, source="foundry"), outcome=True)
+        self.assertTrue(self.env.paper(offline, outcome=True)["accepted"])
+        self.assertTrue(self.restart().paper(offline, outcome=True)["accepted"])
+        self.assertEqual(self.env.controls()["turn"], 2)
+        with self.assertRaises(Refused):
+            self.env.paper(self.request(version=2))
 
     def test_a_delayed_actor_does_not_occupy_the_others_decision_slot(self):
         started, release = Event(), Event()
@@ -316,7 +414,7 @@ class PaperTests(unittest.TestCase):
         fallback = self.env.paper(self.request("mei", 31))
         self.assertEqual(fallback["reason"], "monthly budget reached")
         self.assertTrue(self.env.paper(self.report(fallback), outcome=True)["accepted"])
-        self.assertLess(31 * 288 * 5 * 3 + 600 + 3 * minecraft.MAX_REFILLS, minecraft.MAX_WRITES)
+        self.assertLess(31 * 288 * 5 * 3 + 3 * minecraft.MAX_REFILLS, minecraft.MAX_WRITES)
 
     def test_no_replay_or_premature_credit(self):
         request = self.request()
@@ -324,7 +422,7 @@ class PaperTests(unittest.TestCase):
             self.env.paper(dict(request, world="other"))
         decision = self.env.paper(request)
         with self.assertRaises(Refused):
-            self.env.paper(dict(self.report(decision), choice="build"), outcome=True)
+            self.env.paper(dict(self.report(decision), choice="rest"), outcome=True)
         self.assertFalse(self.env.controls()["turn"])
         self.env.paper(self.report(decision, "stale"), outcome=True)
         self.assertFalse(self.env.controls()["turn"])
@@ -353,7 +451,7 @@ class PaperTests(unittest.TestCase):
         self.env.paper(self.report(reply), outcome=True)
         self.assertEqual(self.env.controls()["turn"], 1)
 
-    def test_blocked_route_changes_the_next_rule_and_does_not_advance_mission(self):
+    def test_blocked_route_changes_the_next_rule_and_is_not_a_success(self):
         self.env.controls(dict(action="model-off"))
         blocked = self.env.paper(self.request())
         self.env.paper(self.report(blocked, "blocked"), outcome=True)
@@ -363,7 +461,7 @@ class PaperTests(unittest.TestCase):
 
     def test_withdrawn_and_forced_whispers_never_enter_another_prompt(self):
         self.env.controls(dict(action="whisper", actor="mei", message="try the grove", voice="Gaia"))
-        forced = self.env.paper(dict(self.request("mei"), choices=["survey"]))
+        forced = self.env.paper(dict(self.request("mei"), choices=["rest"]))
         self.env.paper(self.report(forced), outcome=True)
         note = self.env.controls()["whispers"]["mei"]
         self.assertNotIn("resolved", note)
@@ -382,11 +480,11 @@ class PaperTests(unittest.TestCase):
         self.service.whisper(missions.WORLD, {"version": 2, "action": {
             "type": "whisper", "agent": "norm", "voice": "direct", "message": "Only for Atlas"}})
         self.live.refresh()
-        self.env.paper(self.request("norm", 1, "build"))
+        self.env.paper(self.request("norm", 1, "chop"))
         self.assertEqual(self.views[0]["role"], "Choirmaster")
         self.assertEqual(self.views[0]["goal"], "Lead a woodland choir.")
         self.assertNotIn("Only for Atlas", repr(self.views))
-        self.assertNotIn("Place a supported crossing block", self.views[0]["labels"])
+        self.assertNotIn(experience.TASKS["mine"][1], self.views[0]["labels"])
         self.assertFalse(self.env.controls()["whispers"])
 
     def test_write_allowance_stops_before_another_paid_attempt(self):
