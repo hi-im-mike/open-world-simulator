@@ -171,6 +171,33 @@ class PaperTests(unittest.TestCase):
         self.assertFalse(self.views)
         self.assertFalse(self.env.data["nextCall"])
 
+    def test_earthworks_keep_planks_and_journal_compatible_without_timber_permits(self):
+        project = dict(name="willow-maze", material="dirt", perBlock=1, total=26, remaining=26, available=0)
+        for index, (action, label) in enumerate(experience.EARTHWORK.items(), 1):
+            self.want = label
+            request = dict(self.request("tasha", index), choices=[action, "survey", "rest"], stock=0,
+                           project=dict(project, available=int(action == "build")))
+            decision = self.env.paper(request)
+            self.assertEqual((decision["choice"], decision["source"]), (action, "foundry"))
+            self.assertIn("willow maze", self.views[-1]["task"])
+            self.assertIn(label, self.views[-1]["labels"])
+            self.env.paper(dict(self.report(decision), stock=0), outcome=True)
+            self.now += 300
+        self.assertNotIn("supplier", self.env.data["atlas"])
+        self.assertEqual(self.env.data["councilCalls"], 0)
+        notes = [r["text"] for r in self.env.controls()["activity"] if r.get("agent") == "tasha"]
+        for action in experience.EARTHWORK:
+            self.assertTrue(any(t.startswith(f"{action} success at (-4, 2); 0 shared planks. willow maze:")
+                                for t in notes))
+        for key in ("petition", "gather", "light"):
+            with self.assertRaises(ValueError):
+                self.env.paper(dict(self.request("mei", 1, key), project=project))
+        self.env.controls({"action": "model-off"})
+        for key in experience.EARTHWORK:
+            req = dict(self.request("okafor"), project=project, choices=["survey", key])
+            obs = experience.observation(self.env._load(), self.live.explorer_context(experience.ACTORS)["okafor"], req)
+            self.assertEqual(self.env.rules.decide(obs).key, key)
+
     def test_acceptance_counts_only_matched_successful_choices_in_window(self):
         for version in (1, 2):
             for actor in experience.ACTORS:

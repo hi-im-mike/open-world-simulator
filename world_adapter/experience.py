@@ -17,6 +17,12 @@ TASKS = {
     "deliver": ("belonging", "Deliver supplies to the other bank"),
     "petition": ("independence", "Seek terms for timber at the store"),
 }
+EARTHWORK = {
+    "explore": "Scout the next cut and collect one dirt block",
+    "stock": "Deposit my collected dirt in the west store",
+    "deliver": "Carry one block of dirt from the west store to the east depot",
+    "build": "Take one dirt block from the depot and shape the earthwork",
+}
 INTERESTS = {
     "trail": {"explore", "survey", "build"}, "stock": {"survey", "gather", "stock"},
     "market": {"petition", "stock", "deliver"}, "shelter": {"build", "light", "rest"},
@@ -84,12 +90,17 @@ def observation(shared, context, request):
         options.remove("petition")
     if not options:
         raise ValueError("Need a fresh observation")
-    work = next((key for key in ("build", "deliver", "stock", "gather", "petition") if key in options), None)
+    earth = project and project["material"] == "dirt"
+    priority = ("stock", "build", "deliver", "explore") if earth else ("build", "deliver", "stock", "gather", "petition")
+    work = next((key for key in priority if key in options), None)
     labels = {k: TASKS[k][1] for k in options}
     if project:
         name = project["name"].replace("-", " ")
-        block = "hay bale" if project["material"] == "wheat" else "oak plank"
-        labels["build"] = f"Place a {block} for the {name}"
+        if earth:
+            labels.update(EARTHWORK)
+        else:
+            block = "hay bale" if project["material"] == "wheat" else "oak plank"
+            labels["build"] = f"Place a {block} for the {name}"
     choices = tuple(Choice(k, labels[k]) for k in sorted(options, key=score, reverse=True))
     task = (f"{p['ambition']}. Shared planks: {request['stock']}. {a['season']}. "
             f"Personal drives: {drives}. Millbrook goal: {context['goal'] or profile['goal']}. "
@@ -150,9 +161,14 @@ def record(shared, roster, event, decree=None):
     missions.enroll(a, actor, roster[actor])
     text = f"{key} {result} at ({event['x']}, {event['z']})"
     project = shared["pending"].get(actor, {}).get("request", {}).get("project")
-    if project and key in ("build", "deliver", "stock", "gather"):
+    earth = project and project["material"] == "dirt"
+    if project and not earth and key in ("build", "deliver", "stock", "gather"):
         text += f" for the {project['name'].replace('-', ' ')}"
     text += f"; {event['stock']} shared planks"
+    # Keep the established public journal prefix and its *plank* count.
+    # Configured project names are private, never part of the public allowlist.
+    if earth and key in EARTHWORK:
+        text += f". {project['name'].replace('-', ' ')}: {EARTHWORK[key]}"
     p.setdefault("recent", []).append(event)
     del p["recent"][:-3]
     if result == "success":
@@ -184,7 +200,7 @@ def record(shared, roster, event, decree=None):
         if key in ("build", "light", "stock"):
             atlas.record(a, turn, actor, "Vulcan", text)
             social.record(a, actor, {"type": "craft"}, turn)
-        if key == "stock":
+        if key == "stock" and not earth:
             a["supplier"] = actor
         if (key == "build" and (not project or project["material"] == "oak_planks")
                 and (peer := a.get("supplier")) and peer != actor):
@@ -203,7 +219,9 @@ def record(shared, roster, event, decree=None):
     plan = shared["pending"].get(actor, {}).get("goal")
     if not plan or plan["steps"] != ["minecraft:" + key]:
         plan = goal(p, key)  # a locally verified rules fallback
-    if project and key == "build":
+    if earth and key in EARTHWORK:
+        plan["title"] = EARTHWORK[key]
+    elif project and key == "build":
         plan["title"] = f"Build the {project['name'].replace('-', ' ')}"
     plan.update(progress=int(result == "success"), id=turn)
     p["mind"]["goals"].append(plan)

@@ -62,7 +62,7 @@ def validate(data, world, outcome):
         p = data["project"]
         if (not isinstance(p, dict) or p.keys() != {"name", "material", "total", "remaining", "perBlock", "available"}
                 or not isinstance(p["name"], str) or not re.fullmatch("[a-z][a-z-]{0,39}", p["name"])
-                or p["material"] not in ("oak_planks", "wheat")
+                or p["material"] not in ("oak_planks", "wheat", "dirt")
                 or any(type(p[k]) is not int for k in ("total", "remaining", "perBlock", "available"))
                 or not 1 <= p["remaining"] <= p["total"] <= 64 or not 0 <= p["available"] <= 64
                 or p["perBlock"] != (9 if p["material"] == "wheat" else 1)):
@@ -89,6 +89,9 @@ def validate(data, world, outcome):
                 or not all(isinstance(k, str) and k in TASKS for k in options)
                 or len(set(options)) != len(options)):
             raise ValueError("Invalid options")
+        if (data.get("project", {}).get("material") == "dirt"
+                and not set(options) <= {"explore", "stock", "deliver", "build", "rest", "survey"}):
+            raise ValueError("Invalid earthwork options")
 
 
 class Minecraft:
