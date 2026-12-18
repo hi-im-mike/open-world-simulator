@@ -1,3 +1,5 @@
+import { decisionLabel, supplies } from "./explorers.js";
+
 // Use the Three.js instance bundled with BlueMap 5.16. The terrain, figures
 // and hit tests all share its camera, depth buffer and world coordinates.
 function figure(Three, id, { skin, shirt, hair, color }) {
@@ -160,13 +162,18 @@ export function avatars(frame, crew, select) {
   }
   viewer.events.addEventListener("bluemapCameraMoved", arrange);
   return (actors, selected) => {
+    const centerX = actors.reduce((sum, a) => sum + a.x, 0) / actors.length;
+    const centerZ = actors.reduce((sum, a) => sum + a.z, 0) / actors.length;
+    const portrait = frame.clientWidth < frame.clientHeight;
     for (const a of actors) {
       const { marker, model, button, ring } = markers.get(a.id);
       marker.position.set(a.x, a.y, a.z);
-      model.rotation.y = (frame.clientWidth < frame.clientHeight ? -Math.PI / 2 : 0) + (a.x < 0 ? .28 : -.28);
+      const offset = portrait ? centerZ - a.z : centerX - a.x;
+      model.rotation.y = (portrait ? -Math.PI / 2 : 0) + Math.sign(offset) * .28;
       ring.visible = selected === a.id;
       button.style.outline = ring.visible ? "3px solid #ffdb79" : "";
-      button.title = `${crew.get(a.id).name} · ${a.action} · ${a.result}`;
+      button.title = `${crew.get(a.id).name} · ${a.action} · ${a.result}\n${supplies(a)}\n` +
+        `${a.source} · ${decisionLabel(a)}`;
     }
     viewer.redraw();
     arrange();

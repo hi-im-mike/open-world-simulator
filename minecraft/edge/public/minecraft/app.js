@@ -1,6 +1,6 @@
-import { aim, framing } from "./camera.js";
+import { aim, follow, framing } from "./camera.js";
 import { avatars } from "./avatars.js";
-import { crew, portrait, showProfile } from "./explorers.js";
+import { crew, decisionLabel, portrait, showProfile, supplies } from "./explorers.js";
 
 const $ = id => document.getElementById(id);
 let frame = $("map");
@@ -27,8 +27,8 @@ for (const [id, person] of crew) {
   const details = el("span", "", "details");
   person.source = el("span", "waiting", "source");
   person.action = el("span", "Awaiting first position");
-  person.event = el("code");
-  details.append(el("strong", person.name), person.source, person.action, person.event);
+  person.supplies = el("span", "", "supplies");
+  details.append(el("strong", person.name), person.source, person.action, person.supplies);
   row.append(portrait(id, person), details);
   row.disabled = true;
   row.onclick = () => select(id);
@@ -37,60 +37,49 @@ for (const [id, person] of crew) {
   $("roster").append(row);
 }
 
-function select(id, supplies = false) {
-  const prior = selected, wasSupplies = !$("supplies").hidden;
+function select(id) {
+  const prior = selected;
   selected = id;
-  $("all").hidden = !id && !supplies;
+  $("all").hidden = !id;
   $("profile").hidden = !id;
-  $("supplies").hidden = !supplies;
-  $("roster").hidden = $("hint").hidden = $("stock").hidden = Boolean(id) || supplies;
-  $("panel-title").textContent = supplies ? "Supplies" : id ? "Explorer" : "Explorers";
+  $("roster").hidden = $("hint").hidden = Boolean(id);
+  $("panel-title").textContent = id ? "Explorer" : "Explorers";
   $("profile").scrollTop = 0;
-  if (!supplies) lastView = null;
+  lastView = null;
   render();
-  if (id || supplies) {
+  if (id) {
     $("all").focus({ preventScroll: true });
     if (matchMedia("(max-width: 860px)").matches) $("panel-title").scrollIntoView({ block: "center" });
   } else if (prior) crew.get(prior).row.focus({ preventScroll: true });
-  else if (wasSupplies) $("stock").focus({ preventScroll: true });
 }
 
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !$("all").hidden) select(null);
 });
 
+function tracked() {
+  return selected ? feed.actors.filter(a => a.id === selected) : feed.actors;
+}
+
 function focusCrew() {
   if (!viewer?.map || !feed || !frame.clientHeight || !frame.clientWidth) return;
-  // Follow movement and resizes until someone pans, zooms or orbits.
-  const controls = viewer.controlsManager;
-  if (lastView && (controls.position.x !== lastView.x || controls.position.z !== lastView.z ||
-      ["angle", "rotation", "distance"].some(key => controls[key] !== lastView[key]))) return;
-  const actors = feed.actors.filter(a => !selected || a.id === selected);
-  const view = framing(actors, frame.clientWidth / frame.clientHeight);
-  if (lastView && Object.keys(view).every(key => view[key] === lastView[key])) return;
+  const view = follow(tracked(), frame.clientWidth / frame.clientHeight, viewer.controlsManager, lastView);
+  if (!view) return;
   aim(frame.contentWindow.bluemap, view);
   lastView = view;
 }
 
-window.addEventListener("resize", focusCrew);
+new ResizeObserver(focusCrew).observe(frame.parentElement);
 
 $("all").onclick = $("home").onclick = () => select(null);
-$("stock").onclick = () => select(null, true);
+$("follow").onclick = () => {
+  lastView = null;
+  focusCrew();
+  frame.scrollIntoView({ block: "nearest" });
+};
 $("closer").onclick = () => viewer.controlsManager.distance *= 0.7;
 $("farther").onclick = () => viewer.controlsManager.distance *= 1.4;
 $("orbit").onclick = () => viewer.controlsManager.rotation += Math.PI / 4;
-
-const when = new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
-});
-
-function showSupplies({ journal, depot }) {
-  const last = journal?.[0];
-  $("planks").textContent = last?.planks ?? "Unknown";
-  $("store-time").textContent = last?.planks != null ? `After turn ${last.turn}` : "No recorded count";
-  $("wheat").textContent = depot?.wheat ?? "Unknown";
-  $("depot-time").textContent = depot ? `Before a project decision · ${when.format(depot.observed)}` : "No recorded count";
-}
 
 function render() {
   if (!feed) return;
@@ -103,13 +92,13 @@ function render() {
     person.action.textContent = `${actor.action} · ${actor.result}`;
     person.source.textContent = actor.source;
     person.source.dataset.source = actor.source;
-    person.event.textContent = actor.decisionId || "No decision yet";
+    person.supplies.textContent = supplies(actor);
     const coords = [actor.x, actor.y, actor.z].map(Math.floor).join(", ");
-    person.row.title = `Open ${person.name}’s journal at ${coords}`;
+    person.row.title = `Follow ${person.name} at ${coords} · ${decisionLabel(actor)}`;
   }
   if (selected) showProfile(selected, feed);
-  if (!$("supplies").hidden) showSupplies(feed);
   focusCrew();
+  if (viewer && api) drawCrew ??= avatars(frame, crew, select);
   drawCrew?.(feed.actors, selected);
 }
 
@@ -133,7 +122,8 @@ async function positions() {
     const data = await json("feed");
     if (!Number.isFinite(data.time) || data.actors.length !== crew.size ||
         new Set(data.actors.map(a => a.id)).size !== crew.size ||
-        !data.actors.every(a => crew.has(a.id) && [a.x, a.y, a.z].every(Number.isFinite)))
+        !data.actors.every(a => crew.has(a.id) && [a.x, a.y, a.z].every(Number.isFinite) &&
+          [a.food, a.wood, a.stone].every(n => Number.isSafeInteger(n) && n >= 0) && a.food <= 20))
       throw new Error("Incomplete feed");
     if (!feed || data.time >= feed.time) feed = data;
     feedError = false;
@@ -146,12 +136,13 @@ async function positions() {
 
 async function connectMap() {
   viewer = null;
+  api = null;
   drawCrew = null;
   $("tools").hidden = true;
   $("notice").hidden = false;
   $("map-title").textContent = "Opening the live world";
   $("map-copy").textContent = "Loading BlueMap’s 3D terrain.";
-  const view = feed && framing(feed.actors, frame.clientWidth / frame.clientHeight || 1);
+  const view = feed && framing(tracked(), frame.clientWidth / frame.clientHeight || 1);
   const anchor = view ? `#crossing:${view.x}:${view.y}:${view.z}:${view.distance}:${view.rotation}:${view.angle}:0:0:perspective` : "";
   // A new texture table must get a fresh viewer even if only the URL fragment differs.
   const next = frame.cloneNode(false);
@@ -162,13 +153,17 @@ async function connectMap() {
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 150));
     const child = frame.contentWindow;
-    if (child.bluemap?.updateLoop && child.bluemap.mapViewer.map?.isLoaded &&
-        child.bluemap.mapViewer.map.hiresTileManager.scene.children.length) {
-      viewer = child.bluemap.mapViewer;
+    if (child.bluemap?.updateLoop && child.bluemap.mapViewer.map?.isLoaded) {
+      // The feed can arrive after the map shell. Load the actual region
+      // before waiting for tiles; the default map center may be unrendered.
+      if (!viewer) {
+        viewer = child.bluemap.mapViewer;
+        lastView = null;
+      }
+      focusCrew();
+      if (!viewer.map.hiresTileManager.scene.children.length) continue;
       api = child.BlueMap;
       viewer.map.data.voidColor.copy(viewer.map.data.skyColor);
-      drawCrew = avatars(frame, crew, select);
-      lastView = null;
       render();
       $("tools").hidden = false;
       $("notice").hidden = true;
@@ -176,6 +171,7 @@ async function connectMap() {
     }
     if (frame.contentDocument.querySelector("#bm-app-err")) break;
   }
+  viewer = null;
   throw new Error("BlueMap unavailable");
 }
 

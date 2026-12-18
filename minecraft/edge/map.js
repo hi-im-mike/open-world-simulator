@@ -7,6 +7,8 @@ const MAP = "maps/crossing/";
 const SETTINGS = MAP + "settings.json";
 const TEXTURES = MAP + "textures.json";
 const MANIFEST = "changes.json";
+const WINDOW = "window.bin";
+const HEADER = 24 * 1024;
 const SCRIPT = "assets/index-Pvo3QD2A.js";
 const STYLE = "assets/index-BgiqB2rB.css";
 const PINNED = new Map([
@@ -16,7 +18,7 @@ const PINNED = new Map([
   ["assets/logo.png", ["image/png", "74695a2859c6598c24d25d64e8af279c8d02ad1c652612ad56d48d2b242ba1d8"]],
   ["lang/en.conf", ["text/plain", "85e6951f16d5211c0f8027e4356e8e62da94904dbaa4e17a03b4ebd54a5f0261"]],
 ]);
-const TILE = /^maps\/crossing\/tiles\/(\d)\/x-?\d(?:\/\d){0,5}\/z-?\d(?:\/\d){0,5}\.(prbm|png)$/;
+const TILE = /^maps\/crossing\/tiles\/(\d)\/x(-?\d(?:\/\d){0,5})\/z(-?\d(?:\/\d){0,5})\.(prbm|png)$/;
 const MIB = 1024 * 1024;
 const MAX_KEYS = 128;
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -49,7 +51,7 @@ const GENERATED = new Map([
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
     THE SOFTWARE. -->
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Millbrook Crossing · BlueMap</title>
+    <title>Frontier · BlueMap</title>
     <link rel="stylesheet" href="./${STYLE}"><style>#app { display:none }</style>
     <script type="module" src="./boot.js"></script></head>
     <body><div id="map-container"></div><div id="app"></div></body></html>`]],
@@ -72,7 +74,7 @@ function typeOf(key) {
   if (PINNED.has(key)) return PINNED.get(key)[0];
   if ([SETTINGS, TEXTURES, MANIFEST].includes(key)) return "application/json";
   const tile = TILE.exec(key);
-  if (tile && (tile[1] === "0") === (tile[2] === "prbm"))
+  if (tile && (tile[1] === "0") === (tile[4] === "prbm"))
     return tile[1] === "0" ? "application/octet-stream" : "image/png";
 }
 
@@ -104,14 +106,20 @@ async function reserve(bucket, key) {
   if (key !== MANIFEST && !quota.keys.includes(key)) quota.keys.push(key);
   if (quota.keys.length > MAX_KEYS) return false;
   quota.next = now + 1000;
-  return !!await bucket.put("_quota", JSON.stringify(quota), {
+  return bucket.put("_quota", JSON.stringify(quota), {
     onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
   });
 }
 
-function validManifest(files) {
-  if (!files || typeof files !== "object" || Array.isArray(files)) return false;
+function validWindow({ files, ranges }, size) {
+  if (!files || typeof files !== "object" || !ranges || typeof ranges !== "object") return false;
   const keys = Object.keys(files);
+  const tileKeys = keys.filter(key => TILE.test(key));
+  if (tileKeys.length !== Object.keys(ranges).length || !tileKeys.every(key => {
+    const pair = ranges[key];
+    return Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger) &&
+      pair[0] >= HEADER && pair[1] > 0 && pair[0] + pair[1] <= size;
+  })) return false;
   return keys.length <= MAX_KEYS && keys.some(key => key.endsWith(".prbm")) &&
     [SETTINGS, TEXTURES, ...PINNED.keys()].every(key => keys.includes(key)) &&
     keys.every(key => key !== MANIFEST && typeOf(key) && typeof files[key] === "string" &&
@@ -120,21 +128,26 @@ function validManifest(files) {
 
 async function upload(request, bucket, key) {
   const length = Number(request.headers.get("Content-Length"));
-  const limit = key === MANIFEST ? 24576 : key === SETTINGS ? 8192 : key === TEXTURES ? 16 * MIB : 4 * MIB;
+  const limit = key === SETTINGS ? 8192 : key === TEXTURES ? 16 * MIB : 4 * MIB;
   if (!request.body || !Number.isSafeInteger(length) || length <= 0 || request.headers.has("Content-Encoding"))
     return reply(400);
   if (length > limit) return reply(413);
   let body = request.body;
-  if (key === MANIFEST) {
-    const files = await request.json().catch(() => null);
-    if (!validManifest(files)) return reply(400);
-    body = JSON.stringify(files);
+  if (key === WINDOW) {
+    // Replace the old manifest atomically with the index and its tile data.
+    if (length <= HEADER) return reply(400);
+    body = await request.arrayBuffer();
+    try {
+      const index = JSON.parse(new TextDecoder().decode(new Uint8Array(body, 0, HEADER)));
+      if (body.byteLength !== length || !validWindow(index, length)) return reply(400);
+    } catch { return reply(400); }
+    key = MANIFEST;
   }
   if (!await reserve(bucket, key)) return reply(429);
   // With a fixed Content-Length, Workers can stream straight to R2 and enforce the checksum.
   const pin = PINNED.get(key)?.[1];
   try {
-    await bucket.put(key, body, pin ? { sha256: pin } : {});
+    await bucket.put(key, body, pin ? { sha256: pin } : { customMetadata: { path: key } });
   } catch {
     return reply(pin ? 422 : 503);
   }
@@ -143,12 +156,14 @@ async function upload(request, bucket, key) {
 
 async function current(bucket, ctx, owner) {
   const cacheKey = PUBLIC + ROOT + MANIFEST;
-  const cache = owner ? null : await caches.open("crossing-bluemap-516");
+  const cache = owner ? null : await caches.open("frontier-bluemap-516");
   const cached = await cache?.match(cacheKey);
   if (cached) return cached.json();
-  const object = await bucket.get(MANIFEST);
+  const object = await bucket.get(MANIFEST, { range: { offset: 0, length: HEADER } });
   if (!object) return null;
-  const data = { time: object.uploaded.getTime(), files: await object.json() };
+  const index = await object.json().catch(() => null);
+  if (!index || !validWindow(index, object.size)) return null;
+  const data = { time: object.uploaded.getTime(), files: index.files, ranges: index.ranges, etag: object.etag };
   if (cache) ctx.waitUntil(cache.put(cacheKey, Response.json(data, { headers: { "Cache-Control": "max-age=5" } })));
   return data;
 }
@@ -162,7 +177,8 @@ export async function mapRequest(request, env, ctx) {
   if (origin === SYNC) {
     if (request.method !== "PUT") return reply(405);
     if (!await authorized(request, env.CROSSING_MAP_SECRET)) return reply(403);
-    return type ? upload(request, env.MAP_BUCKET, key) : reply(404);
+    return PINNED.has(key) || [SETTINGS, TEXTURES, WINDOW].includes(key)
+      ? upload(request, env.MAP_BUCKET, key) : reply(404);
   }
   const owner = origin === OWNER;
   if (!owner && origin !== PUBLIC) return reply(404);
@@ -174,11 +190,19 @@ export async function mapRequest(request, env, ctx) {
   if (!PINNED.has(key)) {
     const manifest = await current(env.MAP_BUCKET, ctx, owner);
     if (!manifest) return reply(404);
-    if (key === MANIFEST) return reply(200, head ? null : JSON.stringify(manifest), type);
-    if (!Object.hasOwn(manifest.files, key)) return reply(404);
+    const { time, files, ranges, etag } = manifest;
+    if (key === MANIFEST) return reply(200, head ? null : JSON.stringify({ time, files }), type);
+    if (!Object.hasOwn(files, key)) return reply(404);
+    if (TILE.test(key)) {
+      if (head) return reply(200, null, type);
+      const [offset, length] = ranges[key];
+      const tile = await env.MAP_BUCKET.get(MANIFEST, { range: { offset, length }, onlyIf: { etagMatches: etag } });
+      if (!tile?.body) return reply(404);
+      return reply(200, tile.body.pipeThrough(new DecompressionStream("gzip")), type);
+    }
   }
   const object = head ? await env.MAP_BUCKET.head(key) : await env.MAP_BUCKET.get(key);
-  if (!object) return reply(404);
+  if (!object || (!PINNED.has(key) && object.customMetadata?.path !== key)) return reply(404);
   const cache = !owner && PINNED.has(key) ? "public, max-age=86400" : "no-store";
   return reply(200, head ? null : object.body, type, cache);
 }

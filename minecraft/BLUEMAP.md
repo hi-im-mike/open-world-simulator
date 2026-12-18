@@ -1,6 +1,6 @@
-# BlueMap 5.16 · bounded 3D for Millbrook
+# BlueMap 5.16 · moving 3D window for Frontier
 
-Use with the [existing-world checklist](README.md). Do not expose BlueMap's webserver,
+Use with the [server checklist](README.md). Do not expose BlueMap's webserver,
 mount the save on the web, or upload the whole webroot. No terrain replay or substitute
 renderer is provided. The public viewer requires WebGL2.
 
@@ -24,13 +24,31 @@ hashes with the Worker pins. It doesn't start Paper or accept resource terms. Up
 require reviewing the pins, file layout, CSP, `BlueMap.HtmlMarker`, tile managers and
 camera controls together. Don't relax the asset allowlist.
 
-## Stage privately on a detached backup
+## Stage privately on a detached server
 
 Keep Crossing disabled, omit production secrets, and prevent inbound map traffic.
 Prepare configuration before starting BlueMap. Use the release's config templates or
 generate them on the isolated copy with `accept-download: false`. Keep only one map,
 an empty dedicated render directory and no custom resources, player skins, markers,
-scripts or world add-ons. Never copy old unmasked tiles into this directory.
+scripts or world add-ons.
+
+With Paper stopped and the old publisher off:
+
+1. Follow [server.properties.example](server.properties.example): `level-name=frontier`,
+   `level-type=minecraft\:normal`, empty `level-seed=` and **no existing frontier save**
+   for first generation. A blank seed does not replace an existing world. Back up the
+   old world and checkpoint separately; never delete them or reuse them for Frontier.
+2. Archive the **entire** old `bluemap/web/maps/crossing/` directory outside the
+   webroot, including `rstate/`, settings, textures and tiles. Never merge renders.
+   Repeat this step if replacing the world or changing storage, not on normal restarts.
+3. Copy [plugins/BlueMap/maps/crossing.conf](plugins/BlueMap/maps/crossing.conf)
+   into the same path under the server root. Remove any other map configs from
+   `plugins/BlueMap/maps/` including auto-generated ones. The filename keeps the
+   public ID `crossing`; the world is `frontier`. No fixed spawn or render mask.
+4. For cutover, keep the old publisher stopped. Use the matching Worker before
+   enabling the new publisher. It ignores legacy manifests and cached indices;
+   terrain is unavailable until the first completed Frontier pass. **Never delete,
+   reorder or reset R2 `_quota`**, even when starting a new world.
 
 In `plugins/BlueMap/`, set these keys in the corresponding HOCON files:
 
@@ -44,6 +62,7 @@ metrics: false
 enabled: false
 
 # plugin.conf
+update-cooldown: 15
 live-player-markers: false
 skin-download: false
 write-players-interval: 0
@@ -60,19 +79,6 @@ styles: []
 storage-type: file
 root: "bluemap/web/maps"
 compression: none
-
-# maps/crossing.conf — the filename sets the map ID
-world: "crossing"
-dimension: "minecraft:overworld"
-name: "Millbrook Crossing"
-start-pos: { x: 0, z: 0 }
-storage: "file"
-enable-perspective-view: true
-enable-hires: true
-enable-flat-view: false
-enable-free-flight-view: false
-render-mask: [ { min-x: -32, max-x: 31, min-z: -32, max-z: 31 } ]
-marker-sets: {}
 ```
 
 Only the owner may set `accept-download: true` in `core.conf`, after confirming
@@ -80,14 +86,17 @@ Java Edition ownership, agreeing to the [EULA](https://www.minecraft.net/eula),
 reviewing the [usage guidelines](https://www.minecraft.net/usage-guidelines)
 and permitting BlueMap's client-resource download. Never redistribute the client JAR.
 Check the render on the backup within 4 GB, including tick times and peak memory.
-Review the entire masked area and generated textures for sensitive builds or content.
+Use only a world approved for public viewing. The local render grows with explored
+terrain; check free disk, generated textures and content. The moving window is not
+a privacy mask: a coarse PNG can include terrain far beyond the crew.
 If light data, licensing, privacy, available memory or quota is uncertain, stop.
 
 After rendering, `bluemap/web/maps/crossing/` must contain `settings.json`,
 `textures.json` and nonempty `tiles/0/...prbm` files. Higher LODs are PNG.
 For example, tile (-13, 0) uses `tiles/0/x-1/3/z0.prbm`. A `.gz` suffix means
-the wrong storage settings. Use real directories, not symlinks. Start with a fresh
-bounded render after changing storage or mask; never delete the world or checkpoint.
+the wrong storage settings. Use real directories, not symlinks. Verify the generated
+geometry: 32×32 hires, scale `[1,1]`, translation `[2,2]`, 500×500 lowres,
+three levels with factor 5. The publisher rejects incompatible geometry.
 
 ## Outbound boundary and cost
 
@@ -104,17 +113,27 @@ bounded render after changing storage or mask; never delete the world or checkpo
   or a global `X-Frame-Options: DENY` to the map. The Worker builds the entry document,
   language list and root settings; only pinned BlueMap code can run. No `live/`,
   player heads, other dimensions, PHP, source maps, file listing or storage metadata.
-- A single background thread scans 10 seconds after each pass, compares file stamps
-  and SHA-256, waits 1.25 seconds per upload and republishes the bounded set on restart.
+- Paper passes the crew centroid to `follow(x, z)` every four seconds. After the
+  first fix, a single background thread probes only a 3×3 mesh window and the PNGs
+  intersecting ±160 blocks (up to 2×2 at each level). It never walks the full render.
+  It waits 27 seconds between passes, compares file stamps and SHA-256, waits 1.25
+  seconds per upload and republishes the current window on restart.
   Only a completed pass advances `changes.json`; an unchanged map heartbeats roughly
-  once a minute. Removed tiles drop out of the public index (up to 5 seconds of edge
-  caching) but still count against the lifetime key limit. Files overwrite in place;
-  this is not a transactional world backup. A failed pass retries without advancing
+  every 81 seconds. Removed tiles drop out of the public index (up to 5 seconds of edge
+  caching). A failed pass, including no nearby meshes, retries without advancing
   the heartbeat. A generic console warning avoids disclosing secrets.
+- Paper uploads seven fixed files and a `window.bin` containing one padded
+  24 KiB JSON index and individually gzipped tiles. The Worker validates index
+  paths, hashes and ranges before replacing the old manifest object in one
+  write. Public `changes.json` still contains only `time` and `files` keyed
+  by real BlueMap paths. R2 range reads require the indexed ETag; a stale
+  request gets 404 rather than the wrong mesh. Even if every scan changes,
+  27 seconds between scans means at most 3,200 window uploads/day, plus
+  static files, restarts and retries. No new R2 keys as explorers travel.
 - The Worker conditionally reserves each write in private `_quota`: one per second,
   at most 4,000 per UTC day including heartbeats, and 128 distinct asset keys over
   the bucket's lifetime. Do not reset the ledger. At most 4 MiB per file except
-  textures (16 MiB), settings (8 KiB) and the separate manifest (24 KiB).
+  textures (16 MiB) and settings (8 KiB); the packed window also fits 4 MiB.
   One writer at the cap uses at most 248,000 successful Class A operations in
   31 days including reservations, and under 525 MiB plus metadata. Rate or quota
   rejection returns 429; do not bypass it.
@@ -128,14 +147,17 @@ bounded render after changing storage or mask; never delete the world or checkpo
 ## Acceptance on the approved instance
 
 1. Open `/minecraft/` on Atlas and World. All five markers should open in frame,
-   with the camera targeting one block above their feet (Y=-59 on this save),
-   not BlueMap's sea-level fallback. Right-drag or twist to orbit, scroll
+   with the camera targeting the crew's actual elevation, not BlueMap's sea-level
+   fallback. Right-drag or twist to orbit, scroll
    or pinch to zoom. Manual framing should survive another position update;
    **Frame all explorers** restores automatic framing. Select each explorer to
    locate them. Confirm only the five
    named markers move, within 10 seconds; match source, action, result and decision
    ID with the private log. No player/marker file requests or private text on Atlas.
-2. With no players online, time a verified Paper edit through world save, BlueMap's
+2. Follow the crew across tile boundaries, including negative coordinates.
+   Verify arriving meshes, removal of departed paths from `changes.json`, and
+   404s for retired tiles. Check that moves reuse R2 paths after the window fills.
+   With no players online, time a verified Paper edit through world save, BlueMap's
    file update, the next manifest and the changed 3D mesh. It must appear within
    120 seconds **without a page reload**. Terrain sync age measures the publisher,
    not BlueMap's render queue. Check BlueMap's own console status if the file never

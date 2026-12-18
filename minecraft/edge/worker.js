@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { depotReading, ids, InvalidFeed, publicFeed, publicJournal } from "./feed.js";
+import { ids, InvalidFeed, publicFeed, publicJournal } from "./feed.js";
 import { mapRequest } from "./map.js";
 export { Crossing } from "./crossing.js";
 
@@ -83,7 +83,8 @@ async function readJSON(request, limit) {
 }
 
 function world(env) {
-  return env.CROSSING.getByName("millbrook-crossing");
+  // Do not inherit a previous world's markers, journal or desired flags.
+  return env.CROSSING.getByName("survival-v1");
 }
 
 async function atlas(env, path, body) {
@@ -130,9 +131,8 @@ async function sync(env, snapshot) {
     try {
       const response = await atlas(env, STATUS);
       if (!response.ok) throw new RequestError(503);
-      const { paused, modelOff, activity, evidence } = await controls(response);
-      return Response.json(await crossing.remember({ paused, modelOff }, refresh,
-        publicJournal(activity), depotReading(evidence)));
+      const { paused, modelOff, activity } = await controls(response);
+      return Response.json(await crossing.remember({ paused, modelOff }, refresh, publicJournal(activity)));
     } catch {
       // Keep the last confirmed flags through a transient outage, never invent defaults.
       console.warn(JSON.stringify({ message: "Crossing status refresh failed" }));
@@ -144,7 +144,7 @@ async function sync(env, snapshot) {
 
 async function feed(env, ctx, owner) {
   // Ignore query strings and request headers: there is only one public representation.
-  const cache = owner ? null : await caches.open("millbrook-crossing-feed-v2");
+  const cache = owner ? null : await caches.open("survival-feed-v1");
   const key = PUBLIC + FEED;
   const cached = await cache?.match(key);
   if (cached) return cached;
