@@ -48,6 +48,7 @@ function select(id) {
   lastView = null;
   render();
   if (id) {
+    void positions();
     $("all").focus({ preventScroll: true });
     if (matchMedia("(max-width: 860px)").matches) $("panel-title").scrollIntoView({ block: "center" });
   } else if (prior) crew.get(prior).row.focus({ preventScroll: true });
@@ -89,7 +90,7 @@ function render() {
     const active = selected === actor.id;
     person.row.disabled = false;
     person.row.setAttribute("aria-pressed", String(active));
-    person.action.textContent = `${actor.action} · ${actor.result}`;
+    person.action.textContent = `${actor.action} · ${actor.result === "pending" ? "in progress" : actor.result}`;
     person.source.textContent = actor.source;
     person.source.dataset.source = actor.source;
     person.supplies.textContent = supplies(actor);

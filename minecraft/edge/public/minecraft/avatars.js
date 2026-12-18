@@ -85,7 +85,16 @@ function figure(Three, id, { skin, shirt, hair, color }) {
   geometry.setAttribute("position", new Three.Float32BufferAttribute(points, 3));
   geometry.setAttribute("color", new Three.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
-  return new Three.Mesh(geometry, new Three.MeshBasicMaterial({ vertexColors: true }));
+  // These are map markers. Draw after the terrain and start with fresh depth
+  // so a canopy or tent cannot hide them, but each figure still shades correctly.
+  const model = new Three.Mesh(geometry, new Three.MeshBasicMaterial({ vertexColors: true, transparent: true }));
+  model.renderOrder = 100;
+  model.onBeforeRender = renderer => {
+    // The preceding transparent leaf/shadow pass may have disabled depth writes.
+    renderer.state.buffers.depth.setMask(true);
+    renderer.clearDepth();
+  };
+  return model;
 }
 
 export function avatars(frame, crew, select) {
@@ -97,7 +106,6 @@ export function avatars(frame, crew, select) {
     const marker = new BlueMap.ObjectMarker(id);
     const model = figure(Three, id, person);
     model.name = id;
-    model.onClick = () => { select(id); return true; };
     const shadow = new Three.Mesh(new Three.CircleGeometry(.51, 20),
       new Three.MeshBasicMaterial({ color: "#172422", opacity: .36, transparent: true, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2;
@@ -161,6 +169,25 @@ export function avatars(frame, crew, select) {
     });
   }
   viewer.events.addEventListener("bluemapCameraMoved", arrange);
+  // Pick the same figures that are drawn above the terrain, even under leaves.
+  const ray = new Three.Raycaster();
+  const figures = [...markers.values()].map(m => m.model);
+  let pointer;
+  const doc = frame.contentDocument;
+  doc.addEventListener("pointerdown", event => {
+    pointer = event.isPrimary && event.button === 0 ? event : null;
+  }, true);
+  doc.addEventListener("pointerup", event => {
+    if (event.pointerId !== pointer?.pointerId ||
+        Math.hypot(pointer.clientX - event.clientX, pointer.clientY - event.clientY) > 5) return;
+    pointer = null;
+    if (event.target.closest("button")) return;
+    ray.setFromCamera(new Three.Vector2(2 * event.clientX / frame.clientWidth - 1,
+      1 - 2 * event.clientY / frame.clientHeight), viewer.camera);
+    const hit = ray.intersectObjects(figures, false)[0];
+    if (!hit) return;
+    select(hit.object.name);
+  }, true);
   return (actors, selected) => {
     const centerX = actors.reduce((sum, a) => sum + a.x, 0) / actors.length;
     const centerZ = actors.reduce((sum, a) => sum + a.z, 0) / actors.length;
