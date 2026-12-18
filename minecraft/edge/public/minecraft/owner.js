@@ -42,12 +42,13 @@ export function ownerControls({ $, el, json, crew, poll }) {
     const rows = [...crew].map(([id, p]) => `${p.name}: ${counts[id] ?? 0}`);
     $("receipts").replaceChildren(el("p", rows.join(" · ")));
     for (const receipt of state.evidence?.[actor] || []) {
+      const stats = receipt.survivalAtSelection;
+      const context = stats ? ` · ${stats.night ? "Night" : "Day"} at Y ${stats.y} · ` +
+        `Food ${stats.food}/20 · Wood ${stats.wood} · Stone ${stats.stone}` : "";
       $("receipts").append(el("p", `${receipt.decisionId} · ${receipt.options.join(", ")} → ` +
-        `${receipt.choice} · ${receipt.source} · ${receipt.result}`));
+        `${receipt.choice} · ${receipt.source} · ${receipt.result}${context}`));
     }
-    const offer = state.offers?.[actor];
-    if (offer) $("receipts").append(el("p", `Council offer: up to ${offer.quantity} permits, ${offer.cost} gold each.`));
-    if (state.lessons?.[actor]) $("receipts").append(el("p", `Mission: ${state.lessons[actor]}`));
+    if (state.lessons?.[actor]) $("receipts").append(el("p", `Last success: ${state.lessons[actor]}`));
   }
   async function status(feedback = "") {
     if (sending) return;

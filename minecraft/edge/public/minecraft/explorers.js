@@ -1,21 +1,21 @@
-// Field-guide copy and original colors, based on the public Millbrook roster.
+// Field-guide copy and original colors, based on the public roster.
 // This module never reads the private simulation, memories or owner status.
 export const crew = new Map([
   ["juniper", { name: "Juniper", role: "Cartographer", color: "#ba473b", hair: "#a34a2b", skin: "#ffc599", shirt: "#d85d46",
-    bio: "Juniper Pinecone sets out from the Pinecone Inn with a map in hand. She charts routes and shares her finds with the crew.",
-    goal: "Map new lands and show the others where the rarest treasures lie." }],
+    bio: "Juniper Pinecone reads the shape of the land. She charts routes and shares her finds with the crew.",
+    goal: "Find safe routes to food, timber and shelter." }],
   ["mei", { name: "Mei", role: "Trading guild steward", color: "#305da5", hair: "#27263c", skin: "#ffce9e", shirt: "#578ee6",
-    bio: "Mei keeps track of what Millbrook has and what it lacks. The guild relies on her to spot a shortage before a project stalls.",
-    goal: "Make a fortune bringing scarce materials to the exchange." }],
+    bio: "Mei keeps a careful eye on supplies. She spots shortages before the rest of the crew does.",
+    goal: "Gather enough food to last through the night." }],
   ["okafor", { name: "Mr. Okafor", role: "Inventor", color: "#177453", hair: "#e5dfcb", skin: "#945639", shirt: "#46a184",
-    bio: "The inventor behind Okafor’s Hardware turns unusual finds into tools and landmarks for fellow travelers.",
-    goal: "Build mineral beacons so every expedition can find its way home." }],
+    bio: "Mr. Okafor studies the stone underfoot and looks for useful materials in exposed rock.",
+    goal: "Find a reliable source of stone and timber." }],
   ["tasha", { name: "Tasha", role: "Pioneer", color: "#995211", hair: "#49302c", skin: "#c77b4e", shirt: "#ffa94c",
-    bio: "Tasha scouts places where a settlement could take root. She’s just as happy laying the first blocks as choosing the site.",
-    goal: "Find promising places for communities and build colorful settlements." }],
+    bio: "Tasha scouts places to camp. She’s just as happy laying the first blocks as choosing the site.",
+    goal: "Find a safe place and make shelter before dark." }],
   ["norm", { name: "Norm", role: "Entertainer", color: "#8445a2", hair: "#603b31", skin: "#edaa82", shirt: "#ae75cb",
-    bio: "Norm brings Millbrook’s sense of fun to the expedition. He pitches in on group builds and looks for reasons to celebrate.",
-    goal: "Spread cheer and find ways to make others happy." }],
+    bio: "Norm brings a sense of fun to the expedition. He likes to forage and swap stories after a long trek.",
+    goal: "Stay fed and rested for the next adventure." }],
 ]);
 
 // Small pixel portraits double as a color key for the markers in the world.
@@ -44,19 +44,21 @@ export function portrait(id, person) {
 }
 
 const entries = {
-  explore: "Scouted a route", survey: "Surveyed the river", rest: "Took a break",
-  petition: "Asked the council for timber", gather: "Gathered a log",
-  stock: "Stocked the shared chest", build: "Placed a block", light: "Installed a lantern",
-  deliver: "Delivered supplies",
+  explore: "Scouted a route", chop: "Chopped wood", mine: "Mined stone",
+  forage: "Foraged for food", eat: "Ate", shelter: "Made shelter", rest: "Rested",
 };
 
-export function fieldNote({ action, result, project, x, z }) {
-  const where = x < 0 ? "west bank" : x >= 10 ? "east bank" : "crossing";
-  if (result === "blocked") return `Couldn’t ${action} on the ${where}. The route was blocked.`;
-  const task = project && action === "build"
-    ? `Placed ${project === "bridge" ? "a plank" : "a hay bale"} for the ${project}`
-    : entries[action];
-  return `${task} at the ${where} (${x}, ${z}).`;
+export function fieldNote({ action, result, x, z, wood }) {
+  const task = result === "blocked" ? "Attempt blocked" : entries[action];
+  return `${task} at X ${x}, Z ${z}. Wood: ${wood}.`;
+}
+
+export function supplies({ food, wood, stone }) {
+  return `Food ${food}/20 · Wood ${wood} · Stone ${stone}`;
+}
+
+export function decisionLabel({ action, decisionId }) {
+  return decisionId || (action === "waiting" ? "No decision yet" : "Local reflex");
 }
 
 export function showProfile(id, feed) {
@@ -76,6 +78,9 @@ export function showProfile(id, feed) {
     set("goal", person.goal);
   }
   set("decision", actor.action === "waiting" ? "Waiting for a decision" : `${actor.action} · ${actor.result}`);
+  set("event", decisionLabel(actor));
+  set("supplies", supplies(actor));
+  set("position", `X ${Math.floor(actor.x)} · Y ${Math.floor(actor.y)} · Z ${Math.floor(actor.z)}`);
   set("source", actor.source);
   panel.querySelector(".source").dataset.source = actor.source;
   const list = panel.querySelector("ol");

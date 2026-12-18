@@ -3,15 +3,14 @@ import { DurableObject } from "cloudflare:workers";
 const REFRESH_INTERVAL = 60_000;
 const MIN_SYNC_INTERVAL = 1_000;
 
-// One private instance. Use fresh keys, never the pilot's snapshot or command queue.
+// One private instance for the survival world.
 export class Crossing extends DurableObject {
   latest() {
     const { kv } = this.ctx.storage;
     const feed = kv.get("markers")?.feed;
     if (!feed) return null;
-    const { journal, depot } = kv.get("controls") ?? {};
+    const { journal } = kv.get("controls") ?? {};
     if (journal?.length) feed.journal = journal;
-    if (depot) feed.depot = depot;
     return feed;
   }
 
@@ -34,16 +33,14 @@ export class Crossing extends DurableObject {
     return { desired, refresh };
   }
 
-  remember({ paused, modelOff }, refresh, journal, depot) {
+  remember({ paused, modelOff }, refresh, journal) {
     const { kv } = this.ctx.storage;
     const cached = kv.get("controls");
     // A delayed status read must never undo a newer owner command.
     if (refresh && cached?.refresh !== refresh) return cached?.desired;
     const desired = { paused, modelOff };
-    // A finished project can outlast Atlas's 35-minute status window.
-    // Preserve the dated reading, never turn a missing observation into zero.
     kv.put("controls", { desired, next: Date.now() + REFRESH_INTERVAL,
-      journal: journal ?? cached?.journal, depot: depot ?? cached?.depot });
+      journal: journal ?? cached?.journal });
     return desired;
   }
 }

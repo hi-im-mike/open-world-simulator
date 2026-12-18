@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f5ec">
-  <title>Millbrook Crossing · Minecraft field atlas</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163a32'/%3E%3Cpath d='M6 23V12h20v11M4 17h24M11 9v8m10-8v8' stroke='%23f7c774' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <title>Frontier · Minecraft survival</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163a32'/%3E%3Cpath d='M4 25L16 6l12 19h-9l-3-7-3 7z' fill='%23f7c774'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -16,11 +16,11 @@
       <circle cx="44" cy="26" r="14" fill="#f8ba55"/>
       <path fill="#549582" d="M8 40 25 18l13 21 12-8 15 12z"/>
       <path fill="#1d5848" d="m18 13-8 15h4L5 40h25l-8-12h4zm45 5-7 13h4l-8 10h22l-8-10h4z"/>
-      <path d="M8 51q31-20 64 0" stroke="#183e36" stroke-width="7" fill="none"/>
-      <path d="M7 44q33-20 66 0M14 37v15m52-15v15M26 33v13m28-13v13" stroke="#183e36" stroke-width="3" fill="none" stroke-linecap="round"/>
-      <path d="M17 56q15-7 30 0t18 0M27 63q10-5 20 0" stroke="#509d9c" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <path fill="#183e36" d="M16 59 39 23l25 36z"/>
+      <path fill="#ffc265" d="m22 56 17-27 18 27H45l-6-13-6 13z"/>
+      <path d="M13 59h54" stroke="#183e36" stroke-width="4" stroke-linecap="round"/>
     </svg>
-    <div><p class="label">Minecraft field atlas</p><h1>Millbrook Crossing</h1></div>
+    <div><p class="label">Minecraft survival</p><h1>Frontier</h1></div>
     <div class="connection">
       <strong id="status" role="status">Connecting</strong>
       <span id="age"></span>
@@ -30,7 +30,7 @@
   <main>
     <section class="panel viewer" aria-label="Live 3D world">
       <div class="scene">
-        <iframe id="map" title="Millbrook in BlueMap 3D. Drag to pan, right-drag to orbit, scroll to zoom."></iframe>
+        <iframe id="map" title="Survival world in BlueMap 3D. Drag to pan, right-drag to orbit, scroll to zoom."></iframe>
         <div id="notice" role="status">
           <svg viewBox="0 0 100 100" width="86" aria-hidden="true" fill="none" stroke="#205745" stroke-width="4" stroke-linejoin="round">
             <circle fill="#ffe9a5" stroke="none" cx="50" cy="50" r="46"/>
@@ -56,35 +56,10 @@
     <section class="panel explorers">
       <div class="heading">
         <h2 id="panel-title">Explorers</h2>
-        <button id="stock" aria-controls="supplies">
-          <svg width="18" height="16" viewBox="0 0 18 16" fill="#c58841" stroke="#6b431d" aria-hidden="true">
-            <rect x="1" y="2" width="16" height="13" rx="2"/>
-            <path d="M1 7h16" stroke-width="2"/>
-            <rect x="7" y="5" width="4" height="5" rx=".6" fill="#ffdc75"/>
-          </svg>
-          Supplies
-        </button>
         <button id="all" hidden>Show all</button>
       </div>
-      <p id="hint">Choose a figure or name to open their journal.</p>
+      <p id="hint">Choose an explorer to follow them and read their journal.</p>
       <div id="roster"></div>
-      <article id="supplies" hidden aria-labelledby="panel-title">
-        <strong class="historical">Historical counts · Not live</strong>
-        <p>These are the last counts the crew reported, not a full chest inventory.</p>
-        <section>
-          <h3>West store</h3>
-          <p>Chest at −4, −2</p>
-          <div class="heading"><b>Oak planks</b><strong id="planks">Unknown</strong></div>
-          <p id="store-time"></p>
-        </section>
-        <section>
-          <h3>East depot</h3>
-          <p>Chest at 13, −2</p>
-          <div class="heading"><b>Wheat</b><strong id="wheat">Unknown</strong></div>
-          <p id="depot-time"></p>
-        </section>
-        <p>The haystack and bench use nine wheat per bale from the same depot. The crew doesn’t report lantern or bale counts.</p>
-      </article>
       <article id="profile" hidden aria-labelledby="explorer-name">
         <div class="identity">
           <span class="picture"></span>
@@ -93,14 +68,21 @@
             <strong data-field="role"></strong>
           </div>
         </div>
-        <p data-field="bio"></p>
-        <div class="goal"><h4 class="label">Personal goal</h4><p data-field="goal"></p></div>
-        <h4 class="label">Latest decision</h4>
+        <div class="heading">
+          <code data-field="position"></code>
+          <button id="follow" title="Center the camera and resume following">Recenter</button>
+        </div>
+        <p class="supplies" data-field="supplies"></p>
+        <h4 class="label">Latest action</h4>
         <div class="heading current">
           <strong data-field="decision"></strong>
           <span class="source" data-field="source"></span>
         </div>
+        <code data-field="event"></code>
+        <p data-field="bio"></p>
+        <div class="goal"><h4 class="label">Survival focus</h4><p data-field="goal"></p></div>
         <h4 class="label">Field journal</h4>
+        <p>Recent decisions, excluding local reflexes.</p>
         <ol></ol>
         <p class="empty">No recent entries for this explorer.</p>
       </article>

@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.unstubAllGlobals();
   await runInDurableObject(stub(), (_, ctx) => ctx.storage.deleteAll());
-  await (await caches.open("millbrook-crossing-feed-v2")).delete(atlas + "feed");
+  await (await caches.open("survival-feed-v1")).delete(atlas + "feed");
 });
 
 async function request(url, init = {}, config = bindings) {
@@ -79,7 +79,8 @@ function fixture() {
   return {
     time: Date.now(), paused: false, modelOff: false,
     actors: ["juniper", "mei", "okafor", "tasha", "norm"].map(id => ({
-      id, x: 0.5, y: -12, z: 8, action: "explore", source: "foundry", decisionId: `${id}:1`, result: "success",
+      id, x: 12345.5, y: 112, z: -8765, action: "explore", source: "foundry", decisionId: `${id}:1`, result: "success",
+      food: 20, wood: 0, stone: 12,
     })),
   };
 }
@@ -154,8 +155,30 @@ test("accepts five distinct markers in any order, including an explorer awaiting
   const data = fixture();
   data.actors.reverse();
   Object.assign(data.actors[0], { action: "waiting", source: "waiting", decisionId: "", result: "waiting" });
-  Object.assign(data.actors[1], { action: "petition", source: "rules", result: "pending" });
+  Object.assign(data.actors[1], { action: "forage", source: "rules", result: "pending" });
+  Object.assign(data.actors[2], { action: "eat", source: "rules", decisionId: "", food: 0 });
   expect(publicFeed(data)).toEqual(data);
+});
+
+test("allows only survival action names and intact nonnegative supplies", () => {
+  const data = fixture();
+  const marker = data.actors[0];
+  for (const action of ["explore", "chop", "mine", "forage", "eat", "shelter", "rest", "waiting"]) {
+    marker.action = action;
+    expect(publicFeed(data)).toEqual(data);
+  }
+  for (const key of ["food", "wood", "stone"]) {
+    const original = marker[key];
+    for (const value of [null, undefined, "7", -1, .5, Number.MAX_SAFE_INTEGER + 1, ...(key === "food" ? [21] : [])]) {
+      marker[key] = value;
+      expect(() => publicFeed(data)).toThrow(InvalidFeed);
+    }
+    marker[key] = original;
+  }
+  for (const action of ["petition", "survey", "gather", "stock", "build", "light", "deliver"]) {
+    marker.action = action;
+    expect(() => publicFeed(data)).toThrow(InvalidFeed);
+  }
 });
 
 test("rejects malformed, out-of-bounds and duplicate feed data", () => {
@@ -173,11 +196,29 @@ test("rejects malformed, out-of-bounds and duplicate feed data", () => {
   }
 });
 
-const stub = () => env.CROSSING.getByName("millbrook-crossing");
+const stub = () => env.CROSSING.getByName("survival-v1");
 const advance = (refresh = false) => runInDurableObject(stub(), (_, ctx) => {
   const { kv } = ctx.storage;
   kv.put("markers", { ...kv.get("markers"), received: 0 });
   if (refresh) kv.put("controls", { ...kv.get("controls"), next: 0 });
+});
+
+test("a new world never reads the prior scenario's cached snapshots or controls", async () => {
+  const legacy = env.CROSSING.getByName("millbrook-crossing");
+  const cache = await caches.open("millbrook-crossing-feed-v2");
+  try {
+    await legacy.sync(fixture());
+    await legacy.remember({ paused: false, modelOff: false });
+    await cache.put(atlas + "feed", Response.json({ depot: { wheat: 10 } },
+      { headers: { "Cache-Control": "max-age=60" } }));
+    expect((await request(atlas + "feed")).status).toBe(404);
+    expect((await request(world + "feed", { headers: owner })).status).toBe(404);
+    expect(await (await post(sync, plugin, fixture())).json()).toEqual(desired);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  } finally {
+    await cache.delete(atlas + "feed");
+    await runInDurableObject(legacy, (_, ctx) => ctx.storage.deleteAll());
+  }
 });
 
 test("persists only the projected snapshot, with a canonical public cache and fresh private reads", async () => {
@@ -207,7 +248,9 @@ test("persists only the projected snapshot, with a canonical public cache and fr
 test("forwards only authenticated decision and outcome bodies, never cookies or bearer tokens", async () => {
   const observation = { world: crypto.randomUUID(), actor: "mei", version: 1, x: -1, z: 5, stock: 2 };
   const outcome = { ...observation, choice: "rest", decisionId: "mei:1", source: "rules", result: "success" };
-  for (const [path, input] of [["decide", { ...observation, choices: ["rest", "gather"] }], ["outcome", outcome]]) {
+  const survival = { y: -38, food: 18, wood: 2, stone: 7, night: true };
+  const decide = { ...observation, choices: ["rest", "shelter"], periodSeconds: 300, survival };
+  for (const [path, input] of [["decide", decide], ["outcome", outcome]]) {
     const url = privateBase + path;
     for (const base of [world, atlas]) {
       expect((await post(base + path, { ...owner, ...decision }, input)).status).toBe(405);
@@ -272,53 +315,31 @@ test("an in-flight refresh cannot overwrite an owner command", async () => {
 });
 
 test("shares only structured journal facts on the existing refresh, never private notes or receipts", async () => {
-  const build = { agent: "mei", turn: 51, text: "build success at (12, -6) for the depot haystack; 0 shared planks" };
+  const entry = { agent: "mei", turn: 51, text: "chop success at (212451, -654321); wood: 125" };
   const activity = [
-    { ...build, turn: 48, agent: "player" },
-    { ...build, turn: 49, text: "whisper success at (0, 1); 0 shared planks" },
-    { ...build, turn: 50, text: "petition blocked at (-4, 0); 2 shared planks. secret council terms" },
-    { ...build, from: "Vulcan" }, { ...build, from: "private name", note: "secret" },
-    { ...build, turn: 52, text: "explore success at (10, 2) for the secret; 0 shared planks" },
-    { ...build, turn: 53, text: "explore success at (400, 2); 0 shared planks" },
-    { ...build, turn: "secret" },
+    { ...entry, turn: 48, agent: "player" },
+    { ...entry, turn: 49, text: "whisper success at (0, 1); wood: 0" },
+    { ...entry, turn: 50, text: "mine blocked at (-4, 0); wood: 2" },
+    { ...entry, from: "Vulcan" }, { ...entry, from: "private name", note: "secret" },
+    { ...entry, turn: 52, text: entry.text + ". secret" },
+    { ...entry, turn: 53, text: "explore success at (30000001, 2); wood: 0" },
+    { ...entry, turn: "secret" },
   ];
-  upstream.mockReturnValueOnce(Response.json({ ...state, activity }));
+  const evidence = { mei: [{ survivalAtSelection: { food: 5, wood: 6, stone: 7, night: true }, reason: "secret" }] };
+  upstream.mockReturnValueOnce(Response.json({ ...state, activity, evidence }));
   const data = fixture();
-  expect(await (await post(sync, plugin, { ...data, journal: ["injected"] })).json()).toEqual(desired);
+  expect(await (await post(sync, plugin, { ...data, journal: ["injected"], depot: { wheat: 6 } })).json()).toEqual(desired);
   await evictDurableObject(stub());
   const journal = [
-    { turn: 51, id: "mei", action: "build", result: "success", x: 12, z: -6, project: "depot haystack", planks: 0 },
-    { turn: 50, id: "mei", action: "petition", result: "blocked", x: -4, z: 0, project: null, planks: 2 },
+    { turn: 51, id: "mei", action: "chop", result: "success", x: 212451, z: -654321, wood: 125 },
+    { turn: 50, id: "mei", action: "mine", result: "blocked", x: -4, z: 0, wood: 2 },
   ];
   expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, journal });
   expect(upstream).toHaveBeenCalledTimes(1);
   await post(world + "command", owner, { action: "model-off" });
   expect(await stub().latest()).toEqual({ ...data, journal });
   const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
-  expect(JSON.stringify(saved)).not.toMatch(/secret|private|injected|evidence|whisper|Vulcan/);
-});
-
-test("keeps the last dated wheat reading, without publishing private receipts or assuming missing means zero", async () => {
-  const observation = (selectedAt, available, name = "riverbank-bench", material = "wheat") => ({
-    selectedAt, reason: "secret", decisionId: "private", projectAtSelection: { name, material, available },
-  });
-  const evidence = {
-    juniper: [observation(180, 19), observation(240, 0)],
-    norm: [observation(210, 10), observation(260, 1, "private"), observation(280, 1, "bridge", "oak_planks"),
-      observation(310, -1), observation(320, 65), observation(330, "private"), observation(340, 1.5)],
-    other: [observation(350, 64)],
-  };
-  const data = fixture();
-  const depot = { wheat: 0, observed: 240000 };
-  upstream.mockReturnValueOnce(Response.json({ ...state, evidence }));
-  expect(await (await post(sync, plugin, { ...data, depot: { wheat: 64 } })).json()).toEqual(desired);
-  expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, depot });
-  await evictDurableObject(stub());
-  await advance(true);
-  await post(sync, plugin, data);
-  expect(await stub().latest()).toEqual({ ...data, depot });
-  const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
-  expect(JSON.stringify(saved)).not.toMatch(/secret|private|evidence|whisper|projectAtSelection/);
+  expect(JSON.stringify(saved)).not.toMatch(/secret|private|injected|evidence|whisper|Vulcan|survivalAtSelection|depot/);
 });
 
 test("backs off on status outages, preserving confirmed flags without inventing defaults", async () => {

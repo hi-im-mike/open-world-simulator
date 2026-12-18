@@ -1,6 +1,7 @@
 package com.mikegulik.crossing;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
@@ -42,15 +43,16 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         saveDefaultConfig();
         if (!getConfig().getBoolean("enable-intelligence")) {
-            getLogger().info("Millbrook disabled. The old pilot setting does not authorize a new run.");
+            getLogger().info("Survival disabled. Configure Crossing before enabling.");
             return;
         }
         try {
             world = getServer().getWorlds().getFirst();
             if (!getServer().getOnlineMode() || !getServer().hasWhitelist() || !getServer().isWhitelistEnforced()
-                    || !world.getName().equals("crossing") || world.getSeed() != 731
+                    || !world.getName().equals("frontier") || world.getEnvironment() != World.Environment.NORMAL
+                    || world.getWorldType() == WorldType.FLAT
                     || !getServer().getOnlinePlayers().isEmpty() || !getServer().getOperators().isEmpty()) {
-                throw new IllegalStateException("Require a dedicated crossing world, online mode, enforced allowlist and no players or operators");
+                throw new IllegalStateException("Require a normal frontier world, online mode, enforced allowlist and no players or operators");
             }
             spectators = spectatorAccess(getConfig().getString("spectator-uuid", ""),
                     getServer().getWhitelistedPlayers().stream().map(OfflinePlayer::getUniqueId)
@@ -72,27 +74,52 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
 
     private void start(String map) {
         try {
+            Path checkpoint = getDataFolder().toPath().resolve("survival.json");
+            site = new PaperSite(world, this);
+            if (Files.exists(checkpoint)) {
+                activate(map, checkpoint, null);
+                return;
+            }
+            Location origin = site.landing();
+            getLogger().info("Generating the expedition landing area");
+            List<CompletableFuture<Chunk>> loading = new ArrayList<>();
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
+                loading.add(world.getChunkAtAsync((origin.getBlockX() >> 4) + dx, (origin.getBlockZ() >> 4) + dz));
+            }
+            CompletableFuture.allOf(loading.toArray(CompletableFuture[]::new)).whenComplete((done, error) -> {
+                if (isEnabled()) getServer().getScheduler().runTask(this, () -> {
+                    if (error != null) halt(new IllegalStateException("Could not generate terrain", error));
+                    else activate(map, checkpoint, origin);
+                });
+            });
+        } catch (Exception error) {
+            halt(error);
+        }
+    }
+
+    private void activate(String map, Path checkpoint, Location origin) {
+        try {
             int seconds = Crossing.periodSeconds(getConfig().get("decision-period-seconds"));
-            Path checkpoint = getDataFolder().toPath().resolve("checkpoint.json");
-            int ground = world.getHighestBlockYAt(-5, 0);
-            site = new PaperSite(world, ground);
-            Checkpoint state = Checkpoint.read(checkpoint, world.getUID(), site, ground);
-            world.setDifficulty(Difficulty.PEACEFUL);
+            Checkpoint state = origin != null ? new Checkpoint(world.getUID(), site.starts(origin))
+                    : Checkpoint.read(checkpoint, world.getUID());
+            world.setDifficulty(Difficulty.NORMAL);
             world.setGameRule(GameRules.PVP, false);
             world.setGameRule(GameRules.MOB_GRIEFING, false);
-            world.setGameRule(GameRules.SPAWN_MOBS, false);
+            world.setGameRule(GameRules.SPAWN_MOBS, true);
             world.setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
             world.setGameRule(GameRules.TNT_EXPLODES, false);
             world.setGameRule(GameRules.SPECTATORS_GENERATE_CHUNKS, false);
             world.setGameRule(GameRules.ALLOW_ENTERING_NETHER_USING_PORTALS, false);
             world.setGameRule(GameRules.RESPAWN_RADIUS, 0);
-            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 0; z++) world.addPluginChunkTicket(x, z, this);
             site.spawn(state);
             engine = new Crossing(site, state, client, () -> state.write(checkpoint), getLogger()::info, seconds);
             state.write(checkpoint);
-            getLogger().info("Decision period: " + seconds + "s per explorer; 15s stagger");
+            getLogger().info("Frontier ready: five explorers, world=" + world.getUID() + ", decision period=" + seconds + "s");
             publisher = new BlueMapPublisher(Path.of("bluemap/web"), map);
-            getServer().getScheduler().runTaskTimer(this, this::tick, 10, 10);
+            site.follow();
+            getServer().getScheduler().runTaskTimer(this, this::tick, 40, 10);
+            // BlueMap reads saved chunks. Waiting for vanilla autosave leaves moving NPCs over a blank map.
+            getServer().getScheduler().runTaskTimer(this, () -> world.save(), 180, 600);
         } catch (Exception error) {
             halt(error);
         }
@@ -101,7 +128,7 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onJoin(PlayerJoinEvent event) {
         var player = event.getPlayer();
         if (player.hasMetadata("NPC")) return;
-        if (!spectators.contains(player.getUniqueId())) player.kick(Component.text("Private pilot"));
+        if (!spectators.contains(player.getUniqueId())) player.kick(Component.text("Private world"));
         else player.setGameMode(GameMode.SPECTATOR);
     }
     @EventHandler public void onPortal(PlayerPortalEvent event) { event.setCancelled(true); }
@@ -125,6 +152,8 @@ public final class CrossingPlugin extends JavaPlugin implements Listener {
             if (receivedControls) engine.tick(now);
             if (syncing == null && now >= nextSync) {
                 nextSync = now + 4_000;
+                var center = site.follow();
+                publisher.follow(center.x(), center.z());
                 syncing = client.sync(engine.feed(now)).exceptionally(error -> null);
             }
         } catch (Exception error) {

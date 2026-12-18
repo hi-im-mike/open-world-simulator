@@ -1,6 +1,6 @@
 name: Crossing
-version: 2.1.0
+version: 3.0.0
 main: com.mikegulik.crossing.CrossingPlugin
 api-version: '1.21.11'
 depend: [Citizens]
-description: Five independent Millbrook explorers in the existing Crossing world
+description: Five autonomous explorers on a random survival Overworld

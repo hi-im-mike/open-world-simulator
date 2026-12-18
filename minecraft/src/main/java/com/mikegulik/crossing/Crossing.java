@@ -1,123 +1,124 @@
 package com.mikegulik.crossing;
 
 import static com.mikegulik.crossing.DecisionClient.*;
-import static com.mikegulik.crossing.Settlement.*;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
-/** Poll immutable HTTP results on Paper's thread. No actor owns a shared turn, route or job. */
+/** Atlas picks occasional goals; navigation, gathering and survival continue between calls. */
 final class Crossing {
-    static final int DEFAULT_SECONDS = 300;
-    static final long STAGGER = 15_000, ROUTE_LIMIT = 60_000;
+    static final List<String> IDS = List.of("juniper", "mei", "okafor", "tasha", "norm");
+    static final long STAGGER = 15_000;
 
     static int periodSeconds(Object value) {
-        if (value == null) return DEFAULT_SECONDS;
-        if (value instanceof Integer seconds && seconds >= DEFAULT_SECONDS && seconds <= 86_400) return seconds;
+        if (value == null) return 300;
+        if (value instanceof Integer seconds && seconds >= 300 && seconds <= 86_400) return seconds;
         throw new IllegalArgumentException("decision-period-seconds must be an integer from 300 to 86400");
     }
+
     interface Transport {
         CompletableFuture<Selection> decide(Observation observation);
         CompletableFuture<Boolean> outcome(Outcome report);
     }
 
+    record Pos(int x, int y, int z) {
+        Pos offset(int dx, int dy, int dz) { return new Pos(x + dx, y + dy, z + dz); }
+        double distance(Pos p) { return Math.hypot(x - p.x, z - p.z); }
+    }
+    record Point(double x, double y, double z) {
+        Pos cell() { return new Pos((int)Math.floor(x), (int)Math.floor(y), (int)Math.floor(z)); }
+    }
+    record Work(Pos target, Pos block) {}
+    interface Site {
+        boolean night();
+        Point location(int i);
+        boolean alive(int i);
+        void respawn(int i);
+        void stop(int i);
+        void pause(int i, boolean paused);
+        Map<String, Work> options(int i);
+        boolean arrived(int i, Work work);
+        void walk(int i, Pos target);
+        boolean perform(int i, String action, Work work);
+        void pack(int i);
+    }
+
     static final class Resident {
         String id;
         Pos position;
-        long version, due;
-        Long started;
-        boolean log, wheat, petitioned;
+        // Expedition kit: packed tent, pick, and trail rations. Only harvested blocks count as stock.
+        List<Pos> tent = new ArrayList<>();
+        int wood, stone, food = 20, meals = 6, exertion, pick = 59;
+        double health = 20;
+        long version, due, started;
         Observation pending;
         Selection selection;
-        Work applying;
-        Outcome last;
-        boolean unreported;
-
+        Outcome outbox;
+        String action = "waiting", source = "waiting", decisionId = "", result = "waiting";
         transient CompletableFuture<Selection> reply;
         transient CompletableFuture<Boolean> receipt;
-        transient long retryAt, deadline;
+        transient long retryAt, deadline, nextAction;
         transient Map<String, Work> options;
-        transient boolean invalidated, visitedStore;
+        transient Work work;
 
         Resident(String id, Pos position) {
             this.id = id;
             this.position = position;
         }
+
+        String choose(Set<String> available) {
+            if (available.contains("shelter")) return "shelter";
+            if (available.contains("eat") && food <= 16) return "eat";
+            if (meals < 6 && !action.equals("forage") && available.contains("forage")) return "forage";
+            if (!action.equals("chop") && available.contains("chop") && (wood <= stone || pick == 0))
+                return "chop";
+            if (!action.equals("mine") && !action.equals("chop") && available.contains("mine")) return "mine";
+            if (available.contains("explore")) return "explore";
+            return available.iterator().next();
+        }
     }
 
     private final Site site;
-    private final Settlement settlement;
     private final Checkpoint state;
     private final Transport client;
     private final Runnable persist;
     private final Consumer<String> log;
     private final int seconds;
     private long nextSlot;
-    private Projects.Active project;
 
     Crossing(Site site, Checkpoint state, Transport client, Runnable persist, Consumer<String> log, int seconds) {
         this.seconds = periodSeconds(seconds);
         this.site = site;
-        this.settlement = new Settlement(site);
         this.state = state;
         this.client = client;
         this.persist = persist;
         this.log = log;
         for (int i = 0; i < IDS.size(); i++) {
             Resident r = state.residents.get(i);
-            // Honor already scheduled deadlines. 2.0.0 saves predate started
-            // and always scheduled the next turn fifteen minutes after reply.
-            long started = r.started == null ? r.due - 900_000 : r.started;
-            nextSlot = Math.max(nextSlot, started + STAGGER);
-            if (r.pending == null) continue;
-            // Never re-submit a model request or replay a walk after a restart.
-            if (r.applying != null) {
-                settlement.apply(r);
-                finish(i, r, "success");
-            } else {
-                if (r.selection == null) r.selection = fallback(r);
-                finish(i, r, "stale");
-            }
-        }
-        refreshProject();
-    }
-
-    private void refreshProject() {
-        Projects.Active next = Projects.current(site);
-        if (project != null && (next == null || project.plan() != next.plan())) {
-            log.accept("project=" + project.plan().name() + " complete");
-            // Retire selections from the previous project, including petitions,
-            // but always drain their receipts through the normal outbox.
-            for (Resident r : state.residents) if (r.pending != null) r.invalidated = true;
-        }
-        project = next;
-        if (next == null) {
-            log.accept("Projects complete; explorers idle. No new decisions.");
-        } else {
-            Project p = next.describe(site);
-            log.accept("project=" + p.name() + " remaining=" + p.remaining() + "/" + p.total()
-                    + " material=" + p.material() + " perBlock=" + p.perBlock() + " available=" + p.available());
+            nextSlot = Math.max(nextSlot, r.started + STAGGER);
+            // Never replay an edit or a paid selection after restart.
+            if (r.pending != null) finish(i, r, "stale", 0);
         }
     }
 
     void controls(Controls controls) {
-        if (controls.equals(state.controls)) return;
+        boolean changed = !controls.equals(state.controls);
         state.controls = controls;
         for (int i = 0; i < IDS.size(); i++) {
             Resident r = state.residents.get(i);
-            if (controls.paused()) site.stop(i);
-            if (r.pending != null && (controls.paused() || controls.modelOff())) r.invalidated = true;
+            site.pause(i, controls.paused());
+            if (controls.paused() && (r.work != null || r.pending != null)
+                    || controls.modelOff() && r.pending != null && r.selection != null && r.source.equals("foundry"))
+                finish(i, r, "stale", 0);
         }
-        persist.run();
+        if (changed) persist.run();
     }
 
     void shutdown() {
-        // Keep the last verified cell for a route interrupted mid-step, never raw air/water.
         for (int i = 0; i < IDS.size(); i++) {
             site.stop(i);
-            Pos at = site.location(i).cell();
-            if (settlement.safe(at) && site.standing(i, at)) state.residents.get(i).position = at;
+            state.residents.get(i).position = site.location(i).cell();
         }
         persist.run();
     }
@@ -125,114 +126,101 @@ final class Crossing {
     void tick(long now) {
         for (int i = 0; i < IDS.size(); i++) {
             Resident r = state.residents.get(i);
-            if (r.unreported) report(r, now);
-            if (r.pending != null) {
-                advance(i, r, now);
-            } else if (project != null && !state.controls.paused() && !r.unreported
-                    && now >= r.due && now >= nextSlot) {
-                begin(i, r, now);
+            if (r.outbox != null) report(r, now);
+            if (state.controls.paused()) continue;
+            if (!site.alive(i)) {
+                if (r.work != null || r.pending != null) finish(i, r, "stale", now);
+                site.pack(i);
+                site.respawn(i);
+                log.accept("respawn actor=" + r.id);
+                persist.run();
+                continue;
+            }
+            boolean night = site.night();
+            if (!r.tent.isEmpty()) {
+                if (night) continue;
+                site.pack(i);
+                persist.run();
+            }
+            if (night && r.pending != null || r.work != null && night != r.action.equals("shelter")) {
+                finish(i, r, "stale", now);
+                r.nextAction = now;
+            }
+            if (r.reply != null) {
+                if (!r.reply.isDone()) continue;
+                Selection choice = r.reply.getNow(null);
+                if (choice == null || state.controls.modelOff() && choice.source().equals("foundry"))
+                    choice = new Selection(r.choose(r.options.keySet()), "rules");
+                r.reply = null;
+                r.due = now + seconds * 1000L;
+                select(r, choice, now);
+                persist.run();
+            }
+            if (r.work != null) {
+                if (now >= r.deadline) finish(i, r, "blocked", now);
+                else if (site.arrived(i, r.work))
+                    finish(i, r, site.perform(i, r.action, r.work) ? "success" : "blocked", now);
+                else site.walk(i, r.work.target());
+            } else if (now >= r.nextAction) {
+                r.position = site.location(i).cell();
+                r.options = site.options(i);
+                if (r.options.isEmpty()) {
+                    r.nextAction = now + 2000;
+                } else if (!night && r.outbox == null && now >= r.due && now >= nextSlot && r.options.size() > 1) {
+                    begin(r, now);
+                } else {
+                    select(r, new Selection(r.choose(r.options.keySet()), "rules"), now);
+                }
             }
         }
     }
 
-    private void begin(int i, Resident r, long now) {
-        Pos here = site.location(i).cell();
-        r.options = settlement.options(r, here, project);
-        if (!r.options.keySet().containsAll(List.of("explore", "survey"))) return;
-        if (settlement.safe(here) && site.standing(i, here)) r.position = here;
-        r.pending = new Observation(state.world, r.id, ++r.version, here.x(), here.z(), settlement.planks(),
-                List.copyOf(r.options.keySet()), seconds, project.describe(site));
+    private void begin(Resident r, long now) {
+        Pos here = r.position;
+        r.pending = new Observation(state.world, r.id, ++r.version, here.x(), here.z(), r.wood,
+                List.copyOf(r.options.keySet()), seconds, new Survival(here.y(), r.food, r.wood, r.stone, false));
         r.started = now;
         r.due = now + seconds * 1000L;
         nextSlot = now + STAGGER;
-        r.invalidated = r.visitedStore = false;
-        persist.run(); // Reserve the revision and charge window before even attempting HTTPS.
-        try {
-            r.reply = client.decide(r.pending).exceptionally(error -> null);
-        } catch (RuntimeException offline) {
-            r.reply = CompletableFuture.completedFuture(null);
-        }
+        persist.run();
+        r.reply = client.decide(r.pending).exceptionally(error -> null);
     }
 
-    private Selection fallback(Resident r) {
-        // No inventory, council or paid-model effects on a transport failure.
-        return new Selection(r.version % 2 == 0 ? "survey" : "explore", "rules");
+    private void select(Resident r, Selection selection, long now) {
+        r.selection = selection;
+        r.action = selection.choice();
+        r.source = selection.source();
+        r.result = "pending";
+        r.decisionId = r.pending == null ? "" : r.pending.id();
+        r.work = r.options.get(r.action);
+        r.deadline = now + 12_000;
     }
 
-    private void advance(int i, Resident r, long now) {
-        if (r.selection == null) {
-            if (!r.reply.isDone()) return;
-            Selection chosen = r.reply.getNow(null);
-            if (chosen == null || !r.invalidated && state.controls.modelOff() && chosen.source().equals("foundry")) {
-                chosen = fallback(r);
-                log.accept("decision fallback actor=" + r.id + " id=" + r.pending.id() + " reason=unavailable");
-            }
-            r.selection = chosen;
-            r.reply = null;
-            // Atlas reserves its window on receipt. Start our next
-            // interval after the reply so a faster round trip cannot arrive early.
-            r.due = now + seconds * 1000L;
-            r.deadline = now + ROUTE_LIMIT;
-            Pos origin = new Pos(r.pending.x(), r.pending.z());
-            if (!site.location(i).cell().equals(origin) || settlement.planks() != r.pending.stock()) {
-                r.invalidated = true;
-            }
-            persist.run();
-            notice(r, "pending");
-        }
-        String key = r.selection.choice();
-        Work work = r.options.get(key);
-        if (r.invalidated || state.controls.paused() || work == null) {
-            finish(i, r, "stale");
-            return;
-        }
-        boolean collecting = work.pickup() != null && !r.visitedStore;
-        Pos target = collecting ? work.pickup() : work.target();
-        boolean near = collecting || key.equals("stock") || key.equals("gather") || key.equals("petition")
-                || key.equals("deliver");
-        if (now >= r.deadline || !settlement.safe(target)) {
-            finish(i, r, "blocked");
-        } else if (!settlement.reached(i, target, near)) {
-            site.walk(i, target);
-        } else if (work.edit() != null && !work.equals(settlement.options(r, site.location(i).cell(),
-                Projects.current(site)).get(key))) {
-            finish(i, r, "stale");
-        } else if (collecting) {
-            site.stop(i);
-            // Debit only at the final face, after another check against the live inventory.
-            r.visitedStore = true;
-        } else if (key.equals("survey") && !settlement.surveyed(target)) {
-            finish(i, r, "blocked");
-        } else {
-            if (work.edit() != null) {
-                r.position = site.location(i).cell();
-                r.applying = work;
-                persist.run();
-                settlement.apply(r);
-            }
-            finish(i, r, "success");
-            if (work.edit() != null) refreshProject();
-        }
-    }
-
-    private void notice(Resident r, String result) {
-        log.accept("decision actor=" + r.id + " id=" + r.pending.id() + " options=" + r.pending.choices()
-                + " choice=" + r.selection.choice() + " source=" + r.selection.source() + " result=" + result);
-    }
-
-    private void finish(int i, Resident r, String result) {
+    private void finish(int i, Resident r, String result, long now) {
         site.stop(i);
-        Pos at = site.location(i).cell();
-        if (settlement.safe(at) && site.standing(i, at)) r.position = at;
-        if (result.equals("success")) r.petitioned = r.selection.choice().equals("petition");
-        r.last = new Outcome(state.world, r.id, r.version, r.selection.choice(), r.pending.id(),
-                r.selection.source(), result, at.x(), at.z(), settlement.planks());
-        r.unreported = true;
-        notice(r, result);
+        if (r.selection == null) {
+            r.action = r.pending.choices().getFirst();
+            r.source = "rules";
+            r.decisionId = r.pending.id();
+        }
+        r.position = site.location(i).cell();
+        r.result = result;
+        if (result.equals("success") && !Set.of("shelter", "rest", "eat").contains(r.action) && ++r.exertion >= 3) {
+            r.exertion = 0;
+            r.food = Math.max(0, r.food - 1);
+        }
+        if (r.pending != null) {
+            r.outbox = new Outcome(state.world, r.id, r.version, r.action, r.pending.id(),
+                    r.source, result, r.position.x(), r.position.z(), r.wood);
+        }
+        log.accept("actor=" + r.id + " action=" + r.action + " result=" + result + " source=" + r.source
+                + " id=" + r.decisionId + " at=" + r.position + " food=" + r.food + " wood=" + r.wood + " stone=" + r.stone);
         r.pending = null;
         r.selection = null;
-        r.applying = null;
-        persist.run(); // Durable outbox. A lost acknowledgement resends the same evidence, not the action.
+        r.reply = null;
+        r.work = null;
+        r.nextAction = now + (result.equals("success") ? 5500 : 1500);
+        persist.run();
     }
 
     private void report(Resident r, long now) {
@@ -241,36 +229,24 @@ final class Crossing {
             boolean accepted = Boolean.TRUE.equals(r.receipt.getNow(false));
             r.receipt = null;
             if (accepted) {
-                r.unreported = false;
+                r.outbox = null;
                 persist.run();
                 return;
             }
-            log.accept("outcome retry actor=" + r.id + " id=" + r.last.decisionId());
+            log.accept("outcome retry actor=" + r.id + " id=" + r.outbox.decisionId());
             r.retryAt = now + 15_000;
         }
-        if (now < r.retryAt) return;
-        try {
-            r.receipt = client.outcome(r.last).exceptionally(error -> false);
-        } catch (RuntimeException offline) {
-            r.receipt = CompletableFuture.completedFuture(false);
-        }
+        if (now >= r.retryAt) r.receipt = client.outcome(r.outbox).exceptionally(error -> false);
     }
 
     Feed feed(long now) {
         List<Marker> markers = new ArrayList<>();
         for (int i = 0; i < IDS.size(); i++) {
             Resident r = state.residents.get(i);
-            Coordinates p = site.location(i);
-            if (r.selection != null) {
-                markers.add(new Marker(r.id, p.x(), p.y(), p.z(), r.selection.choice(), r.selection.source(),
-                        r.pending.id(), "pending"));
-            } else if (r.last != null && r.pending == null) {
-                markers.add(new Marker(r.id, p.x(), p.y(), p.z(), r.last.choice(), r.last.source(),
-                        r.last.decisionId(), r.last.result()));
-            } else {
-                markers.add(new Marker(r.id, p.x(), p.y(), p.z(), "waiting", "waiting", "", "waiting"));
-            }
+            Point p = site.location(i);
+            markers.add(new Marker(r.id, p.x(), p.y(), p.z(), r.action, r.source, r.decisionId, r.result,
+                    r.food, r.wood, r.stone));
         }
-        return new Feed(now, project == null || state.controls.paused(), state.controls.modelOff(), List.copyOf(markers));
+        return new Feed(now, state.controls.paused(), state.controls.modelOff(), List.copyOf(markers));
     }
 }
