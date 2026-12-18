@@ -55,11 +55,30 @@
     </section>
     <section class="panel explorers">
       <div class="heading">
-        <h2>Explorers</h2>
+        <h2 id="panel-title">Explorers</h2>
         <button id="all" hidden>Show all</button>
       </div>
-      <p id="hint">Select an explorer to locate them in 3D.</p>
+      <p id="hint">Choose a figure or name to open their journal.</p>
       <div id="roster"></div>
+      <article id="profile" hidden aria-labelledby="explorer-name">
+        <div class="identity">
+          <span class="picture"></span>
+          <div>
+            <h3 data-field="name" id="explorer-name"></h3>
+            <strong data-field="role"></strong>
+          </div>
+        </div>
+        <p data-field="bio"></p>
+        <div class="goal"><h4 class="label">Personal goal</h4><p data-field="goal"></p></div>
+        <h4 class="label">Latest decision</h4>
+        <div class="heading current">
+          <strong data-field="decision"></strong>
+          <span class="source" data-field="source"></span>
+        </div>
+        <h4 class="label">Field journal</h4>
+        <ol></ol>
+        <p class="empty">No recent entries for this explorer.</p>
+      </article>
       <p id="mode"></p>
     </section>
   </main>

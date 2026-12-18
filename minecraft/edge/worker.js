@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { ids, InvalidFeed, publicFeed } from "./feed.js";
+import { ids, InvalidFeed, publicFeed, publicJournal } from "./feed.js";
 import { mapRequest } from "./map.js";
 export { Crossing } from "./crossing.js";
 
@@ -10,7 +10,7 @@ const FEED = "/minecraft/feed";
 const STATUS = "/minecraft/status";
 const COMMAND = "/minecraft/command";
 const ASSETS = new Set(["/minecraft/", "/minecraft/index.html", "/minecraft/app.js",
-  "/minecraft/camera.js", "/minecraft/styles.css"]);
+  "/minecraft/camera.js", "/minecraft/avatars.js", "/minecraft/explorers.js", "/minecraft/styles.css"]);
 const ACTIONS = new Set(["pause", "resume", "model-on", "model-off"]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const signingKeys = new Map();
@@ -109,7 +109,7 @@ async function atlas(env, path, body) {
 async function controls(response) {
   const state = await readJSON(response, 128 * 1024).catch(() => null);
   if (typeof state?.paused !== "boolean" || typeof state.modelOff !== "boolean") throw new RequestError(502);
-  // Keep private receipts available to the owner; only the two flags enter Crossing.
+  // Private status is never forwarded to the public viewer.
   return state;
 }
 
@@ -130,8 +130,8 @@ async function sync(env, snapshot) {
     try {
       const response = await atlas(env, STATUS);
       if (!response.ok) throw new RequestError(503);
-      const { paused, modelOff } = await controls(response);
-      return Response.json(await crossing.remember({ paused, modelOff }, refresh));
+      const { paused, modelOff, activity } = await controls(response);
+      return Response.json(await crossing.remember({ paused, modelOff }, refresh, publicJournal(activity)));
     } catch {
       // Keep the last confirmed flags through a transient outage, never invent defaults.
       console.warn(JSON.stringify({ message: "Crossing status refresh failed" }));
@@ -200,7 +200,7 @@ async function route(request, env, ctx) {
   }
   if (!read) throw new RequestError(405);
   if (pathname === FEED) return feed(env, ctx, owner);
-  if (!ASSETS.has(pathname)) throw new RequestError(404);
+  if (!ASSETS.has(pathname) && !(owner && pathname === "/minecraft/owner.js")) throw new RequestError(404);
 
   const path = pathname === "/minecraft/" ? "/minecraft/index.html" : pathname;
   const asset = await env.ASSETS.fetch(origin + path);

@@ -14,17 +14,18 @@ test("BlueMap's per-frame terrain control keeps the target above the negative-Y 
   expect(mapViewer.loadMapArea).toHaveBeenCalledWith(0.5, 0.5);
   aim(bluemap, framing([crew[2]], 1.4));
   expect(controlsManager.position.set).toHaveBeenLastCalledWith(12, -59, -3);
-  expect(controlsManager.distance).toBe(10);
+  expect(controlsManager.distance).toBe(5);
+  expect(controlsManager.angle).toBeGreaterThan(1);
 });
 
 test.each([0.7, 1, 1.4, 2])("the full group opens inside the 75° perspective at aspect %s", aspect => {
   const view = framing(crew, aspect);
   const { angle, rotation, distance } = view;
-  for (const a of crew) {
+  for (const a of crew) for (const offset of [0, 2.25]) {
     const dx = a.x - view.x, dz = a.z - view.z;
     const across = dx * Math.cos(rotation) + dz * Math.sin(rotation);
     const forward = dx * Math.sin(rotation) - dz * Math.cos(rotation);
-    const height = a.y - view.y;
+    const height = a.y + offset - view.y;
     const depth = distance + forward * Math.sin(angle) - height * Math.cos(angle);
     const half = depth * Math.tan(75 * Math.PI / 360);
     expect(Math.abs(across)).toBeLessThan(half * aspect * 0.85);

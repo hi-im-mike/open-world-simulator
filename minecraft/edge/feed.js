@@ -28,3 +28,24 @@ export function publicFeed(value) {
   check(new Set(actors.map(actor => actor.id)).size === ids.length);
   return { time: value.time, paused: value.paused, modelOff: value.modelOff, actors };
 }
+
+// Match only the machine-written field notes in experience.record. Never
+// publish the original text, council terms, goals, player names or receipts.
+const note = /^([a-z]+) (success|blocked) at \((-?\d{1,3}), (-?\d{1,3})\)(?: for the (bridge|depot haystack|riverbank bench))?; \d{1,2} shared planks(?:\. |$)/;
+
+export function publicJournal(activity) {
+  if (!Array.isArray(activity)) return [];
+  const journal = [];
+  for (const row of activity.slice(-20).reverse()) {
+    if (!ids.includes(row?.agent) || !Number.isSafeInteger(row.turn) || row.turn < 1 ||
+        typeof row.text !== "string" || journal.some(entry => entry.turn === row.turn)) continue;
+    // Crafting is journaled by both the explorer and Vulcan on the same turn.
+    const match = note.exec(row.text);
+    if (!match) continue;
+    const [, action, result, east, south, project] = match;
+    const x = Number(east), z = Number(south);
+    if (!actions.includes(action) || action === "waiting" || x < -128 || x >= 128 || z < -128 || z >= 128) continue;
+    journal.push({ id: row.agent, turn: row.turn, action, result, x, z, project: project ?? null });
+  }
+  return journal;
+}
