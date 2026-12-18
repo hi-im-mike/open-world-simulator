@@ -6,7 +6,13 @@ const MIN_SYNC_INTERVAL = 1_000;
 // One private instance. Use fresh keys, never the pilot's snapshot or command queue.
 export class Crossing extends DurableObject {
   latest() {
-    return this.ctx.storage.kv.get("markers")?.feed ?? null;
+    const { kv } = this.ctx.storage;
+    const feed = kv.get("markers")?.feed;
+    if (!feed) return null;
+    const { journal, depot } = kv.get("controls") ?? {};
+    if (journal?.length) feed.journal = journal;
+    if (depot) feed.depot = depot;
+    return feed;
   }
 
   sync(feed) {
@@ -24,16 +30,20 @@ export class Crossing extends DurableObject {
     if (cached && now < cached.next) return { desired: cached.desired };
     const refresh = crypto.randomUUID();
     const desired = cached?.desired;
-    kv.put("controls", { desired, refresh, next: now + REFRESH_INTERVAL });
+    kv.put("controls", { ...cached, desired, refresh, next: now + REFRESH_INTERVAL });
     return { desired, refresh };
   }
 
-  remember({ paused, modelOff }, refresh) {
+  remember({ paused, modelOff }, refresh, journal, depot) {
     const { kv } = this.ctx.storage;
+    const cached = kv.get("controls");
     // A delayed status read must never undo a newer owner command.
-    if (refresh && kv.get("controls")?.refresh !== refresh) return kv.get("controls")?.desired;
+    if (refresh && cached?.refresh !== refresh) return cached?.desired;
     const desired = { paused, modelOff };
-    kv.put("controls", { desired, next: Date.now() + REFRESH_INTERVAL });
+    // A finished project can outlast Atlas's 35-minute status window.
+    // Preserve the dated reading, never turn a missing observation into zero.
+    kv.put("controls", { desired, next: Date.now() + REFRESH_INTERVAL,
+      journal: journal ?? cached?.journal, depot: depot ?? cached?.depot });
     return desired;
   }
 }

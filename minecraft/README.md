@@ -12,6 +12,28 @@ whispers live in a separate UUID-scoped Azure object. Nothing from Minecraft is
 written to the Atlas world, and Atlas whispers are not read. A rules fallback is
 not evidence of model activity.
 
+## Public 3D field guide
+
+On [the map](https://atlas.mikegulik.com/minecraft/), select a figure, name or
+roster entry to follow that explorer. **Show all** restores the group. The
+original models use BlueMap 5.16's own Three.js scene and Paper positions, not
+player skins or new NPCs. Profile copy describes the public roster and personal
+goals, not private memories. The latest decision comes from Paper. The journal
+shows up to four recent actions per explorer from the last 20 activity rows,
+so it can lag the markers by one status refresh (about a minute).
+
+**Supplies** is historical, not a live inventory. It shows west-store planks
+after a journaled turn and east-depot wheat before a haystack or bench
+decision. The edge retains that dated wheat reading after it falls outside
+the 35-minute status window. If no reading has reached the edge yet, the
+value is unknown, not zero. No lanterns or loose bales are inferred.
+
+Deploy only `millbrook-crossing-edge` from `edge/` for the field guide. Its
+existing authenticated refresh extracts structured event facts, never raw log
+text. No new service, Paper upgrade, binding, secret or migration is needed.
+Check `/minecraft/feed` after a refresh; `/minecraft/owner.js` and
+`/minecraft/status` must return 404 on the public origin.
+
 ## Upgrade from Crossing 2.0.x
 
 Deploy the updated **Atlas container** first. It accepts 2.0.x observations without

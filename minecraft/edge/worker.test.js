@@ -85,7 +85,7 @@ function fixture() {
 }
 
 test("serves only the allowlisted assets, protects all owner reads, and handles HEAD", async () => {
-  for (const path of ["", "index.html", "app.js", "camera.js", "styles.css"]) {
+  for (const path of ["", "index.html", "app.js", "camera.js", "avatars.js", "explorers.js", "styles.css"]) {
     const asset = await request(atlas + path);
     expect(asset.status, path).toBe(200);
     expect(asset.headers.get("Content-Security-Policy")).toContain("script-src 'self'; style-src 'self' 'unsafe-inline'");
@@ -96,6 +96,9 @@ test("serves only the allowlisted assets, protects all owner reads, and handles 
     expect(head.headers.get("Cache-Control")).toBe("no-store");
     expect(await head.text()).toBe("");
   }
+  expect((await request(atlas + "owner.js")).status).toBe(404);
+  expect((await request(world + "owner.js")).status).toBe(403);
+  expect((await request(world + "owner.js", { headers: owner })).status).toBe(200);
   expect((await request(atlas + "feed")).status).toBe(404);
   expect((await request(world + "feed")).status).toBe(403);
   for (const url of [atlas + "other.js", atlas + "../", sync + "/feed", atlas.replace("https:", "http:"), atlas.replace("atlas", "other")]) {
@@ -266,6 +269,56 @@ test("an in-flight refresh cannot overwrite an owner command", async () => {
   const { refresh } = await stub().sync(fixture());
   await post(world + "command", owner, { action: "pause" });
   expect(await stub().remember({ paused: false, modelOff: false }, refresh)).toEqual(desired);
+});
+
+test("shares only structured journal facts on the existing refresh, never private notes or receipts", async () => {
+  const build = { agent: "mei", turn: 51, text: "build success at (12, -6) for the depot haystack; 0 shared planks" };
+  const activity = [
+    { ...build, turn: 48, agent: "player" },
+    { ...build, turn: 49, text: "whisper success at (0, 1); 0 shared planks" },
+    { ...build, turn: 50, text: "petition blocked at (-4, 0); 2 shared planks. secret council terms" },
+    { ...build, from: "Vulcan" }, { ...build, from: "private name", note: "secret" },
+    { ...build, turn: 52, text: "explore success at (10, 2) for the secret; 0 shared planks" },
+    { ...build, turn: 53, text: "explore success at (400, 2); 0 shared planks" },
+    { ...build, turn: "secret" },
+  ];
+  upstream.mockReturnValueOnce(Response.json({ ...state, activity }));
+  const data = fixture();
+  expect(await (await post(sync, plugin, { ...data, journal: ["injected"] })).json()).toEqual(desired);
+  await evictDurableObject(stub());
+  const journal = [
+    { turn: 51, id: "mei", action: "build", result: "success", x: 12, z: -6, project: "depot haystack", planks: 0 },
+    { turn: 50, id: "mei", action: "petition", result: "blocked", x: -4, z: 0, project: null, planks: 2 },
+  ];
+  expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, journal });
+  expect(upstream).toHaveBeenCalledTimes(1);
+  await post(world + "command", owner, { action: "model-off" });
+  expect(await stub().latest()).toEqual({ ...data, journal });
+  const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
+  expect(JSON.stringify(saved)).not.toMatch(/secret|private|injected|evidence|whisper|Vulcan/);
+});
+
+test("keeps the last dated wheat reading, without publishing private receipts or assuming missing means zero", async () => {
+  const observation = (selectedAt, available, name = "riverbank-bench", material = "wheat") => ({
+    selectedAt, reason: "secret", decisionId: "private", projectAtSelection: { name, material, available },
+  });
+  const evidence = {
+    juniper: [observation(180, 19), observation(240, 0)],
+    norm: [observation(210, 10), observation(260, 1, "private"), observation(280, 1, "bridge", "oak_planks"),
+      observation(310, -1), observation(320, 65), observation(330, "private"), observation(340, 1.5)],
+    other: [observation(350, 64)],
+  };
+  const data = fixture();
+  const depot = { wheat: 0, observed: 240000 };
+  upstream.mockReturnValueOnce(Response.json({ ...state, evidence }));
+  expect(await (await post(sync, plugin, { ...data, depot: { wheat: 64 } })).json()).toEqual(desired);
+  expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, depot });
+  await evictDurableObject(stub());
+  await advance(true);
+  await post(sync, plugin, data);
+  expect(await stub().latest()).toEqual({ ...data, depot });
+  const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
+  expect(JSON.stringify(saved)).not.toMatch(/secret|private|evidence|whisper|projectAtSelection/);
 });
 
 test("backs off on status outages, preserving confirmed flags without inventing defaults", async () => {

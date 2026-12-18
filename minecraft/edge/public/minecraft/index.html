@@ -55,11 +55,55 @@
     </section>
     <section class="panel explorers">
       <div class="heading">
-        <h2>Explorers</h2>
+        <h2 id="panel-title">Explorers</h2>
+        <button id="stock" aria-controls="supplies">
+          <svg width="18" height="16" viewBox="0 0 18 16" fill="#c58841" stroke="#6b431d" aria-hidden="true">
+            <rect x="1" y="2" width="16" height="13" rx="2"/>
+            <path d="M1 7h16" stroke-width="2"/>
+            <rect x="7" y="5" width="4" height="5" rx=".6" fill="#ffdc75"/>
+          </svg>
+          Supplies
+        </button>
         <button id="all" hidden>Show all</button>
       </div>
-      <p id="hint">Select an explorer to locate them in 3D.</p>
+      <p id="hint">Choose a figure or name to open their journal.</p>
       <div id="roster"></div>
+      <article id="supplies" hidden aria-labelledby="panel-title">
+        <strong class="historical">Historical counts · Not live</strong>
+        <p>These are the last counts the crew reported, not a full chest inventory.</p>
+        <section>
+          <h3>West store</h3>
+          <p>Chest at −4, −2</p>
+          <div class="heading"><b>Oak planks</b><strong id="planks">Unknown</strong></div>
+          <p id="store-time"></p>
+        </section>
+        <section>
+          <h3>East depot</h3>
+          <p>Chest at 13, −2</p>
+          <div class="heading"><b>Wheat</b><strong id="wheat">Unknown</strong></div>
+          <p id="depot-time"></p>
+        </section>
+        <p>The haystack and bench use nine wheat per bale from the same depot. The crew doesn’t report lantern or bale counts.</p>
+      </article>
+      <article id="profile" hidden aria-labelledby="explorer-name">
+        <div class="identity">
+          <span class="picture"></span>
+          <div>
+            <h3 data-field="name" id="explorer-name"></h3>
+            <strong data-field="role"></strong>
+          </div>
+        </div>
+        <p data-field="bio"></p>
+        <div class="goal"><h4 class="label">Personal goal</h4><p data-field="goal"></p></div>
+        <h4 class="label">Latest decision</h4>
+        <div class="heading current">
+          <strong data-field="decision"></strong>
+          <span class="source" data-field="source"></span>
+        </div>
+        <h4 class="label">Field journal</h4>
+        <ol></ol>
+        <p class="empty">No recent entries for this explorer.</p>
+      </article>
       <p id="mode"></p>
     </section>
   </main>
