@@ -1,0 +1,27 @@
+{
+  "id": "breakwater",
+  "version": 1,
+  "name": "Breakwater Island",
+  "minutesPerTurn": 15,
+  "places": {"dock": "Fishing Pier", "hall": "Village Hall"},
+  "post": "hall",
+  "recipient": "Harbor Council",
+  "agents": {
+    "pip": {
+      "name": "Pip",
+      "mission": "Find out what visitors need on the island.",
+      "start": "dock",
+      "actions": ["travel", "listen", "help", "report", "rest"]
+    }
+  },
+  "people": {
+    "ada": {
+      "name": "Ada",
+      "meetAt": "dock",
+      "lesson": "Visitors can't read the tide chart from the ferry.",
+      "request": "Paint a high-tide marker on the pier.",
+      "helpAt": "dock",
+      "outcome": "The marker was visible all the way across the channel."
+    }
+  }
+}

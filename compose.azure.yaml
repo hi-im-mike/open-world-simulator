@@ -1,0 +1,18 @@
+# Standalone staging profile. Never layer on top of the local save volume.
+name: millbrook-azure
+services:
+  simulator:
+    build: .
+    environment:
+      OWS_STORAGE: azure
+      OWS_AZURE_CONTAINER_URL: "${OWS_AZURE_CONTAINER_URL:?Set the private Azure container URL}"
+      OWS_AZURE_SAS: "${OWS_AZURE_SAS:?Provide a container SAS}"
+      OWS_MODEL: "off"
+      OWS_WORLD: millbrook-atlas
+      OWS_PERSONAS: "${OWS_PERSONAS:-}"
+      OWS_PUBLIC_VIEWER_PORT: "${OWS_VIEWER_PORT:-8081}"
+    ports:
+      - "127.0.0.1:${OWS_VIEWER_PORT:-8081}:8081"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777

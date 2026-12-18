@@ -1,0 +1,10 @@
+*
+!simulator/
+!world_adapter/
+!worlds/
+!guide/
+!examples/
+**/__pycache__/
+**/*.pyc
+**/*.sqlite3*
+**/meshes/

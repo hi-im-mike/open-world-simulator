@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "millbrook-atlas",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "preview_urls": false,
+  "version_metadata": { "binding": "RELEASE" },
+  "assets": {
+    "directory": "../simulator/web",
+    "binding": "VIEWER",
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "world.mikegulik.com", "custom_domain": true },
+    { "pattern": "atlas.mikegulik.com", "custom_domain": true }
+  ],
+  "secrets": {
+    "required": [
+      "ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL",
+      "OWS_AZURE_CONTAINER_URL", "OWS_AZURE_SAS",
+      "OWS_FOUNDRY_ENDPOINT", "OWS_FOUNDRY_DEPLOYMENT", "OWS_FOUNDRY_KEY"
+    ]
+  },
+  "containers": [{
+    "class_name": "Atlas",
+    "scheduling_policy": "durable_object",
+    "images": { "base": { "dockerfile": "../Dockerfile", "build_context": ".." } },
+    "ssh": { "enabled": false },
+    "observability": { "logs": { "enabled": false } }
+  }],
+  "durable_objects": {
+    "bindings": [{ "name": "WORLD", "class_name": "Atlas" }]
+  },
+  "exports": {
+    "Atlas": { "type": "durable-object", "storage": "sqlite" },
+    "Minecraft": { "type": "worker" }
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 0.1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}

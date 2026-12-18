@@ -1,0 +1,49 @@
+{
+  "id": "north-pole-millbrook",
+  "version": 2,
+  "name": "Millbrook",
+  "minutesPerTurn": 30,
+  "places": {
+    "inn": "The Pinecone Inn",
+    "library": "Millbrook Library",
+    "workshop": "Okafor's Hardware",
+    "pantry": "Community Pantry",
+    "postbox": "North Pole Post Box"
+  },
+  "post": "postbox",
+  "recipient": "Santa",
+  "agents": {
+    "juniper": {
+      "name": "Juniper Pinecone",
+      "mission": "I'm Santa's workshop elf. Learn how people help one another and bring the best ideas home.",
+      "start": "inn",
+      "actions": ["travel", "listen", "help", "report", "rest", "publish"]
+    }
+  },
+  "people": {
+    "tasha": {
+      "name": "Tasha",
+      "meetAt": "library",
+      "lesson": "My brother can feel the shape of a toy, but he can't see which end is the front.",
+      "request": "Carve a wooden bird with a raised beak and a ridged tail.",
+      "helpAt": "workshop",
+      "outcome": "Tasha's brother flew the little bird beak-first on his first try. Let's build clues into toys you can feel."
+    },
+    "okafor": {
+      "name": "Mr. Okafor",
+      "meetAt": "workshop",
+      "lesson": "People leave broken toys by the door. They don't know repairs here are free.",
+      "request": "Set up a free repair table at the pantry.",
+      "helpAt": "pantry",
+      "outcome": "Three families stopped for repairs and one stayed to teach us how to mend a drum. We could host repair days after Christmas."
+    },
+    "mei": {
+      "name": "Mei",
+      "meetAt": "pantry",
+      "lesson": "Some neighbors miss the pantry shift because they work until closing.",
+      "request": "Start an evening pickup shelf at the library.",
+      "helpAt": "library",
+      "outcome": "The late shift collected every parcel. We should ask when a gift is welcome, not just what to give."
+    }
+  }
+}

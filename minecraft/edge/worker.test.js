@@ -9,25 +9,35 @@ import worker from "./worker.js";
 
 const atlas = "https://atlas.mikegulik.com/minecraft/";
 const world = "https://world.mikegulik.com/minecraft/";
-const sync = "https://crossing-sync.mikegulik.com/minecraft/sync";
+const privateBase = "https://crossing-sync.mikegulik.com/minecraft/";
+const sync = privateBase + "sync";
+const internal = "https://minecraft.internal/minecraft/";
 const issuer = "https://test-team.cloudflareaccess.com";
 const email = "owner@example.invalid";
 const audience = "crossing-test";
 const secret = crypto.randomUUID();
+const decisionSecret = crypto.randomUUID();
 const plugin = { Authorization: `Bearer ${secret}` };
+const decision = { Authorization: `Bearer ${decisionSecret}` };
+const upstream = vi.fn();
+const desired = { paused: true, modelOff: true };
+const state = { ...desired, whispers: { mei: { message: "private advice" } }, evidence: { mei: ["private receipt"] } };
 const bindings = {
   ASSETS: env.ASSETS,
   CROSSING: env.CROSSING,
+  ATLAS: { fetch: upstream },
   CROSSING_ACCESS_ISSUER: issuer,
   CROSSING_ACCESS_AUD: audience,
   CROSSING_OWNER_EMAIL: email,
   CROSSING_SYNC_SECRET: secret,
+  CROSSING_DECISION_SECRET: decisionSecret,
+  CROSSING_MAP_SECRET: crypto.randomUUID(),
 };
 const owner = { Origin: new URL(world).origin, "X-Crossing": "owner" };
 let keys, jwk;
 
 function signed(claims = {}, key = keys.privateKey) {
-  return new SignJWT({ iss: issuer, email, aud: [audience], exp: Math.floor(Date.now() / 1000) + 300, ...claims })
+  return new SignJWT({ iss: issuer, email, type: "app", aud: [audience], exp: Math.floor(Date.now() / 1000) + 300, ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "local" }).sign(key);
 }
 
@@ -38,6 +48,8 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  upstream.mockImplementation(() => Response.json(state));
   vi.stubGlobal("fetch", async url => {
     if (String(url) !== `${issuer}/cdn-cgi/access/certs`) throw new Error("Unexpected network request");
     return Response.json({ keys: [jwk] });
@@ -46,8 +58,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await sql("DELETE FROM pending; DELETE FROM snapshot;");
-  await (await caches.open("millbrook-crossing-feed-v1")).delete(atlas + "feed");
+  await runInDurableObject(stub(), (_, ctx) => ctx.storage.deleteAll());
+  await (await caches.open("millbrook-crossing-feed-v2")).delete(atlas + "feed");
 });
 
 async function request(url, init = {}, config = bindings) {
@@ -65,24 +77,19 @@ function post(url, headers, value) {
 
 function fixture() {
   return {
-    updated: Date.now(), terrainAt: Date.now(), paused: false,
-    agents: ["juniper", "mei", "okafor", "tasha", "norm"].map(id =>
-      ({ id, name: id, role: "tester", goal: "test", color: "#ffab00" })),
-    frames: [{
-      tick: 1, actor: "mei", action: "walk", journal: "",
-      positions: [[-8, -7], [17, 7], [2, 1], [0, 0], [0, 2]],
-      deck: 20, lights: 2, crossed: 5, delivered: true,
-    }],
-    terrain: Array.from({ length: 390 }, (_, i) =>
-      [Math.floor(i / 15) - 8, i % 11 - 2, i % 15 - 7, "grass_block"]),
+    time: Date.now(), paused: false, modelOff: false,
+    actors: ["juniper", "mei", "okafor", "tasha", "norm"].map(id => ({
+      id, x: 0.5, y: -12, z: 8, action: "explore", source: "foundry", decisionId: `${id}:1`, result: "success",
+    })),
   };
 }
 
 test("serves only the allowlisted assets, protects all owner reads, and handles HEAD", async () => {
-  for (const path of ["", "index.html", "app.js", "styles.css"]) {
+  for (const path of ["", "index.html", "app.js", "camera.js", "styles.css"]) {
     const asset = await request(atlas + path);
     expect(asset.status, path).toBe(200);
     expect(asset.headers.get("Content-Security-Policy")).toContain("script-src 'self'; style-src 'self' 'unsafe-inline'");
+    expect(asset.headers.get("Content-Security-Policy")).toContain("frame-src 'self'");
     expect((await request(world + path)).status).toBe(403);
     const head = await request(world + path, { method: "HEAD", headers: owner });
     expect(head.status).toBe(200);
@@ -100,14 +107,17 @@ test("requires a valid signature, issuer, audience, expiration and exact owner i
   const other = await generateKeyPair("RS256");
   const invalid = [
     "invalid", await signed({}, other.privateKey), await signed({ email: email.toUpperCase() }),
+    await signed({ type: "org" }), await signed({ type: undefined }),
     await signed({ aud: ["other"] }), await signed({ iss: issuer + ".invalid" }),
     await signed({ exp: 1 }), await signed({ exp: undefined }), await signed({ nbf: 9e9 }),
   ];
   for (const token of invalid) {
     const headers = { ...owner, "Cf-Access-Jwt-Assertion": token, "Cf-Access-Authenticated-User-Email": email };
     expect((await post(world + "command", headers, { action: "pause" })).status).toBe(403);
+    expect((await request(world + "status", { headers })).status).toBe(403);
   }
   expect((await request(world, { headers: owner }, { ...bindings, CROSSING_OWNER_EMAIL: "" })).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
 });
 
 test("separates plugin, public and owner capabilities and bounds JSON requests", async () => {
@@ -116,33 +126,43 @@ test("separates plugin, public and owner capabilities and bounds JSON requests",
   }
   expect((await post(atlas + "command", owner, { action: "resume" })).status).toBe(405);
   expect((await request(sync)).status).toBe(405);
-  for (const headers of [owner, {}, { Authorization: "Bearer wrong" }]) {
+  for (const headers of [owner, {}, decision, { Authorization: "Bearer wrong" }]) {
     expect((await post(sync, headers, fixture())).status).toBe(403);
   }
-  for (const headers of [plugin, { ...owner, Origin: new URL(atlas).origin }, { ...owner, "X-Crossing": "" }]) {
+  for (const headers of [plugin, { ...owner, Origin: new URL(atlas).origin }, { ...owner, Origin: "" }, { ...owner, "X-Crossing": "" }]) {
     expect((await post(world + "command", headers, { action: "resume" })).status).toBe(403);
   }
-  for (const bad of [null, { action: "console" }, { action: "pause", extra: true }]) {
+  for (const bad of [null, { action: "console" }, { action: "pause", extra: true }, { action: "reassign" },
+      { action: "whisper", actor: "human", voice: "direct", message: "secret" },
+      { action: "cancel_whisper", actor: "mei", id: 1.5 }]) {
     expect((await post(world + "command", owner, bad)).status).toBe(400);
   }
   expect((await post(sync, { ...plugin, "Content-Type": "text/plain" }, fixture())).status).toBe(415);
   expect((await post(sync, plugin, "x".repeat(131072))).status).toBe(413);
+  expect((await request(atlas + "status", { headers: owner })).status).toBe(404);
+  expect((await request(privateBase + "status", { headers: decision })).status).toBe(404);
+  expect((await post(privateBase + "command", decision, { action: "pause" })).status).toBe(404);
+  expect((await request(world + "status", { headers: { ...owner, Origin: "https://other.example" } })).status).toBe(403);
+  expect((await post(world + "status", owner, {})).status).toBe(405);
+  expect(upstream).not.toHaveBeenCalled();
 });
 
-test("accepts a complete replay including walking frames without journal entries", () => {
+test("accepts five distinct markers in any order, including an explorer awaiting a choice", () => {
   const data = fixture();
-  data.frames = Array.from({ length: 100 }, (_, tick) => ({ ...data.frames[0], tick }));
+  data.actors.reverse();
+  Object.assign(data.actors[0], { action: "waiting", source: "waiting", decisionId: "", result: "waiting" });
+  Object.assign(data.actors[1], { action: "petition", source: "rules", result: "pending" });
   expect(publicFeed(data)).toEqual(data);
 });
 
 test("rejects malformed, out-of-bounds and duplicate feed data", () => {
   for (const change of [
-    f => f.agents.reverse(), f => f.agents[0].color = "red", f => f.updated = "now",
-    f => f.terrainAt = -1, f => f.paused = 0, f => f.frames = Array(101).fill(f.frames[0]),
-    f => f.frames[0].tick = 1.5, f => f.frames[0].actor = "other", f => f.frames[0].deck = 21,
-    f => f.frames[0].journal = {}, f => f.frames[0].positions.pop(), f => f.frames[0].positions[0] = [18, 7],
-    f => f.terrain.pop(), f => f.terrain[0] = f.terrain[1], f => f.terrain[0][1] = 9,
-    f => f.terrain[0][3] = "BAD", f => f.terrain[0].push("hidden"),
+    f => f.time = "now", f => f.time = -1, f => f.paused = 0, f => f.modelOff = "false",
+    f => f.actors.pop(), f => f.actors[0] = f.actors[1], f => f.actors[0].id = "player",
+    f => f.actors[0].x = NaN, f => f.actors[0].y = "1", f => f.actors[0].z = 1e20,
+    f => f.actors[0].action = "walk", f => f.actors[0].source = "prompt", f => f.actors[0].result = "private",
+    f => f.actors[0].decisionId = "norm:1", f => f.actors[0].decisionId = "juniper:0",
+    f => f.actors[0].decisionId = "juniper:1:private",
   ]) {
     const data = fixture();
     change(data);
@@ -151,43 +171,130 @@ test("rejects malformed, out-of-bounds and duplicate feed data", () => {
 });
 
 const stub = () => env.CROSSING.getByName("millbrook-crossing");
-const sql = query => runInDurableObject(stub(), (_, state) => state.storage.sql.exec(query).toArray());
+const advance = (refresh = false) => runInDurableObject(stub(), (_, ctx) => {
+  const { kv } = ctx.storage;
+  kv.put("markers", { ...kv.get("markers"), received: 0 });
+  if (refresh) kv.put("controls", { ...kv.get("controls"), next: 0 });
+});
 
 test("persists only the projected snapshot, with a canonical public cache and fresh private reads", async () => {
   const data = fixture();
   const raw = structuredClone(data);
-  raw.private = raw.agents[0].notes = raw.frames[0].chat = "not public";
-  expect(await (await post(sync, plugin, raw)).json()).toEqual({ action: null });
+  raw.players = raw.actors[0].notes = "not public";
+  expect((await post(sync, plugin, {})).status).toBe(400);
+  expect(await (await post(sync, plugin, raw)).json()).toEqual(desired);
+  expect((await post(sync, plugin, raw)).status).toBe(429);
   await evictDurableObject(stub());
   const first = await request(atlas + "feed");
-  expect(first.headers.get("Cache-Control")).toContain("s-maxage=30");
+  expect(first.headers.get("Cache-Control")).toContain("s-maxage=2");
   expect(await first.json()).toEqual(data);
-  await sql("UPDATE snapshot SET received = 0");
+  await advance();
+  expect((await post(sync, plugin, { ...data, time: data.time - 1 })).status).toBe(409);
   const next = { ...data, paused: true };
-  expect((await post(sync, plugin, next)).status).toBe(200);
+  expect(await (await post(sync, plugin, next)).json()).toEqual(desired);
+  expect(upstream).toHaveBeenCalledTimes(1);
+  expect(upstream.mock.calls[0][0].url).toBe(internal + "status");
   expect(await (await request(atlas + "feed?cache-bust")).json()).toEqual(data);
   const latest = await request(world + "feed", { headers: owner });
   expect(latest.headers.get("Cache-Control")).toBe("no-store");
   expect(await latest.json()).toEqual(next);
-  expect(await sql("SELECT count(*) AS n FROM snapshot")).toEqual([{ n: 1 }]);
   expect((await request(atlas + "feed", { method: "HEAD" })).body).toBeNull();
 });
 
-test("queues only expiring controls, delivering one per accepted sync without replay", async () => {
-  for (const action of ["pause", "resume", "reassign", "model-off"]) {
-    const response = await post(world + "command", owner, { action });
-    expect(response.status).toBe(202);
+test("forwards only authenticated decision and outcome bodies, never cookies or bearer tokens", async () => {
+  const observation = { world: crypto.randomUUID(), actor: "mei", version: 1, x: -1, z: 5, stock: 2 };
+  const outcome = { ...observation, choice: "rest", decisionId: "mei:1", source: "rules", result: "success" };
+  for (const [path, input] of [["decide", { ...observation, choices: ["rest", "gather"] }], ["outcome", outcome]]) {
+    const url = privateBase + path;
+    for (const base of [world, atlas]) {
+      expect((await post(base + path, { ...owner, ...decision }, input)).status).toBe(405);
+    }
+    for (const headers of [plugin, owner, {}, { Authorization: "Bearer wrong" }]) {
+      expect((await post(url, headers, input)).status).toBe(403);
+    }
+    expect((await request(url, { headers: decision })).status).toBe(405);
+    expect((await post(url + "?debug", decision, input)).status).toBe(404);
+    expect((await post(url, decision, "x".repeat(4096))).status).toBe(413);
+    const result = { decisionId: "mei:1" };
+    upstream.mockReturnValueOnce(Response.json(result, { headers: { "Set-Cookie": "private" } }));
+    const response = await post(url, { ...owner, ...decision, Cookie: "private", "cf-container-target-port": "8084" }, input);
+    expect(await response.json()).toEqual(result);
+    expect(response.headers.has("Set-Cookie")).toBe(false);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const [forwarded] = upstream.mock.lastCall;
+    expect(forwarded.method).toBe("POST");
+    expect(forwarded.url).toBe(internal + path);
+    expect(Object.fromEntries(forwarded.headers)).toEqual({ "content-type": "application/json" });
+    expect(await forwarded.json()).toEqual(input);
   }
-  expect((await post(world + "command", owner, { action: "pause" })).status).toBe(429);
-  await sql("UPDATE pending SET expires = 0 WHERE action = 'pause'");
-  expect((await post(sync, plugin, {})).status).toBe(400);
-  expect(await (await post(sync, plugin, fixture())).json()).toEqual({ action: "resume" });
-  expect((await post(sync, plugin, fixture())).status).toBe(429);
-  for (const action of ["reassign", "model-off", null]) {
-    await sql("UPDATE snapshot SET received = 0");
-    const response = await post(sync, plugin, fixture());
+  expect(upstream).toHaveBeenCalledTimes(2);
+});
+
+test("only the owner sees whispers; successful commands immediately update just the desired flags", async () => {
+  const status = await request(world + "status", { headers: owner });
+  expect(await status.json()).toEqual(state);
+  expect(status.headers.get("Cache-Control")).toBe("no-store");
+  expect(upstream.mock.lastCall[0].method).toBe("GET");
+  expect(upstream.mock.lastCall[0].url).toBe(internal + "status");
+  for (const command of [
+    { action: "pause" }, { action: "resume" }, { action: "model-on" }, { action: "model-off" },
+    { action: "whisper", actor: "mei", voice: "Gaia", message: "private advice" },
+    { action: "cancel_whisper", actor: "mei", id: 1 },
+  ]) {
+    const response = await post(world + "command", owner, command);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({ action });
+    expect(await response.json()).toEqual(state);
+    const [sent] = upstream.mock.lastCall;
+    expect(sent.method).toBe("POST");
+    expect(sent.url).toBe(internal + "command");
+    expect(Object.fromEntries(sent.headers)).toEqual({ "content-type": "application/json" });
+    expect(await sent.json()).toEqual(command);
   }
+  upstream.mockReturnValueOnce(Response.json({ error: "refused" }, { status: 409 }));
+  expect((await post(world + "command", owner, { action: "resume" })).status).toBe(409);
+  expect(await (await post(sync, plugin, fixture())).json()).toEqual(desired);
+  expect(upstream).toHaveBeenCalledTimes(8);
+  const cached = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
+  expect(JSON.stringify(cached)).not.toMatch(/whispers|evidence|private advice|private receipt/);
+  await advance(true);
+  upstream.mockReturnValueOnce(Response.json({ ...state, paused: false }));
+  expect(await (await post(sync, plugin, fixture())).json()).toEqual({ ...desired, paused: false });
+  expect(upstream).toHaveBeenCalledTimes(9);
+});
+
+test("an in-flight refresh cannot overwrite an owner command", async () => {
+  const { refresh } = await stub().sync(fixture());
+  await post(world + "command", owner, { action: "pause" });
+  expect(await stub().remember({ paused: false, modelOff: false }, refresh)).toEqual(desired);
+});
+
+test("backs off on status outages, preserving confirmed flags without inventing defaults", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  upstream.mockRejectedValueOnce(new Error("private"));
+  expect((await post(sync, plugin, fixture())).status).toBe(503);
+  await advance();
+  expect((await post(sync, plugin, fixture())).status).toBe(503);
+  expect(upstream).toHaveBeenCalledTimes(1);
+  await advance(true);
+  expect(await (await post(sync, plugin, fixture())).json()).toEqual(desired);
+  await advance(true);
+  upstream.mockReturnValueOnce(new Response("private", { status: 500 }));
+  expect(await (await post(sync, plugin, fixture())).json()).toEqual(desired);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("private");
+  warn.mockRestore();
+});
+
+test("gates owner maps, keeps spectator maps read-only and preserves map CSP", async () => {
+  expect((await request(world + "map/")).status).toBe(403);
+  expect((await post(atlas + "map/a", plugin, {})).status).toBe(405);
+  expect((await post(world + "map/a", owner, {})).status).toBe(405);
+  for (const base of [atlas, world]) {
+    const response = await request(base + "map/", { headers: base === world ? owner : {} });
+    expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self'");
+    expect(await response.text()).toContain("map-container");
+  }
+  for (const headers of [plugin, decision, owner]) {
+    expect((await request(privateBase + "map/changes.json", { method: "PUT", headers })).status).toBe(403);
+  }
+  expect(upstream).not.toHaveBeenCalled();
 });

@@ -1,118 +1,142 @@
-# Millbrook Crossing
+# Millbrook in the existing Paper world
 
-A standalone Paper plugin and spectator site. Nothing starts with Atlas. No shared world,
-API calls to Atlas, Minecraft client distribution, game-account automation or paid inference.
-The embedded roster is a five-field snapshot of the public Millbrook cast at turn 4414.
-Norm is the entertainer; his unset accent uses a local purple fallback. To refresh it, review
-a **public** spectator export offline and run `python3 import_roster.py /path/to/export.json`.
-Never commit a whole export. The plugin starts fresh journals.
+Use this checklist **instead of** the old Crossing pilot or a fresh Atlas setup. This branch
+supersedes [the hosted-path draft](https://github.com/hi-im-mike/open-world-simulator/pull/6):
+it reuses outbound HTTPS, not the Worker prompt template, prepaid grants or shared job.
+No new world, Java account, Python process on PebbleHost or paid add-on is required.
 
-## Reproduce the model-free trial
+`VillageLive` reads the five live profiles, goals, memories and relationships from
+`Service.village_data`. `world_adapter` offers legal Paper actions to the existing
+`Foundry` selector. Verified outcomes, missions, petitions, receipts and private
+whispers live in a separate UUID-scoped Azure object. Nothing from Minecraft is
+written to the Atlas world, and Atlas whispers are not read. A rules fallback is
+not evidence of model activity.
 
-From this directory with JDK 21, Maven 3.9+ and Python 3.10+ for the loopback test,
-run `mvn clean package`. The jar in
-`target/crossing-1.0.0.jar` contains only the pilot. The tests run the same state machine
-with a one-cell-per-step simulated walker and an in-memory site. `target/trial.json` is its
-last 100 frames and final surface, **not** a live server feed. No game client or EULA
-acceptance is needed for this test. Don't upload the fixture to the public site.
-To inspect the headless trial without hosting, run `python3 preview.py` and open
-`http://127.0.0.1:8797/minecraft/`. The timestamp is the trial time, so a stale
-indicator is expected after a minute. This local server has no write paths.
+## Upgrade from Crossing 2.0.x
 
-The simulator assigns one task at a time. Juniper surveys ten blocks of stream, Mei turns
-five marked logs into twenty planks, Tasha builds two lanes, Mr. Okafor lights the banks,
-and Norm leads a delivery of 64 wheat. Every explorer must walk the deck waypoints.
-There is no teleport recovery. After the crossing, residents make inspection walks between
-camp and grove. No model or decision service is enabled by default. For the optional
-[local decision adapter](../README.md), the same rules still own movement, inventories
-and block edits. `model-off` is idempotent and persists across restarts. Paid inference
-needs separate authorization and a reliable shared Foundry cap.
+Deploy the updated **Atlas container** first. It accepts 2.0.x observations without
+project data; neither the edge nor the private state needs changing. Stop Paper,
+back up the whole server, rename the active `crossing-2.0.x.jar` to end in `.jar.disabled`,
+upload only `crossing-2.1.0.jar` in `plugins/`, and start. Leave the existing config, checkpoint,
+Citizens and BlueMap untouched. Check for `Decision period: 300s per explorer; 15s stagger`.
 
-## Operator preflight — no automatic purchases or deployment
+Paper waits five minutes after each explorer's reply and keeps starts at least
+15 seconds apart. Previously scheduled turns keep their old deadlines once.
+To change future intervals, set `decision-period-seconds` in `plugins/Crossing/config.yml`
+to a whole number from 300 to 86400 and restart normally. Paper sends this value
+on every decision; the Python adapter validates and enforces it independently.
 
-The **entire** week, including tax, hosting, web and any other charges, must stay at or
-below **$8**. The planned $6 monthly PebbleHost Budget 6 GB order can default to $10
-because of an optional protection upgrade. Keep standard protection and the free port,
-disable paid upgrades and automatic renewal, and verify the actual final total. Confirm
-custom plugins, outbound HTTPS, private save export, no idle suspension and available
-Cloudflare allowances. If uncertain leave publishing off and do not start a paid service.
+## Shared projects
 
-1. Use only a **new dedicated server**, not any existing save. Michael reviews the
-   [EULA](https://www.minecraft.net/eula), [Usage Guidelines](https://www.minecraft.net/usage-guidelines)
-   and host/plugin terms and handles every approval. Use Paper **1.21.11** on Java 21 and
-   [Citizens 2.0.41 build 4111](https://ci.citizensnpcs.co/job/Citizens2/4111/artifact/dist/target/).
-   Check compatibility on a private instance before opening the viewer. No extra user
-   accounts: these are server NPCs. Never turn off online authentication.
-2. While stopped, apply `server.properties.example` before the first generation of the
-   `crossing` level. Preserve host networking. Disable the End in the server configuration
-   and any host idle suspension. Add only Citizens and the built plugin to `plugins/`.
-   The pilot is disabled by default. Start once, confirm `whitelist list` reports zero
-   entries and there are no operators, then stop. Keep online mode and allowlist enforcement on.
-3. For browser-only viewing, leave `spectator-uuid` blank and the allowlist empty.
-   No Java player name or game login is needed. Leave the publisher token blank for local testing. Back up the
-   blank level and plugin directory together. Set `enable-pilot: true`, then start. The plugin
-   verifies the world identity and flat plot before carving a shallow stream around spawn.
-   Do not reinitialize an existing level or delete checkpoints to bypass a startup failure.
-4. Confirm the five NPCs stay active with nobody online. Spot-check the event
-   log against the actual bridge and both inventories. Confirm empty-server operation,
-   restart, a blocked path and detached restore before relying on unattended operation.
-5. Explorers without an active job roam the banks. A blocked path retries, releases
-   the job, then takes a break before trying again. A changed inventory or site blocks
-   work until inspection and resume, but does not stop exploring. Owner pause stops
-   everyone. A world edit is saved before its checkpoint; pending edits check the
-   expected block and exact before/after inventory counts. Take private consistent backups
-   while stopped: the world, plugin checkpoint and append-only event journal together.
-   Never publish the plugin configuration, raw save or backup.
+Paper checks the actual blocks at startup and after each saved edit. The first
+unfinished entry in [`Projects.ORDER`](src/main/java/com/mikegulik/crossing/Projects.java)
+is the shared priority, not a scripted assignment:
 
-**Optional Java spectator:** Only if requested, allowlist one authenticated player and
-set `spectator-uuid` to that player's UUID before restarting. The plugin requires an
-exact match and forces spectator mode. To return to browser-only, remove the allowlist
-entry and clear `spectator-uuid` together. Never disable the allowlist or online mode.
+1. **Bridge** — 20 oak planks, one per deck cell. Existing planks count.
+2. **Depot haystack** — four bales beside the east chest (36 wheat).
+3. **Riverbank bench** — three bales facing the water (27 wheat).
 
-## Web boundary
+If the original stack is still on the west bank, the explorers can deliver it.
+Every bale costs nine wheat from the depot; all seven leave one of the original
+64. No materials are generated. Missing wheat or obstructed bale sites prevent
+new turns until a build or delivery becomes possible. Check `project=` in the
+console and `projectAtSelection` in the owner's receipt history to see what
+each explorer knew. The model still chooses from each explorer's legal actions.
 
-The edge project deploys separately. Verify the two existing custom domains and confirm
-the new paths are unused; never replace a custom domain, root route or the Atlas Worker.
-The pilot uses the **trailing slash**. A direct link requires no Atlas navigation edits.
+When the list ends, Paper reports **Paused** in the public feed and logs
+`Projects complete; explorers idle. No new decisions.` Pending receipts still
+retry and the map stays live. The owner controls remain independent; toggling
+Resume or restarting does not create more work or spend on errands.
 
-In `edge/`, use Node 22.24+ and `npm ci`, `npm test`, `npm run dry-run`.
-Tests supply local signing keys; the missing-production-secrets warning is expected.
-No test requires a Cloudflare login. Before any approved deployment:
+## One maintenance checklist
 
-1. Verify `crossing-sync.mikegulik.com` is available, with a dedicated proxied DNS record
-   for the Worker route (an originless placeholder, not the game host). No wildcard DNS.
-2. Bind the existing Access team's HTTPS issuer without trailing slash as `CROSSING_ACCESS_ISSUER`,
-   the application's audience tag as `CROSSING_ACCESS_AUD`, and Michael's exact signed-in
-   identity as `CROSSING_OWNER_EMAIL`. Never fall back to trusting an email header.
-3. Use a new pilot-only random 32-byte base64url value without padding for `CROSSING_SYNC_SECRET`
-   and the plugin's `publisher-token`. Enter secrets privately, never in a command argument
-   or source file. With publishing still disabled, verify namespace separation and the
-   new SQLite Durable Object migration. Allow at most the single pilot instance.
-4. After approval and before enabling the publisher, check unsigned owner requests require
-   Access, the private sync endpoint rejects anonymous POSTs, and the public feed returns
-   404 before the first snapshot. Then verify owner commands end-to-end with Michael.
-   Cached public reads can trail a change by up to two 30-second intervals. Commands expire
-   after two minutes, with at-most-once delivery, not guaranteed acknowledgement.
+Use a trusted operator machine and private secret manager. Do not paste credentials
+in chat, tickets, shell arguments or the checkout. **Stop at any failed gate.**
 
-- `https://atlas.mikegulik.com/minecraft/` — read-only. A first-party rotatable surface
-  renderer uses just 390 sampled block columns and five NPC positions. This substitutes
-  for BlueMap on the pilot: no client assets, extra game port, tile server or map add-on.
-  The map is current terrain; replay shows recorded activity and markers.
-- `https://world.mikegulik.com/minecraft/` — Cloudflare Access required, including every
-  nested asset and command. Confirm the existing Access application covers all paths
-  and only the approved owner. Verify a signed-out browser and a non-owner cannot read
-  controls or write, and that the public host rejects commands.
-- A dedicated HTTPS sync endpoint receives only the pilot feed. The server sends one
-  snapshot per 30 seconds and receives at most one queued command in its response.
-  Acknowledgement is not confirmation of execution: check the next feed. On a network
-  failure the server keeps working locally. Use the game panel to stop it in an emergency.
+1. **Before touching live services**, run [the local checks](../README.md#reproduce-locally).
+   Test a detached, isolated backup of this save with the [BlueMap settings](BLUEMAP.md),
+   Paper 1.21.11, Java 21 and matching Citizens, under the existing 4 GB limit. Use
+   private test endpoints/data only; never point a clone at the live writer. Confirm
+   no sustained tick lag or memory pressure, five active NPCs with no players,
+   marker latency ≤10 seconds, changed terrain ≤120 seconds and recovery after
+   restart. Keep the current protection, online mode, allowlist and spectator UUID.
+   Record current Worker versions, routes and secret names. Back up the private
+   Atlas save consistently per [Azure recovery](../AZURE.md#recovery-and-limits).
+2. **Reconcile the budget.** Confirm the deployed Foundry alias really serves GPT-5.4
+   nano Global Standard, ≤$0.20/$1.25 per million input/output tokens, and that
+   other spend and any old grant are covered by the shared $100 ledger. Disable
+   the old decision path before activation. Five explorers every five minutes plus
+   600 council calls gives up to 43,800 calls in 30 days. At 1,200/128 tokens,
+   that would be $17.52 **uncapped**. Minecraft automatically falls back to rules
+   when a worst-case call cannot fit inside both $7/month and the shared $100.
+   One-cent [prepayments](../AZURE.md#foundry-spending-controls) keep the 31-day
+   write projection at 133,920 for turns, 600 for council and at most 3,000 for
+   refills, leaving 2,480 for controls and retries.
+   Allow $1/month **total** for operations: up to 140,000 Azure
+   writes including reservations (~$0.70 at $0.05/10k), plus reads, transfer,
+   storage, CPU, Workers, Durable Objects and R2. Check actual remaining allowances,
+   including ~648,000 four-second syncs per 30 days and viewer traffic. Provider
+   alerts are not hard caps. Do not enable if the remaining allowance cannot
+   cover the load. Pause publishing before any overage; never auto-upgrade.
+3. **PebbleHost:** stop normally. Back up level, Citizens, plugin directory,
+   checkpoint, event journal and prior JAR together. Check the `world` UUID and
+   pending edits against actual inventory, not a website frame. Never delete a
+   checkpoint or clear a hold to get through startup.
+4. **Prepare private state once.** On the operator machine use the existing
+   `OWS_STORAGE=azure`, `OWS_AZURE_CONTAINER_URL` and `OWS_AZURE_SAS` environment,
+   the Paper UUID and this month's already reserved pilot amount rounded **up**
+   in cents (zero only if verified). From the repo root:
 
-Check that the existing Atlas homepage, dashboard and journals are unchanged before
-and after any route change. Do not publish if the trust boundary, quotas or billing have
-not been verified. Do not create a new paid plan. Monitor usage and stop before the
-remaining allowance runs out. The plugin stops its own work after seven days; this does
-**not** stop billing. At closeout stop the game server, make a private export, cancel
-renewal, withdraw only the pilot routes and retire the pilot credentials. Never restore,
-stop or modify the Atlas service as part of pilot recovery.
+   ```sh
+   python3 -m world_adapter.minecraft --prepare "$PAPER_UUID" --pilot-reserved-cents "$PILOT_CENTS"
+   ```
+
+   This reads the real roster (including Norm), creates `v1/minecraft/<uuid>.json`
+   paused/model-off and `v1/minecraft-budget.json` conditionally. Do not rerun on
+   restart or restore. Investigate any ambiguous write before proceeding.
+5. **Cloudflare:** keep the existing [Atlas secrets and exact Access policy](../cloudflare/README.md#opt-in).
+   Add `OWS_MINECRAFT_WORLD` to the private Atlas configuration. Create or verify
+   the dedicated private `MAP_BUCKET` binding from the [edge config](edge/wrangler.jsonc);
+   no public bucket URL. Configure `CROSSING_ACCESS_ISSUER`, `CROSSING_ACCESS_AUD`
+   and `CROSSING_OWNER_EMAIL` for Michael. Set independent random 32-byte base64url
+   secrets `CROSSING_SYNC_SECRET`, `CROSSING_DECISION_SECRET`, `CROSSING_MAP_SECRET`
+   and match them to Paper's `publisher-token`, `decision-token`, `map-token`.
+   Use private, protected JSON secret files outside the checkout. Deploy only the
+   verified existing services, Atlas first, then the scoped edge routes:
+
+   ```sh
+   (cd cloudflare && npx wrangler deploy --secrets-file "$ATLAS_SECRETS_FILE")
+   (cd minecraft/edge && npx wrangler deploy --secrets-file "$EDGE_SECRETS_FILE")
+   ```
+
+   Require the whole owner host behind Access, no bypass. Verify existing Atlas
+   home, journals and turn continuity; unsigned/other-user requests must not
+   control the world, and the public host must reject writes.
+6. **Install and start once:** replace the old Crossing JAR with
+   `minecraft/target/crossing-2.1.0.jar`; preserve its data. Apply the verified
+   [BlueMap 5.16 setup](BLUEMAP.md), accepting resource terms only if agreed.
+   In [Crossing's private config](src/main/resources/config.yml) retain the
+   spectator UUID, set the three matching tokens and **only after the backup and
+   all preflight checks** set `enable-intelligence: true`. The old `enable-pilot`
+   flag has no effect. Never put Azure credentials on Paper. Start normally without
+   hot reload. Verify the private console, current UUID, five positions, unchanged
+   inventories and public map. No Minecraft client is needed.
+7. **Accept or pause.** At [owner controls](https://world.mikegulik.com/minecraft/)
+   enable the model, send a private suggestion and resume. With no players online,
+   compare the [private status](https://world.mikegulik.com/minecraft/status)
+   `verified` counts and `evidence` with Paper logs and [live 3D](https://atlas.mikegulik.com/minecraft/).
+   Require **two successful Foundry choices for each of five IDs within 35 minutes**.
+   Match options, choice, actor, decision ID, source, position and result; verify
+   actual Foundry usage. Orbit and zoom, follow moving markers and see a real
+   block change without reloading. Verify a blocked route changes a subsequent
+   choice, a mission advances, a petition gets terms, and the whisper outcome
+   is private. Toggle model-off, verify `rules`, resume and restart. Confirm no
+   duplicate inventory changes, memory loss, replayed intents or reset spend.
+
+**Rollback:** pause, switch off inference and stop Paper. Restore prior Worker
+versions and routes together and the matching backed-up server/plugin set if
+needed; keep the current backup for reconciliation. Never rewind either spend
+meter or the Atlas world. If the limits, private boundary or live evidence fail,
+ask Michael before any substitution or added cost.
 
 NOT AN OFFICIAL MINECRAFT SERVICE. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

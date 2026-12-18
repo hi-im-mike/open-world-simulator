@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "Rebuilds simulator/web/vendor/three.js. Not needed to run the simulator.",
+  "scripts": {
+    "build": "esbuild entry.mjs --bundle --format=esm --minify --legal-comments=inline --outfile=../../simulator/web/vendor/three.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "three": "0.187.0"
+  }
+}

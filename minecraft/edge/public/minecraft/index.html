@@ -3,33 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f8f8f1">
-  <title>Millbrook Crossing · Field atlas</title>
+  <meta name="theme-color" content="#f6f5ec">
+  <title>Millbrook Crossing · Minecraft field atlas</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163a32'/%3E%3Cpath d='M6 23V12h20v11M4 17h24M11 9v8m10-8v8' stroke='%23f7c774' stroke-width='3' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0 .1 6M20 4v5h-5"/></symbol>
-    <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
-    <symbol id="orbit" viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M4 10c-6 3 1 7 8 7s14-4 8-7m-11 4 3 3-3 3"/></symbol>
-    <symbol id="home" viewBox="0 0 24 24"><path d="M3 10V4h6m6 0h6v6m0 4v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="3"/></symbol>
-    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
-    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8z"/></symbol>
-    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8 0v14"/></symbol>
-    <symbol id="back" viewBox="0 0 24 24"><path d="M6 5v14m12 0L8 12l10-7z"/></symbol>
-    <symbol id="next" viewBox="0 0 24 24"><path d="M18 5v14M6 5l10 7-10 7z"/></symbol>
-    <symbol id="bridge" viewBox="0 0 24 24"><path d="M2 11h20M4 11V5m16 6V5M4 6q8 5 16 0M8 8v3m8-3v3M4 11v8m16-8v8M4 17q8-10 16 0M9 20q2-2 4-1t4 0"/></symbol>
-    <symbol id="lamp" viewBox="0 0 24 24"><path d="M9 6V5a3 3 0 0 1 6 0v1M5 9l3-3h8l3 3zM6 9l1 9h10l1-9M5 21h14M12 12v3"/></symbol>
-    <symbol id="steps" viewBox="0 0 24 24"><path d="M4 14C1 4 10 1 10 10l-1 4zm1 3h4v2a2 2 0 0 1-4 0zm10-7c-3-9 6-11 5 0zm1 3h4v2a2 2 0 0 1-4 0z"/></symbol>
-    <symbol id="parcel" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M8 4l9 5"/></symbol>
-    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
-    <symbol id="crew" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 2q4 1 4 6"/></symbol>
-    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  </svg>
-
   <header>
     <svg class="logo" viewBox="0 0 80 74" aria-hidden="true">
       <circle cx="40" cy="36" r="34" fill="#dcebe2"/>
@@ -37,116 +17,55 @@
       <path fill="#549582" d="M8 40 25 18l13 21 12-8 15 12z"/>
       <path fill="#1d5848" d="m18 13-8 15h4L5 40h25l-8-12h4zm45 5-7 13h4l-8 10h22l-8-10h4z"/>
       <path d="M8 51q31-20 64 0" stroke="#183e36" stroke-width="7" fill="none"/>
-      <path d="M7 44q32-20 66 0M14 37v15m52-15v15M26 33v13m28-13v13" stroke="#183e36" stroke-width="3" fill="none" stroke-linecap="round"/>
-      <path d="M17 56q5-3 11 0t11 0 11 0 11 0M27 63q5 2 11 0t12 0" stroke="#509d9c" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <path d="M7 44q33-20 66 0M14 37v15m52-15v15M26 33v13m28-13v13" stroke="#183e36" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M17 56q15-7 30 0t18 0M27 63q10-5 20 0" stroke="#509d9c" stroke-width="3.5" fill="none" stroke-linecap="round"/>
     </svg>
-    <div class="title">
-      <h1>Millbrook Crossing</h1>
-      <p>A Minecraft field atlas</p>
-    </div>
+    <div><p class="label">Minecraft field atlas</p><h1>Millbrook Crossing</h1></div>
     <div class="connection">
-      <span id="status" role="status">Connecting</span>
-      <span id="activity-age"></span>
-      <button id="refresh-feed" aria-label="Refresh feed" title="Refresh feed"><svg><use href="#refresh"/></svg></button>
+      <strong id="status" role="status">Connecting</strong>
+      <span id="age"></span>
     </div>
   </header>
+  <noscript>Enable JavaScript and WebGL2 to explore the live world.</noscript>
   <main>
-    <noscript>Enable JavaScript to view the crossing and read explorer journals.</noscript>
-    <p id="notice" role="status" hidden></p>
-    <section class="panel viewer" aria-label="Crossing map and replay">
+    <section class="panel viewer" aria-label="Live 3D world">
       <div class="scene">
-        <!-- Decorative skyline, independent of the recorded terrain. -->
-        <svg class="sky" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <path id="fir" d="M0 0l-13 34h6l-14 29h10l-17 29h56L11 63h10L7 34h6z"/>
-            <g id="ridge">
-              <use href="#fir" x="7" y="3"/><use href="#fir" x="53" y="28"/>
-              <use href="#fir" x="98" y="49"/><use href="#fir" x="137" y="37"/>
-              <use href="#fir" x="182" y="64"/><use href="#fir" x="226" y="83"/>
-              <path d="M0 70l245 82 18 30H0z"/>
-            </g>
-          </defs>
-          <g fill="white" opacity=".55">
-            <path d="M37 140h184q-6-23-41-19-22-48-73-10-36-5-41 15-23 0-29 14"/>
-            <path d="M685 85h179q-4-15-32-14-16-32-53-18-27-27-54 13-28 0-40 19"/>
-          </g>
-          <path fill="#beddd6" d="M0 280 80 237l146 91 230 33 321-34 95-58 30 9 98-73v295H0z"/>
-          <path fill="#a8cfc4" d="M0 293q118 13 245 109l413 34q180-106 342-121v185H0z"/>
-          <g fill="#8ab8a7"><use href="#ridge" transform="translate(0 330)"/><use href="#ridge" transform="translate(1000 312) scale(-1.25 1.25)"/></g>
-          <path fill="#90bcae" d="M0 401q500 135 1000 4v95H0z"/>
-        </svg>
-        <canvas id="map" hidden tabindex="0" aria-label="Surface map. Drag or use arrow keys to orbit. Plus and minus zoom, Home resets. Select a marker or use the explorer list."></canvas>
-        <div id="empty">
-          <svg class="lantern" viewBox="0 0 230 184" aria-hidden="true">
-            <circle cx="115" cy="94" r="83" fill="#fffae8" opacity=".64"/>
-            <ellipse cx="115" cy="161" rx="86" ry="6" fill="#528371" opacity=".19"/>
-            <g stroke-linecap="round" stroke-linejoin="round" fill="none">
-              <path stroke="#e9ad49" stroke-width="4" d="M52 59 41 49m137 12 12-10M43 86H25m161 0h18M68 39l-6-14m99 14 7-14"/>
-              <path stroke="#234f45" stroke-width="6" d="M99 49V32a16 16 0 1 1 32 0v17M76 71q-32 44 10 69m68-69q32 44-10 69"/>
-              <g stroke="#184639" stroke-width="4">
-                <path fill="#f9c568" d="M76 67h78l-8 74H84z"/>
-                <path fill="#ffedaa" stroke="none" d="M92 68h46l-4 69H96z"/>
-                <path fill="#ff9244" stroke="none" d="M115 86q-1 10-11 21c-20 33 38 33 24 1z"/>
-                <path fill="#fff7c0" stroke="none" d="M117 105q-19 22-2 25 15-3 2-25"/>
-                <path fill="#367561" d="M69 67 91 48h48l22 19v5H69zM81 138h68l9 17v4H72v-4z"/>
-                <path fill="#25574a" d="M94 48v-9h42v9z"/>
-                <path stroke="#85be92" d="M91 60h29m-34 90h19"/>
-              </g>
-              <path fill="#50896c" d="M73 160q-43 1-52-27 21-1 32 13-11-20-8-39 21 13 28 53m84 0q40-1 52-33-25 4-36 19 18-31 8-37-20 15-24 51"/>
-              <path stroke="#235945" stroke-width="3" d="m51 127 16 33-30-17m155-3-30 20 13-34"/>
-            </g>
+        <iframe id="map" title="Millbrook in BlueMap 3D. Drag to pan, right-drag to orbit, scroll to zoom."></iframe>
+        <div id="notice" role="status">
+          <svg viewBox="0 0 100 100" width="86" aria-hidden="true" fill="none" stroke="#205745" stroke-width="4" stroke-linejoin="round">
+            <circle fill="#ffe9a5" stroke="none" cx="50" cy="50" r="46"/>
+            <path d="M50 8v12m-6-5h12M21 24l8 8m42 0 8-8M13 50h10m54 0h10M50 80v12m-6-7h12M21 76l8-8m42 0 8 8"/>
+            <path fill="#fff" d="M68 24 55 55 32 76l13-31z"/><path fill="#ed8758" d="M68 24 55 55 45 45z"/>
           </svg>
-          <h2 id="empty-title">Connecting to Millbrook</h2>
-          <p id="empty-copy">Looking for a surface survey and explorer journals.</p>
+          <h2 id="map-title">Connecting to BlueMap</h2>
+          <p id="map-copy">Waiting for the live 3D terrain.</p>
         </div>
-        <div id="map-tools" hidden>
-          <span class="surface"><svg><use href="#layers"/></svg><span id="terrain-age"></span></span>
-          <div class="compass" aria-hidden="true"><b>N</b><i></i></div>
-          <span class="hint"><svg><use href="#orbit"/></svg>Drag to orbit</span>
-          <div class="zoom">
-            <button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg><use href="#minus"/></svg></button>
-            <button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg><use href="#plus"/></svg></button>
-            <button id="reset" aria-label="Reset view" title="Reset view"><svg><use href="#home"/></svg></button>
-          </div>
+        <div class="tools" id="tools" hidden>
+          <button id="closer" aria-label="Zoom in" title="Zoom in">+</button>
+          <button id="farther" aria-label="Zoom out" title="Zoom out">−</button>
+          <button id="orbit" aria-label="Orbit right" title="Orbit right">↻</button>
+          <button id="home" aria-label="Frame all explorers" title="Frame all explorers">⌖</button>
         </div>
       </div>
-      <div id="replay" hidden>
-        <div class="playback">
-          <button id="prev" aria-label="Previous frame" title="Previous frame"><svg><use href="#back"/></svg></button>
-          <button id="toggle" aria-label="Play replay" title="Play replay"><svg><use href="#play"/></svg></button>
-          <button id="next-frame" aria-label="Next frame" title="Next frame"><svg><use href="#next"/></svg></button>
-        </div>
-        <input type="range" id="timeline" min="0" value="0" aria-label="Recorded frames">
-        <output id="tick" for="timeline"></output>
-        <button id="latest">Latest</button>
-        <p id="replay-note" hidden>Replay shows recorded positions, progress and journals over the latest terrain.</p>
+      <div class="caption">
+        <span id="terrain">BlueMap 3D</span>
+        <span class="mouse">Right-drag to orbit · Scroll to zoom</span>
+        <span class="touch">Twist to orbit · Pinch to zoom</span>
       </div>
     </section>
-
-    <div class="sidebar">
-      <section class="panel mission">
-        <h2>Lantern bridge</h2>
-        <p>Five explorers, one shared goal: connect the camp and supply grove with a two-block-wide crossing.</p>
-        <div id="progress"></div>
-      </section>
-      <section class="panel explorers">
-        <div class="heading">
-          <h2><svg><use href="#crew"/></svg>Explorers</h2>
-          <button id="clear" hidden>Show all</button>
-        </div>
-        <p id="crew-empty">Select an explorer here to locate them on the map and read their journal once the feed arrives.</p>
-        <div id="roster"></div>
-      </section>
-    </div>
-    <section class="panel journal">
+    <section class="panel explorers">
       <div class="heading">
-        <h2><svg><use href="#book"/></svg>Field journal</h2>
-        <span id="filter"></span>
+        <h2>Explorers</h2>
+        <button id="all" hidden>Show all</button>
       </div>
-      <p id="journal-empty">No journal entries received yet.</p>
-      <ol id="entries"></ol>
+      <p id="hint">Select an explorer to locate them in 3D.</p>
+      <div id="roster"></div>
+      <p id="mode"></p>
     </section>
   </main>
-  <footer>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</footer>
+  <footer>
+    <a href="https://bluemap.bluecolored.de/" rel="noreferrer">BlueMap 5.16</a>
+    · Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+  </footer>
 </body>
 </html>

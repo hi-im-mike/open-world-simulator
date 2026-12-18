@@ -1,0 +1,13 @@
+{
+  "world": "living-millbrook",
+  "id": "rowan",
+  "name": "Rowan Birch",
+  "role": "Evening courier",
+  "goal": "Get parcels and letters where they need to go after dark.",
+  "start": "postbox",
+  "skills": ["collect", "stock", "light"],
+  "actions": ["travel", "rest", "request", "claim"],
+  "modify_world": ["use"],
+  "requests": ["lantern-post"],
+  "color": "#3f7f7a"
+}
