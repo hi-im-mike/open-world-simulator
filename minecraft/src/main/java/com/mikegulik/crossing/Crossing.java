@@ -54,6 +54,7 @@ final class Crossing {
     private final Consumer<String> log;
     private final int seconds;
     private long nextSlot;
+    private Projects.Active project;
 
     Crossing(Site site, Checkpoint state, Transport client, Runnable persist, Consumer<String> log, int seconds) {
         this.seconds = periodSeconds(seconds);
@@ -78,6 +79,25 @@ final class Crossing {
                 if (r.selection == null) r.selection = fallback(r);
                 finish(i, r, "stale");
             }
+        }
+        refreshProject();
+    }
+
+    private void refreshProject() {
+        Projects.Active next = Projects.current(site);
+        if (project != null && (next == null || project.plan() != next.plan())) {
+            log.accept("project=" + project.plan().name() + " complete");
+            // Retire selections from the previous project, including petitions,
+            // but always drain their receipts through the normal outbox.
+            for (Resident r : state.residents) if (r.pending != null) r.invalidated = true;
+        }
+        project = next;
+        if (next == null) {
+            log.accept("Projects complete; explorers idle. No new decisions.");
+        } else {
+            Project p = next.describe(site);
+            log.accept("project=" + p.name() + " remaining=" + p.remaining() + "/" + p.total()
+                    + " material=" + p.material() + " perBlock=" + p.perBlock() + " available=" + p.available());
         }
     }
 
@@ -108,7 +128,8 @@ final class Crossing {
             if (r.unreported) report(r, now);
             if (r.pending != null) {
                 advance(i, r, now);
-            } else if (!state.controls.paused() && !r.unreported && now >= r.due && now >= nextSlot) {
+            } else if (project != null && !state.controls.paused() && !r.unreported
+                    && now >= r.due && now >= nextSlot) {
                 begin(i, r, now);
             }
         }
@@ -116,11 +137,11 @@ final class Crossing {
 
     private void begin(int i, Resident r, long now) {
         Pos here = site.location(i).cell();
-        r.options = settlement.options(r, here);
+        r.options = settlement.options(r, here, project);
         if (!r.options.keySet().containsAll(List.of("explore", "survey"))) return;
         if (settlement.safe(here) && site.standing(i, here)) r.position = here;
         r.pending = new Observation(state.world, r.id, ++r.version, here.x(), here.z(), settlement.planks(),
-                List.copyOf(r.options.keySet()), seconds);
+                List.copyOf(r.options.keySet()), seconds, project.describe(site));
         r.started = now;
         r.due = now + seconds * 1000L;
         nextSlot = now + STAGGER;
@@ -165,15 +186,16 @@ final class Crossing {
             finish(i, r, "stale");
             return;
         }
-        boolean collecting = work.viaStore() && !r.visitedStore;
-        Pos target = collecting ? COUNTER : work.target();
+        boolean collecting = work.pickup() != null && !r.visitedStore;
+        Pos target = collecting ? work.pickup() : work.target();
         boolean near = collecting || key.equals("stock") || key.equals("gather") || key.equals("petition")
                 || key.equals("deliver");
         if (now >= r.deadline || !settlement.safe(target)) {
             finish(i, r, "blocked");
         } else if (!settlement.reached(i, target, near)) {
             site.walk(i, target);
-        } else if (work.edit() != null && !work.equals(settlement.options(r, site.location(i).cell()).get(key))) {
+        } else if (work.edit() != null && !work.equals(settlement.options(r, site.location(i).cell(),
+                Projects.current(site)).get(key))) {
             finish(i, r, "stale");
         } else if (collecting) {
             site.stop(i);
@@ -189,6 +211,7 @@ final class Crossing {
                 settlement.apply(r);
             }
             finish(i, r, "success");
+            if (work.edit() != null) refreshProject();
         }
     }
 
@@ -248,6 +271,6 @@ final class Crossing {
                 markers.add(new Marker(r.id, p.x(), p.y(), p.z(), "waiting", "waiting", "", "waiting"));
             }
         }
-        return new Feed(now, state.controls.paused(), state.controls.modelOff(), List.copyOf(markers));
+        return new Feed(now, project == null || state.controls.paused(), state.controls.modelOff(), List.copyOf(markers));
     }
 }

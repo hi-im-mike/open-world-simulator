@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 
 class DecisionClientTest {
     private final UUID world = UUID.randomUUID();
-    private final Observation request = new Observation(world, "norm", 57, -5, 3, 0, List.of("survey", "explore"), 300);
+    private final Observation request = new Observation(world, "norm", 57, -5, 3, 0, List.of("survey", "explore"), 300,
+            new Project("depot-haystack", "wheat", 4, 4, 9, 64));
     private final String reply = """
             {"actor":"norm","world":"%s","version":57,"choice":"survey","source":"foundry",
              "reason":"selected","decisionId":"norm:57"}
@@ -73,7 +74,7 @@ class DecisionClientTest {
             assertEquals(List.of("POST", "/minecraft/decide", "Bearer " + secret, gson.toJson(request)), calls.remove());
             assertEquals(List.of("POST", "/minecraft/outcome", "Bearer " + secret, gson.toJson(event)), calls.remove());
             assertEquals(List.of("POST", "/minecraft/sync", "Bearer " + publisher, gson.toJson(feed)), calls.remove());
-            assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choices", "periodSeconds"),
+            assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choices", "periodSeconds", "project"),
                     gson.toJsonTree(request).getAsJsonObject().keySet());
             assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choice", "decisionId", "source", "result"),
                     gson.toJsonTree(event).getAsJsonObject().keySet());

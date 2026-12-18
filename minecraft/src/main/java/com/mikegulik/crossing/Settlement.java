@@ -6,7 +6,7 @@ import java.util.*;
 final class Settlement {
     static final List<String> IDS = List.of("juniper", "mei", "okafor", "tasha", "norm");
     static final Pos STORE = new Pos(-4, -2), DEPOT = new Pos(13, -2);
-    static final Pos COUNTER = new Pos(-4, -1);
+    static final Pos COUNTER = new Pos(-4, -1), DROP = new Pos(12, -2);
     private static final List<Pos> LIGHTS = List.of(new Pos(-1, -1), new Pos(10, -1));
     record Pos(int x, int z) {
         int distance(Pos p) { return Math.abs(x - p.x) + Math.abs(z - p.z); }
@@ -29,8 +29,8 @@ final class Settlement {
     }
 
     // A remote choice can only index a plan made here, never supply coordinates, material or quantity.
-    record Work(Pos target, Pos edit, int before, boolean viaStore) {
-        Work(Pos target) { this(target, null, 0, false); }
+    record Work(Pos target, Pos edit, int before, Pos pickup) {
+        Work(Pos target) { this(target, null, 0, null); }
     }
 
     private final Site site;
@@ -45,7 +45,9 @@ final class Settlement {
                 };
     }
 
-    Map<String, Work> options(Crossing.Resident resident, Pos here) {
+    Map<String, Work> options(Crossing.Resident resident, Pos here, Projects.Active active) {
+        if (active == null) return Map.of();
+        Projects.Plan plan = active.plan();
         Map<String, Work> menu = new LinkedHashMap<>();
         boolean west = here.x < 5;
         int offset = Math.floorMod(resident.version + IDS.indexOf(resident.id), 5);
@@ -58,27 +60,36 @@ final class Settlement {
         }
         Pos bench = new Pos(west ? -5 : 14, 5);
         if (safe(bench)) menu.put("rest", new Work(bench));
-        if (!safe(COUNTER) || !site.block(STORE, 1).equals("chest")) return menu;
+        if (!safe(COUNTER) || !site.block(STORE, 1).equals("chest")
+                || !site.block(DEPOT, 1).equals("chest")) return Map.of();
+        int stock = site.count(plan.chest(), plan.material());
+        Pos pickup = plan.timber() ? COUNTER : DROP;
+        if (stock >= plan.perBlock() && safe(pickup)) {
+            for (Projects.Plot plot : plan.plots()) {
+                Pos p = plot.cell();
+                if (plan.supported(site, p) && site.block(p, plan.height()).equals("air")
+                        && clear(p) && safe(plot.from()) && !site.occupied(p)) {
+                    menu.put("build", new Work(plot.from(), p, stock, pickup));
+                    break;
+                }
+            }
+        }
+        int wheat = site.count(STORE, Supply.WHEAT);
+        if (safe(DROP) && site.count(DEPOT, Supply.WHEAT) == 0 && (resident.wheat ? wheat == 0 : wheat == 64)) {
+            menu.put("deliver", new Work(DROP, DEPOT, wheat, resident.wheat ? null : COUNTER));
+        }
+        // After the bridge, only schedule a choice if a real project step is possible.
+        if (!plan.timber()) return menu.containsKey("build") || menu.containsKey("deliver") ? menu : Map.of();
         menu.put("petition", new Work(COUNTER));
-        int stock = planks();
-        if (resident.log && stock <= 60) menu.put("stock", new Work(COUNTER, STORE, stock, false));
+        if (resident.log && stock <= 60) menu.put("stock", new Work(COUNTER, STORE, stock, null));
         // A petition is necessary but not sufficient. Only the private council service can
         // authorize a gather by selecting it after accepting terms; offline rules never do.
         if (resident.petitioned && !resident.log) {
             for (int z = -2; z <= 2; z++) {
                 Pos log = new Pos(-7, z), target = new Pos(-6, z);
                 if (site.block(log, 1).equals("oak_log") && safe(target) && !site.occupied(log)) {
-                    menu.put("gather", new Work(target, log, 0, false));
+                    menu.put("gather", new Work(target, log, 0, null));
                     break;
-                }
-            }
-        }
-        if (stock > 0) {
-            for (int x = 0; x < 10; x++) for (int z = 0; z < 2; z++) {
-                Pos p = new Pos(x, z), from = new Pos(x - 1, z);
-                if (site.block(p, -1).equals("water") && site.block(p, 0).equals("air")
-                        && clear(p) && safe(from) && !site.occupied(p)) {
-                    menu.putIfAbsent("build", new Work(from, p, stock, true));
                 }
             }
         }
@@ -86,15 +97,9 @@ final class Settlement {
         if (lamps > 0) for (Pos p : LIGHTS) {
             Pos target = new Pos(p.x < 0 ? -2 : 11, p.z);
             if (safe(target) && safe(p) && !site.occupied(p)) {
-                menu.put("light", new Work(target, p, lamps, true));
+                menu.put("light", new Work(target, p, lamps, COUNTER));
                 break;
             }
-        }
-        Pos drop = new Pos(12, -2);
-        int wheat = site.count(STORE, Supply.WHEAT);
-        if (safe(drop) && site.block(DEPOT, 1).equals("chest") && site.count(DEPOT, Supply.WHEAT) == 0
-                && (resident.wheat ? wheat == 0 : wheat == 64)) {
-            menu.put("deliver", new Work(drop, DEPOT, wheat, !resident.wheat));
         }
         return menu;
     }
@@ -141,13 +146,14 @@ final class Settlement {
                 resident.log = false;
             }
             case "build" -> {
-                require(p.x >= 0 && p.x < 10 && (p.z == 0 || p.z == 1)
-                        && site.block(p, -1).equals("water") && clear(p));
-                place(p, 0, Supply.OAK_PLANKS, before);
+                Projects.Plan plan = Projects.forEdit(work);
+                require(plan.supported(site, p) && site.block(p, 2).equals("air")
+                        && (!plan.timber() || clear(p)));
+                place(p, plan.height(), plan.chest(), plan.material(), plan.perBlock(), plan.block(), before);
             }
             case "light" -> {
                 require(LIGHTS.contains(p) && site.block(p, 0).equals("grass_block"));
-                place(p, 1, Supply.LANTERN, before);
+                place(p, 1, STORE, Supply.LANTERN, 1, "lantern", before);
             }
             case "deliver" -> {
                 require(p.equals(DEPOT) && (resident.wheat ? before == 0 : before == 64));
@@ -161,11 +167,11 @@ final class Settlement {
         }
         site.saveWorld();
     }
-    private void place(Pos p, int y, Supply supply, int before) {
-        int actual = site.count(STORE, supply);
-        require(before > 0 && (actual == before || actual == before - 1));
-        change(p, y, "air", supply.name().toLowerCase(Locale.ROOT));
-        inventory(STORE, supply, before, before - 1);
+    private void place(Pos p, int y, Pos chest, Supply supply, int cost, String block, int before) {
+        int actual = site.count(chest, supply);
+        require(before >= cost && (actual == before || actual == before - cost));
+        change(p, y, "air", block);
+        inventory(chest, supply, before, before - cost);
     }
     private void inventory(Pos p, Supply supply, int before, int after) {
         int actual = site.count(p, supply);

@@ -12,12 +12,12 @@ whispers live in a separate UUID-scoped Azure object. Nothing from Minecraft is
 written to the Atlas world, and Atlas whispers are not read. A rules fallback is
 not evidence of model activity.
 
-## Upgrade from Crossing 2.0.0
+## Upgrade from Crossing 2.0.x
 
-Deploy the updated **Atlas container** first. It accepts existing 2.0.0 observations
-at 900 seconds; neither the edge nor the private state needs changing. Stop Paper,
-back up the whole server, disable `crossing-2.0.0.jar`, upload only
-`crossing-2.0.1.jar` in `plugins/`, and start. Leave the existing config, checkpoint,
+Deploy the updated **Atlas container** first. It accepts 2.0.x observations without
+project data; neither the edge nor the private state needs changing. Stop Paper,
+back up the whole server, rename the active `crossing-2.0.x.jar` to end in `.jar.disabled`,
+upload only `crossing-2.1.0.jar` in `plugins/`, and start. Leave the existing config, checkpoint,
 Citizens and BlueMap untouched. Check for `Decision period: 300s per explorer; 15s stagger`.
 
 Paper waits five minutes after each explorer's reply and keeps starts at least
@@ -25,6 +25,28 @@ Paper waits five minutes after each explorer's reply and keeps starts at least
 To change future intervals, set `decision-period-seconds` in `plugins/Crossing/config.yml`
 to a whole number from 300 to 86400 and restart normally. Paper sends this value
 on every decision; the Python adapter validates and enforces it independently.
+
+## Shared projects
+
+Paper checks the actual blocks at startup and after each saved edit. The first
+unfinished entry in [`Projects.ORDER`](src/main/java/com/mikegulik/crossing/Projects.java)
+is the shared priority, not a scripted assignment:
+
+1. **Bridge** — 20 oak planks, one per deck cell. Existing planks count.
+2. **Depot haystack** — four bales beside the east chest (36 wheat).
+3. **Riverbank bench** — three bales facing the water (27 wheat).
+
+If the original stack is still on the west bank, the explorers can deliver it.
+Every bale costs nine wheat from the depot; all seven leave one of the original
+64. No materials are generated. Missing wheat or obstructed bale sites prevent
+new turns until a build or delivery becomes possible. Check `project=` in the
+console and `projectAtSelection` in the owner's receipt history to see what
+each explorer knew. The model still chooses from each explorer's legal actions.
+
+When the list ends, Paper reports **Paused** in the public feed and logs
+`Projects complete; explorers idle. No new decisions.` Pending receipts still
+retry and the map stays live. The owner controls remain independent; toggling
+Resume or restarting does not create more work or spend on errands.
 
 ## One maintenance checklist
 
@@ -91,7 +113,7 @@ in chat, tickets, shell arguments or the checkout. **Stop at any failed gate.**
    home, journals and turn continuity; unsigned/other-user requests must not
    control the world, and the public host must reject writes.
 6. **Install and start once:** replace the old Crossing JAR with
-   `minecraft/target/crossing-2.0.1.jar`; preserve its data. Apply the verified
+   `minecraft/target/crossing-2.1.0.jar`; preserve its data. Apply the verified
    [BlueMap 5.16 setup](BLUEMAP.md), accepting resource terms only if agreed.
    In [Crossing's private config](src/main/resources/config.yml) retain the
    spectator UUID, set the three matching tokens and **only after the backup and

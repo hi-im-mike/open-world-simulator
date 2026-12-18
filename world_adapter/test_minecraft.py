@@ -404,10 +404,18 @@ class PaperTests(unittest.TestCase):
 if __name__ == "__main__":
     # Maven's loopback contract check runs the actual Atlas viewer handler
     # with the same in-memory storage and fake Foundry transport as above.
+    class LoopbackHandler(watch.LiveHandler):
+        def end_headers(self):
+            # Do not let the Java connection pool race the HTTP/1.0 test
+            # server's teardown when all ten requests arrive back-to-back.
+            self.send_header("Connection", "close")
+            super().end_headers()
+
     case = PaperTests()
     try:
         case.setUp()
         with watch.WatchServer(None, 0, live=case.live) as server:
+            server.RequestHandlerClass = LoopbackHandler
             server.minecraft = case.env
             server.daemon_threads = False  # close joins the last receipt handler
             server.timeout = 10

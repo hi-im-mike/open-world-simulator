@@ -381,22 +381,142 @@ class CrossingTest {
         assertEquals("mei:1", requests.getLast().id());
     }
 
-    @Test void noSharedJobOrSyntheticMaterialAfterACompletedPilot() throws IOException {
-        legacy(100);
+    private void finishDeck() {
+        state.write(checkpoint);
         for (int z = -2; z <= 2; z++) bank.blocks.remove(new Bank.Cell(new Pos(-7, z), 1));
         for (int x = 0; x < 10; x++) for (int z = 0; z < 2; z++) {
             bank.blocks.put(new Bank.Cell(new Pos(x, z), 0), "oak_planks");
         }
+    }
+
+    @Test void lastBridgePlankStartsBothFollowOnsThenIdlesAcrossRestart() throws IOException {
+        finishDeck();
+        bank.blocks.remove(new Bank.Cell(new Pos(9, 1), 0));
+        bank.stock(STORE, Supply.OAK_PLANKS, 1);
+        bank.stock(STORE, Supply.WHEAT, 0);
+        bank.stock(DEPOT, Supply.WHEAT, 64);
+        restart();
+        decide = v -> chosen("build");
+        runUntil(700_000);
+        assertEquals(new Project("bridge", "oak_planks", 20, 1, 1, 1), requests.getFirst().project());
+        assertEquals("oak_planks", bank.block(new Pos(9, 1), 0));
+        assertEquals(0, bank.count(STORE, Supply.OAK_PLANKS));
+        assertEquals(List.of("bridge", "depot-haystack", "depot-haystack", "depot-haystack",
+                        "depot-haystack", "riverbank-bench", "riverbank-bench", "riverbank-bench"),
+                requests.stream().map(r -> r.project().name()).toList());
+        assertEquals(List.of(1, 4, 3, 2, 1, 3, 2, 1), requests.stream().map(r -> r.project().remaining()).toList());
+        assertEquals(List.of(1, 64, 55, 46, 37, 28, 19, 10), requests.stream().map(r -> r.project().available()).toList());
+        assertTrue(requests.stream().allMatch(r -> r.choices().contains("build") && r.periodSeconds() == 300));
+        assertTrue(reports.stream().allMatch(o -> o.result().equals("success")));
+        assertEquals(8, reports.size());
+        assertEquals(1, bank.count(DEPOT, Supply.WHEAT));
+        assertNull(Projects.current(bank));
+        assertTrue(crossing.feed(now).paused());
+        assertTrue(logs.contains("Projects complete; explorers idle. No new decisions."));
+        // Grass naturally becomes dirt below hay. Never reopen a finished plan.
+        bank.blocks.put(new Bank.Cell(new Pos(12, -5), 0), "dirt");
+        restart();
+        assertTrue(crossing.feed(now).paused());
+        crossing.controls(new Controls(false, false));
+        runUntil(2_000_000);
+        assertEquals(8, requests.size());
+        assertEquals(8, bank.changes);
+    }
+
+    @Test void completionRetiresEarlierRequestsWithoutACouncilCall() throws IOException {
+        finishDeck();
+        bank.blocks.remove(new Bank.Cell(new Pos(9, 1), 0));
+        bank.stock(STORE, Supply.OAK_PLANKS, 1);
+        restart();
+        var late = new CompletableFuture<Selection>();
+        decide = v -> v.actor().equals("juniper") ? late : chosen("build");
+        runUntil(28_000);
+        assertEquals("depot-haystack", Projects.current(bank).plan().name());
+        late.complete(new Selection("petition", "foundry"));
+        runUntil(29_500);
+        assertEquals("stale", actor(0).last.result());
+        assertFalse(actor(0).petitioned);
+        assertEquals(1, bank.changes);
+    }
+
+    @Test void completedLegacyBridgeNeedsDeliveryBeforeItCanBuild() throws IOException {
+        finishDeck();
+        restart();
+        decide = v -> chosen(v.choices().contains("deliver") ? "deliver" : "build");
+        for (int i = 2; i < 5; i++) actor(i).due = 300_000;
+        runUntil(60_000);
+        assertEquals(0, requests.getFirst().project().available());
+        assertFalse(requests.getFirst().choices().contains("build"));
+        assertEquals("deliver", reports.getFirst().choice());
+        assertEquals(64, requests.get(1).project().available());
+        assertEquals(0, bank.count(STORE, Supply.WHEAT));
+        assertEquals(55, bank.count(DEPOT, Supply.WHEAT));
+        assertEquals("hay_block", bank.block(new Pos(12, -5), 1));
+    }
+
+    @Test void legacyPilotResumesWithDeliveredWheatAndNoInventedPlanks() throws IOException {
+        finishDeck();
+        legacy(100);
         bank.stock(STORE, Supply.LANTERN, 0);
         bank.stock(STORE, Supply.WHEAT, 0);
         bank.stock(DEPOT, Supply.WHEAT, 64);
         restart();
         runUntil(80_000);
         assertEquals(5, reports.size());
-        assertTrue(requests.stream().allMatch(v -> v.choices().equals(List.of("explore", "survey", "rest", "petition"))));
+        assertTrue(requests.stream().allMatch(v -> v.choices().equals(List.of("explore", "survey", "rest", "build"))
+                && v.project().equals(new Project("depot-haystack", "wheat", 4, 4, 9, 64))));
         assertTrue(reports.stream().allMatch(o -> o.result().equals("success")));
         assertEquals(0, bank.changes);
         assertEquals(64, bank.count(DEPOT, Supply.WHEAT));
+    }
+
+    @Test void idleWithNoWheatOrBlockedSitesAndNoDebitOnStockDrift() throws IOException {
+        finishDeck();
+        bank.stock(STORE, Supply.WHEAT, 0);
+        bank.stock(DEPOT, Supply.WHEAT, 8);
+        restart();
+        runUntil(30_000);
+        assertTrue(requests.isEmpty());
+        bank.stock(DEPOT, Supply.WHEAT, 64);
+        for (var plot : Projects.ORDER.get(1).plots()) bank.blocks.put(new Bank.Cell(plot.cell(), 1), "stone");
+        runUntil(40_000);
+        assertTrue(requests.isEmpty());
+        bank.blocks.remove(new Bank.Cell(new Pos(12, -5), 1));
+        solo("build");
+        runUntil(41_000);
+        bank.stock(DEPOT, Supply.WHEAT, 55);
+        runUntil(65_000);
+        assertEquals("stale", reports.getFirst().result());
+        assertEquals(55, bank.count(DEPOT, Supply.WHEAT));
+        assertEquals(0, bank.changes);
+    }
+
+    @Test void finalBaleRecoveryKeepsExactlyOneDebitAndRetriesOnlyTheReceipt() throws IOException {
+        finishDeck();
+        for (var plan : Projects.ORDER) if (!plan.timber()) {
+            for (var plot : plan.plots()) bank.blocks.put(new Bank.Cell(plot.cell(), 1), "hay_block");
+        }
+        bank.blocks.remove(new Bank.Cell(new Pos(11, 4), 1));
+        bank.stock(STORE, Supply.WHEAT, 0);
+        bank.stock(DEPOT, Supply.WHEAT, 10);
+        restart();
+        solo("build");
+        bank.crash = true;
+        assertThrows(IllegalStateException.class, () -> runUntil(20_000));
+        bank.crash = false;
+        ack = o -> CompletableFuture.completedFuture(false);
+        restart();
+        runUntil(25_000);
+        assertTrue(actor(0).unreported);
+        assertTrue(crossing.feed(now).paused());
+        ack = o -> CompletableFuture.completedFuture(true);
+        runUntil(400_000);
+        assertFalse(actor(0).unreported);
+        assertEquals(1, bank.count(DEPOT, Supply.WHEAT));
+        assertEquals(1, bank.changes);
+        assertEquals(1, requests.size());
+        assertTrue(reports.size() >= 2);
+        assertTrue(reports.stream().allMatch(reports.getFirst()::equals));
     }
 
     @Test void finalStepDoesNotCutCornersOrCountAsArrival() {
