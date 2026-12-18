@@ -19,9 +19,9 @@ final class DecisionClient implements Crossing.Transport, AutoCloseable {
     record Selection(String choice, String source) {}
     record Outcome(UUID world, String actor, long version, String choice, String decisionId,
                    String source, String result, int x, int z, int stock) {}
-    record Project(String name, String material, int total, int remaining, int perBlock, int available) {}
+    record Survival(int y, int food, int wood, int stone, boolean night) {}
     record Observation(UUID world, String actor, long version, int x, int z, int stock, List<String> choices,
-                       int periodSeconds, Project project) {
+                       int periodSeconds, Survival survival) {
         String id() { return actor + ":" + version; }
         Selection selection(String body) {
             if (body == null) return null;
@@ -42,7 +42,8 @@ final class DecisionClient implements Crossing.Transport, AutoCloseable {
             return reply.has(name) && reply.get(name).isJsonPrimitive() && reply.getAsJsonPrimitive(name).isString();
         }
     }
-    record Marker(String id, double x, double y, double z, String action, String source, String decisionId, String result) {}
+    record Marker(String id, double x, double y, double z, String action, String source, String decisionId,
+                  String result, int food, int wood, int stone) {}
     record Feed(long time, boolean paused, boolean modelOff, List<Marker> actors) {}
     record Controls(boolean paused, boolean modelOff) {
         static Controls parse(String body) {

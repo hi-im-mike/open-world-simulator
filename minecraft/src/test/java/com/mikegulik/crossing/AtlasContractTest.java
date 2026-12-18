@@ -21,9 +21,9 @@ class AtlasContractTest {
             var endpoint = URI.create("http://127.0.0.1:" + port + HOSTED.getPath());
             var world = UUID.fromString("12345678-1234-1234-1234-123456789abc");
             try (var client = new DecisionClient("d".repeat(32), "p".repeat(32), endpoint)) {
-                for (String actor : Settlement.IDS) {
-                    var obs = new Observation(world, actor, 1, -2, 4, 4, List.of("survey", "explore"), 300,
-                            new Project("depot-haystack", "wheat", 4, 4, 9, 64));
+                for (String actor : Crossing.IDS) {
+                    var obs = new Observation(world, actor, 1, -320, 423, 4, List.of("chop", "explore"), 300,
+                            new Survival(72, 18, 4, 2, false));
                     Selection reply = client.decide(obs).get(5, TimeUnit.SECONDS);
                     assertEquals(new Selection("explore", "foundry"), reply);
                     var event = new Outcome(world, actor, 1, reply.choice(), obs.id(), reply.source(),

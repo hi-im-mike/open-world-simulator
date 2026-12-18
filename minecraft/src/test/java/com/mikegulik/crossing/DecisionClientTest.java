@@ -14,19 +14,19 @@ import org.junit.jupiter.api.Test;
 
 class DecisionClientTest {
     private final UUID world = UUID.randomUUID();
-    private final Observation request = new Observation(world, "norm", 57, -5, 3, 0, List.of("survey", "explore"), 300,
-            new Project("depot-haystack", "wheat", 4, 4, 9, 64));
+    private final Observation request = new Observation(world, "norm", 57, -5, 3, 0, List.of("mine", "explore"), 300,
+            new Survival(90, 12, 0, 7, false));
     private final String reply = """
-            {"actor":"norm","world":"%s","version":57,"choice":"survey","source":"foundry",
+            {"actor":"norm","world":"%s","version":57,"choice":"mine","source":"foundry",
              "reason":"selected","decisionId":"norm:57"}
             """.formatted(world);
 
     @Test void rejectsMismatchedOrMalformedRepliesAndCommands() {
-        assertEquals(new Selection("survey", "foundry"), request.selection(reply));
-        assertEquals(new Selection("survey", "rules"), request.selection(reply.replace("foundry", "rules")));
+        assertEquals(new Selection("mine", "foundry"), request.selection(reply));
+        assertEquals(new Selection("mine", "rules"), request.selection(reply.replace("foundry", "rules")));
         for (String invalid : List.of(reply.replace("norm", "mei"), reply.replace("norm:57", "norm:58"),
                 reply.replace("57,", "\"57\","), reply.replace("57,", "58,"),
-                reply.replace(world.toString(), UUID.randomUUID().toString()), reply.replace("survey", "gather"),
+                reply.replace(world.toString(), UUID.randomUUID().toString()), reply.replace("mine", "eat"),
                 reply.replace("foundry", "local"), reply.replace("reason", "other"),
                 reply + "pause", "[]", "{", "null", "false")) {
             assertNull(request.selection(invalid), invalid);
@@ -65,21 +65,21 @@ class DecisionClientTest {
         URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + HOSTED.getPath());
         try (var client = new DecisionClient(secret, publisher, uri)) {
             var gson = new Gson();
-            var event = new Outcome(world, "norm", 57, "survey", "norm:57", "foundry", "success", -1, -4, 0);
-            var marker = new Marker("norm", -.25, -60, -3.5, "survey", "foundry", "norm:57", "success");
+            var event = new Outcome(world, "norm", 57, "mine", "norm:57", "foundry", "success", -1, -4, 0);
+            var marker = new Marker("norm", -.25, 90, -3.5, "mine", "foundry", "norm:57", "success", 12, 0, 8);
             var feed = new Feed(12345, false, false, List.of(marker));
-            assertEquals(new Selection("survey", "foundry"), client.decide(request).get(5, TimeUnit.SECONDS));
+            assertEquals(new Selection("mine", "foundry"), client.decide(request).get(5, TimeUnit.SECONDS));
             assertTrue(client.outcome(event).get(5, TimeUnit.SECONDS));
             assertEquals(new Controls(false, true), client.sync(feed).get(5, TimeUnit.SECONDS));
             assertEquals(List.of("POST", "/minecraft/decide", "Bearer " + secret, gson.toJson(request)), calls.remove());
             assertEquals(List.of("POST", "/minecraft/outcome", "Bearer " + secret, gson.toJson(event)), calls.remove());
             assertEquals(List.of("POST", "/minecraft/sync", "Bearer " + publisher, gson.toJson(feed)), calls.remove());
-            assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choices", "periodSeconds", "project"),
+            assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choices", "periodSeconds", "survival"),
                     gson.toJsonTree(request).getAsJsonObject().keySet());
             assertEquals(Set.of("world", "actor", "version", "x", "z", "stock", "choice", "decisionId", "source", "result"),
                     gson.toJsonTree(event).getAsJsonObject().keySet());
             assertEquals(Set.of("time", "paused", "modelOff", "actors"), gson.toJsonTree(feed).getAsJsonObject().keySet());
-            assertEquals(Set.of("id", "x", "y", "z", "action", "source", "decisionId", "result"),
+            assertEquals(Set.of("id", "x", "y", "z", "action", "source", "decisionId", "result", "food", "wood", "stone"),
                     gson.toJsonTree(marker).getAsJsonObject().keySet());
             for (int status : List.of(202, 302, 503)) {
                 responseCode.set(status);

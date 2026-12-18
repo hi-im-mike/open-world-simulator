@@ -1,8 +1,9 @@
 # open-world-simulator
 
 Millbrook's live Python service drives the Atlas and an optional [Minecraft
-environment](minecraft/README.md). Paper owns the existing world. Minecraft
-reads the live roster and memories; it never writes back into Atlas history.
+environment](minecraft/README.md). Paper owns a randomly generated survival
+world. Minecraft uses the five explorer identities with its own field memories;
+it never writes back into Atlas history.
 The Python runtime and regression suite come from [Atlas at 1e2b3a5](https://github.com/hi-im-mike/open-world-simulator/tree/1e2b3a533a996c922ea417dbff537012fe731188).
 
 ## Reproduce locally
@@ -27,7 +28,6 @@ separate offline adapter example, not part of Paper or the production deployment
   actor's last verified outcomes. The first choice is its safe rule. `Policy.decide`
   adapts Atlas' `live._view` and `predict`/`tick` menu path: persona, goal, location,
   energy, task, feedback and labels go to the existing callable, not a new model prompt.
-  Council petitions use the god's name and domain and exclude private inspiration.
 - Only a matching menu index or action dictionary becomes an intent. Model explanations,
   thoughts and extra effects never become journals or executable input. The environment
   checks the world, version, actor and menu again, performs the operation, and records

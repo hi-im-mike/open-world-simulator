@@ -1,15 +1,14 @@
-# Reference only: verify the existing stopped Paper 1.21.11 instance.
-# Never replace server.properties, change the existing seed or generate a new world.
-level-name=crossing
-level-seed=731
-level-type=minecraft\:flat
-generate-structures=false
+# Edit the dedicated Paper server while stopped. Leave seed empty for a fresh random world.
+level-name=frontier
+level-seed=
+level-type=minecraft\:normal
+generate-structures=true
 online-mode=true
 white-list=true
 enforce-whitelist=true
 gamemode=spectator
 force-gamemode=true
-difficulty=peaceful
+difficulty=normal
 max-players=6
 enable-command-block=false
 enable-rcon=false
@@ -18,4 +17,4 @@ allow-nether=false
 view-distance=6
 simulation-distance=4
 pause-when-empty-seconds=-1
-motd=Millbrook Crossing - private spectator
+motd=Frontier - private spectator

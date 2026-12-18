@@ -1,5 +1,4 @@
-# Only after backing up the existing crossing world and checkpoint.json together.
-# A missing checkpoint is an error. The former enable-pilot flag has no effect.
+# Only on the dedicated frontier world. Keep survival.json and the world together.
 enable-intelligence: false
 # Per explorer, 300–86400 whole seconds. Existing configs default to 300.
 # Restart normally after changing this; already scheduled turns keep their deadlines.
