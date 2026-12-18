@@ -9,8 +9,14 @@ export function framing(actors, aspect) {
   const portrait = aspect < 1;
   const width = Math.max(...actors.map(a => Math.abs(portrait ? a.z - z : a.x - x)));
   const depth = Math.max(...actors.map(a => Math.abs(portrait ? a.x - x : a.z - z)));
-  const distance = actors.length === 1 ? 10 : Math.max(15, (width + 5) / (0.7 * aspect), (depth + 5) / 0.65);
-  return { x, y, z, distance, angle: portrait ? 0.23 : 0.32, rotation: portrait ? Math.PI / 2 : 0 };
+  const rotation = portrait ? Math.PI / 2 : 0;
+  // BlueMap clamps its orbit radius to at least five blocks.
+  if (actors.length === 1) return { x, y, z, distance: 5, angle: 1.13, rotation };
+  // Show faces, not the tops of heads. Budget for the nearest bank at this tilt.
+  const angle = portrait ? .54 : .67;
+  const distance = depth * Math.sin(angle) +
+    Math.max(12, (width + 2.5) / (.68 * aspect), (depth * Math.cos(angle) + 3.5) / .65);
+  return { x, y, z, distance, angle, rotation };
 }
 
 export function aim(bluemap, view) {

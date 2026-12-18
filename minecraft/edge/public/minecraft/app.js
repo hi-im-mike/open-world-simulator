@@ -1,15 +1,10 @@
 import { aim, framing } from "./camera.js";
+import { avatars } from "./avatars.js";
+import { crew, portrait, showProfile } from "./explorers.js";
 
 const $ = id => document.getElementById(id);
-const crew = new Map([
-  ["juniper", { name: "Juniper", color: "#ba473b", hair: "#a34a2b", skin: "#ffc599", shirt: "#d85d46" }],
-  ["mei", { name: "Mei", color: "#305da5", hair: "#27263c", skin: "#ffce9e", shirt: "#578ee6" }],
-  ["okafor", { name: "Mr. Okafor", color: "#177453", hair: "#e5dfcb", skin: "#945639", shirt: "#46a184" }],
-  ["tasha", { name: "Tasha", color: "#995211", hair: "#49302c", skin: "#c77b4e", shirt: "#ffa94c" }],
-  ["norm", { name: "Norm", color: "#8445a2", hair: "#603b31", skin: "#edaa82", shirt: "#ae75cb" }],
-]);
 let frame = $("map");
-let feed, selected, manifest, viewer, api;
+let feed, selected, manifest, viewer, api, drawCrew;
 let feedError = false, terrainError = false, lastView;
 
 function el(tag, text, className) {
@@ -27,31 +22,6 @@ async function json(path, init) {
   return response.json();
 }
 
-// Small pixel portraits double as a color key for the markers in the world.
-function portrait(id, person) {
-  const canvas = el("canvas");
-  canvas.width = canvas.height = 16;
-  canvas.setAttribute("aria-hidden", "true");
-  const context = canvas.getContext("2d");
-  const rect = (color, ...box) => {
-    context.fillStyle = color;
-    context.fillRect(...box);
-  };
-  rect(person.shirt, 1, 13, 14, 3);
-  rect(person.hair, 2, 3, 12, id === "juniper" ? 11 : 8);
-  rect(person.hair, 4, 1, 8, 3);
-  if (id === "mei") rect(person.hair, 10, 0, 5, 4);
-  if (id === "tasha") rect(person.hair, 1, 2, 14, 6);
-  if (id === "norm") rect(person.shirt, 3, 1, 10, 2);
-  rect(person.skin, 3, 6, 10, 6);
-  rect(person.skin, 5, 5, 7, 8);
-  rect(person.skin, 6, 12, 4, 2);
-  for (const x of [5, 10]) rect("#2a2224", x, 8, 1, 2);
-  rect(id === "okafor" ? person.hair : "#884433", 7, 11, 2, 1);
-  if (id === "okafor") rect(person.hair, 5, 12, 6, 1);
-  return canvas;
-}
-
 for (const [id, person] of crew) {
   const row = el("button", "", "explorer");
   const details = el("span", "", "details");
@@ -67,12 +37,27 @@ for (const [id, person] of crew) {
   $("roster").append(row);
 }
 
-function select(id) {
+function select(id, supplies = false) {
+  const prior = selected, wasSupplies = !$("supplies").hidden;
   selected = id;
-  $("all").hidden = !id;
-  lastView = null;
+  $("all").hidden = !id && !supplies;
+  $("profile").hidden = !id;
+  $("supplies").hidden = !supplies;
+  $("roster").hidden = $("hint").hidden = $("stock").hidden = Boolean(id) || supplies;
+  $("panel-title").textContent = supplies ? "Supplies" : id ? "Explorer" : "Explorers";
+  $("profile").scrollTop = 0;
+  if (!supplies) lastView = null;
   render();
+  if (id || supplies) {
+    $("all").focus({ preventScroll: true });
+    if (matchMedia("(max-width: 860px)").matches) $("panel-title").scrollIntoView({ block: "center" });
+  } else if (prior) crew.get(prior).row.focus({ preventScroll: true });
+  else if (wasSupplies) $("stock").focus({ preventScroll: true });
 }
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("all").hidden) select(null);
+});
 
 function focusCrew() {
   if (!viewer?.map || !feed || !frame.clientHeight || !frame.clientWidth) return;
@@ -90,30 +75,21 @@ function focusCrew() {
 window.addEventListener("resize", focusCrew);
 
 $("all").onclick = $("home").onclick = () => select(null);
+$("stock").onclick = () => select(null, true);
 $("closer").onclick = () => viewer.controlsManager.distance *= 0.7;
 $("farther").onclick = () => viewer.controlsManager.distance *= 1.4;
 $("orbit").onclick = () => viewer.controlsManager.rotation += Math.PI / 4;
 
-function markerFor(id, person) {
-  const marker = new api.HtmlMarker(id);
-  // BlueMap HtmlMarker accepts raw HTML. Keep feed fields out of that parser.
-  const pin = frame.contentDocument.createElement("button");
-  const point = frame.contentDocument.createElement("span");
-  Object.assign(point.style, {
-    position: "absolute", width: "9px", height: "9px", borderRadius: "50%",
-    background: person.color, border: "2px solid white", transform: "translate(-50%, -50%)",
-    boxShadow: "0 1px 3px #11251e99", pointerEvents: "none",
-  });
-  pin.addEventListener("click", () => select(id));
-  Object.assign(pin.style, {
-    pointerEvents: "auto", cursor: "pointer", background: person.color, color: "white",
-    border: "2px solid white", borderRadius: "14px", padding: "4px 9px",
-    font: "bold 13px system-ui", whiteSpace: "nowrap", transform: "translate(-50%,calc(-100% - 9px))",
-    boxShadow: "0 2px 6px #11251e77",
-  });
-  marker.element.append(point, pin);
-  viewer.markers.add(marker);
-  return { marker, pin };
+const when = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+
+function showSupplies({ journal, depot }) {
+  const last = journal?.[0];
+  $("planks").textContent = last?.planks ?? "Unknown";
+  $("store-time").textContent = last?.planks != null ? `After turn ${last.turn}` : "No recorded count";
+  $("wheat").textContent = depot?.wheat ?? "Unknown";
+  $("depot-time").textContent = depot ? `Before a project decision · ${when.format(depot.observed)}` : "No recorded count";
 }
 
 function render() {
@@ -129,41 +105,12 @@ function render() {
     person.source.dataset.source = actor.source;
     person.event.textContent = actor.decisionId || "No decision yet";
     const coords = [actor.x, actor.y, actor.z].map(Math.floor).join(", ");
-    person.row.title = `Locate ${person.name} at ${coords}`;
-    if (!viewer?.map) continue;
-    person.point ??= markerFor(actor.id, person);
-    const { marker, pin } = person.point;
-    marker.position.set(actor.x, actor.y, actor.z);
-    pin.textContent = active ? `${person.name} · ${actor.action}` : person.name;
-    pin.title = `${person.name} · ${coords}\n${actor.action} · ${actor.source} · ${actor.result}\n${actor.decisionId}`;
-    pin.style.outline = active ? "3px solid #ffc85f" : "";
-    pin.style.opacity = selected && !active ? ".65" : "1";
+    person.row.title = `Open ${person.name}’s journal at ${coords}`;
   }
+  if (selected) showProfile(selected, feed);
+  if (!$("supplies").hidden) showSupplies(feed);
   focusCrew();
-  arrangeLabels();
-}
-
-let arranging = false;
-function arrangeLabels() {
-  if (!viewer || arranging) return;
-  arranging = true;
-  requestAnimationFrame(() => {
-    arranging = false;
-    const pins = [...crew.values()].map(p => p.point?.pin).filter(pin => pin?.isConnected);
-    for (const pin of pins) pin.style.translate = "";
-    const labels = pins.map(pin => ({ pin, box: pin.getBoundingClientRect() }))
-      .sort((a, b) => b.box.top - a.box.top);
-    const placed = [];
-    for (const { pin, box } of labels) {
-      let top = box.top;
-      for (const other of placed) {
-        if (box.left < other.right + 3 && box.right > other.left - 3 && top < other.bottom + 3 &&
-            top + box.height > other.top - 3) top = other.top - box.height - 3;
-      }
-      if (top !== box.top) pin.style.translate = `0 ${top - box.top}px`;
-      placed.push({ left: box.left, right: box.right, top, bottom: top + box.height });
-    }
-  });
+  drawCrew?.(feed.actors, selected);
 }
 
 function age(time) {
@@ -199,6 +146,7 @@ async function positions() {
 
 async function connectMap() {
   viewer = null;
+  drawCrew = null;
   $("tools").hidden = true;
   $("notice").hidden = false;
   $("map-title").textContent = "Opening the live world";
@@ -219,9 +167,8 @@ async function connectMap() {
       viewer = child.bluemap.mapViewer;
       api = child.BlueMap;
       viewer.map.data.voidColor.copy(viewer.map.data.skyColor);
-      viewer.events.addEventListener("bluemapCameraMoved", arrangeLabels);
+      drawCrew = avatars(frame, crew, select);
       lastView = null;
-      for (const person of crew.values()) person.point = null;
       render();
       $("tools").hidden = false;
       $("notice").hidden = true;
@@ -282,110 +229,6 @@ async function terrain() {
   freshness();
 }
 
-function ownerControls() {
-  const panel = el("section", "", "panel owner");
-  panel.innerHTML = `
-    <div class="heading"><h2>Owner controls</h2><span class="label">Private</span></div>
-    <fieldset disabled>
-      <div class="actions"><button id="pause"></button><button id="model"></button></div>
-      <form>
-        <label>Explorer<select id="actor"></select></label>
-        <label>Voice<select id="voice"></select></label>
-        <label class="message">Private whisper<textarea id="message" required rows="2" maxlength="280"
-          placeholder="Advice for their next eligible choice" autocomplete="off"></textarea></label>
-        <button class="send">Send whisper</button>
-      </form>
-      <div class="actions"><p id="whisper"></p><button id="cancel">Withdraw</button></div>
-    </fieldset>
-    <p id="feedback" role="status">Checking owner access…</p>
-    <details>
-      <summary id="tally">Confirmed Foundry choices · last 35 minutes</summary>
-      <div id="receipts"></div>
-    </details>`;
-  document.querySelector("main").append(panel);
-  const fields = panel.querySelector("fieldset");
-  const form = panel.querySelector("form");
-  for (const [id, person] of crew) $("actor").add(new Option(person.name, id));
-  for (const voice of ["direct", "ghost", "Gaia", "Aurum", "Vulcan", "Chronos", "Fortuna"])
-    $("voice").add(new Option(voice, voice));
-  let state, sending = false, revision = 0;
-  const note = () => state?.whispers?.[$("actor").value];
-  function update() {
-    $("pause").textContent = state.paused ? "Resume explorers" : "Pause explorers";
-    $("model").textContent = state.modelOff ? "Enable model" : "Turn model off";
-    const last = note();
-    const pending = !!last && !last.cancelled && last.resolved == null;
-    $("cancel").hidden = !pending;
-    form.querySelector(".send").disabled = pending;
-    const status = pending ? "Pending" : last?.cancelled ? "Withdrawn" : last?.outcome || "Resolved";
-    $("whisper").textContent = last ? `${status} · ${last.voice}: ${last.message}` : "No whisper for this explorer.";
-    const counts = state.verified || {};
-    const ready = [...crew.keys()].filter(id => counts[id] >= 2).length;
-    $("tally").textContent = `${ready}/5 explorers with two confirmed Foundry choices · last 35 minutes`;
-    const actor = $("actor").value;
-    const rows = [...crew].map(([id, p]) => `${p.name}: ${counts[id] ?? 0}`);
-    $("receipts").replaceChildren(el("p", rows.join(" · ")));
-    for (const receipt of state.evidence?.[actor] || []) {
-      $("receipts").append(el("p", `${receipt.decisionId} · ${receipt.options.join(", ")} → ` +
-        `${receipt.choice} · ${receipt.source} · ${receipt.result}`));
-    }
-    const offer = state.offers?.[actor];
-    if (offer) $("receipts").append(el("p", `Council offer: up to ${offer.quantity} permits, ${offer.cost} gold each.`));
-    if (state.lessons?.[actor]) $("receipts").append(el("p", `Mission: ${state.lessons[actor]}`));
-  }
-  async function status(feedback = "") {
-    if (sending) return;
-    const request = ++revision;
-    try {
-      const data = await json("status");
-      if (request !== revision) return;
-      state = data;
-      update();
-      if (fields.disabled) $("feedback").textContent = feedback;
-      fields.disabled = false;
-    } catch {
-      if (request !== revision) return;
-      fields.disabled = true;
-      $("whisper").textContent = "";
-      $("receipts").replaceChildren();
-      $("tally").textContent = "Private evidence unavailable";
-      $("feedback").textContent = "Controls unavailable. Check your Access session.";
-    }
-  }
-  async function command(body) {
-    if (sending || fields.disabled) return;
-    sending = fields.disabled = true;
-    revision++;
-    $("feedback").textContent = "Sending…";
-    try {
-      state = await json("command", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Crossing": "owner" },
-        body: JSON.stringify(body),
-      });
-      if (body.action === "whisper") $("message").value = "";
-      update();
-      $("feedback").textContent = "Accepted. Check the live feed for the server state.";
-      sending = fields.disabled = false;
-    } catch {
-      sending = false;
-      await status("Unconfirmed. Check the current state before sending again.");
-    }
-  }
-  $("actor").onchange = () => {
-    $("message").value = "";
-    update();
-  };
-  $("pause").onclick = () => command({ action: state.paused ? "resume" : "pause" });
-  $("model").onclick = () => command({ action: state.modelOff ? "model-on" : "model-off" });
-  $("cancel").onclick = () => command({ action: "cancel_whisper", actor: $("actor").value, id: note().id });
-  form.onsubmit = event => {
-    event.preventDefault();
-    const message = $("message").value.trim();
-    if (message) command({ action: "whisper", actor: $("actor").value, voice: $("voice").value, message });
-  };
-  poll(status, 12000);
-}
-
 function poll(task, period) {
   let busy = false;
   async function tick() {
@@ -401,4 +244,7 @@ function poll(task, period) {
 poll(positions, 4000);
 poll(terrain, 20000);
 setInterval(freshness, 1000);
-if (location.origin === "https://world.mikegulik.com") ownerControls();
+if (location.origin === "https://world.mikegulik.com") {
+  const { ownerControls } = await import("./owner.js");
+  ownerControls({ $, el, json, crew, poll });
+}
