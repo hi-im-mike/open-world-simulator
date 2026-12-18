@@ -8,8 +8,11 @@ export class Crossing extends DurableObject {
   latest() {
     const { kv } = this.ctx.storage;
     const feed = kv.get("markers")?.feed;
-    const journal = kv.get("controls")?.journal;
-    return feed && journal?.length ? { ...feed, journal } : feed ?? null;
+    if (!feed) return null;
+    const { journal, depot } = kv.get("controls") ?? {};
+    if (journal?.length) feed.journal = journal;
+    if (depot) feed.depot = depot;
+    return feed;
   }
 
   sync(feed) {
@@ -27,17 +30,20 @@ export class Crossing extends DurableObject {
     if (cached && now < cached.next) return { desired: cached.desired };
     const refresh = crypto.randomUUID();
     const desired = cached?.desired;
-    kv.put("controls", { desired, refresh, next: now + REFRESH_INTERVAL, journal: cached?.journal });
+    kv.put("controls", { ...cached, desired, refresh, next: now + REFRESH_INTERVAL });
     return { desired, refresh };
   }
 
-  remember({ paused, modelOff }, refresh, journal) {
+  remember({ paused, modelOff }, refresh, journal, depot) {
     const { kv } = this.ctx.storage;
     const cached = kv.get("controls");
     // A delayed status read must never undo a newer owner command.
     if (refresh && cached?.refresh !== refresh) return cached?.desired;
     const desired = { paused, modelOff };
-    kv.put("controls", { desired, next: Date.now() + REFRESH_INTERVAL, journal: journal ?? cached?.journal });
+    // A finished project can outlast Atlas's 35-minute status window.
+    // Preserve the dated reading, never turn a missing observation into zero.
+    kv.put("controls", { desired, next: Date.now() + REFRESH_INTERVAL,
+      journal: journal ?? cached?.journal, depot: depot ?? cached?.depot });
     return desired;
   }
 }

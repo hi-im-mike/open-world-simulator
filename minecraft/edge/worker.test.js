@@ -287,8 +287,8 @@ test("shares only structured journal facts on the existing refresh, never privat
   expect(await (await post(sync, plugin, { ...data, journal: ["injected"] })).json()).toEqual(desired);
   await evictDurableObject(stub());
   const journal = [
-    { turn: 51, id: "mei", action: "build", result: "success", x: 12, z: -6, project: "depot haystack" },
-    { turn: 50, id: "mei", action: "petition", result: "blocked", x: -4, z: 0, project: null },
+    { turn: 51, id: "mei", action: "build", result: "success", x: 12, z: -6, project: "depot haystack", planks: 0 },
+    { turn: 50, id: "mei", action: "petition", result: "blocked", x: -4, z: 0, project: null, planks: 2 },
   ];
   expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, journal });
   expect(upstream).toHaveBeenCalledTimes(1);
@@ -296,6 +296,29 @@ test("shares only structured journal facts on the existing refresh, never privat
   expect(await stub().latest()).toEqual({ ...data, journal });
   const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
   expect(JSON.stringify(saved)).not.toMatch(/secret|private|injected|evidence|whisper|Vulcan/);
+});
+
+test("keeps the last dated wheat reading, without publishing private receipts or assuming missing means zero", async () => {
+  const observation = (selectedAt, available, name = "riverbank-bench", material = "wheat") => ({
+    selectedAt, reason: "secret", decisionId: "private", projectAtSelection: { name, material, available },
+  });
+  const evidence = {
+    juniper: [observation(180, 19), observation(240, 0)],
+    norm: [observation(210, 10), observation(260, 1, "private"), observation(280, 1, "bridge", "oak_planks"),
+      observation(310, -1), observation(320, 65), observation(330, "private"), observation(340, 1.5)],
+    other: [observation(350, 64)],
+  };
+  const data = fixture();
+  const depot = { wheat: 0, observed: 240000 };
+  upstream.mockReturnValueOnce(Response.json({ ...state, evidence }));
+  expect(await (await post(sync, plugin, { ...data, depot: { wheat: 64 } })).json()).toEqual(desired);
+  expect(await (await request(atlas + "feed")).json()).toEqual({ ...data, depot });
+  await evictDurableObject(stub());
+  await advance(true);
+  await post(sync, plugin, data);
+  expect(await stub().latest()).toEqual({ ...data, depot });
+  const saved = await runInDurableObject(stub(), (_, ctx) => [...ctx.storage.kv.list()]);
+  expect(JSON.stringify(saved)).not.toMatch(/secret|private|evidence|whisper|projectAtSelection/);
 });
 
 test("backs off on status outages, preserving confirmed flags without inventing defaults", async () => {

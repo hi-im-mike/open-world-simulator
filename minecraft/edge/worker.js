@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { ids, InvalidFeed, publicFeed, publicJournal } from "./feed.js";
+import { depotReading, ids, InvalidFeed, publicFeed, publicJournal } from "./feed.js";
 import { mapRequest } from "./map.js";
 export { Crossing } from "./crossing.js";
 
@@ -130,8 +130,9 @@ async function sync(env, snapshot) {
     try {
       const response = await atlas(env, STATUS);
       if (!response.ok) throw new RequestError(503);
-      const { paused, modelOff, activity } = await controls(response);
-      return Response.json(await crossing.remember({ paused, modelOff }, refresh, publicJournal(activity)));
+      const { paused, modelOff, activity, evidence } = await controls(response);
+      return Response.json(await crossing.remember({ paused, modelOff }, refresh,
+        publicJournal(activity), depotReading(evidence)));
     } catch {
       // Keep the last confirmed flags through a transient outage, never invent defaults.
       console.warn(JSON.stringify({ message: "Crossing status refresh failed" }));

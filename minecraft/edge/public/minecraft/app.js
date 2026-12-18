@@ -37,23 +37,26 @@ for (const [id, person] of crew) {
   $("roster").append(row);
 }
 
-function select(id) {
-  const prior = selected;
+function select(id, supplies = false) {
+  const prior = selected, wasSupplies = !$("supplies").hidden;
   selected = id;
-  $("all").hidden = $("profile").hidden = !id;
-  $("roster").hidden = $("hint").hidden = Boolean(id);
-  $("panel-title").textContent = id ? "Explorer" : "Explorers";
+  $("all").hidden = !id && !supplies;
+  $("profile").hidden = !id;
+  $("supplies").hidden = !supplies;
+  $("roster").hidden = $("hint").hidden = $("stock").hidden = Boolean(id) || supplies;
+  $("panel-title").textContent = supplies ? "Supplies" : id ? "Explorer" : "Explorers";
   $("profile").scrollTop = 0;
-  lastView = null;
+  if (!supplies) lastView = null;
   render();
-  if (id) {
+  if (id || supplies) {
     $("all").focus({ preventScroll: true });
     if (matchMedia("(max-width: 860px)").matches) $("panel-title").scrollIntoView({ block: "center" });
   } else if (prior) crew.get(prior).row.focus({ preventScroll: true });
+  else if (wasSupplies) $("stock").focus({ preventScroll: true });
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && selected) select(null);
+  if (event.key === "Escape" && !$("all").hidden) select(null);
 });
 
 function focusCrew() {
@@ -72,9 +75,22 @@ function focusCrew() {
 window.addEventListener("resize", focusCrew);
 
 $("all").onclick = $("home").onclick = () => select(null);
+$("stock").onclick = () => select(null, true);
 $("closer").onclick = () => viewer.controlsManager.distance *= 0.7;
 $("farther").onclick = () => viewer.controlsManager.distance *= 1.4;
 $("orbit").onclick = () => viewer.controlsManager.rotation += Math.PI / 4;
+
+const when = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+});
+
+function showSupplies({ journal, depot }) {
+  const last = journal?.[0];
+  $("planks").textContent = last?.planks ?? "Unknown";
+  $("store-time").textContent = last?.planks != null ? `After turn ${last.turn}` : "No recorded count";
+  $("wheat").textContent = depot?.wheat ?? "Unknown";
+  $("depot-time").textContent = depot ? `Before a project decision · ${when.format(depot.observed)}` : "No recorded count";
+}
 
 function render() {
   if (!feed) return;
@@ -92,6 +108,7 @@ function render() {
     person.row.title = `Open ${person.name}’s journal at ${coords}`;
   }
   if (selected) showProfile(selected, feed);
+  if (!$("supplies").hidden) showSupplies(feed);
   focusCrew();
   drawCrew?.(feed.actors, selected);
 }
