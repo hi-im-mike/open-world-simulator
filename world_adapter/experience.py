@@ -61,10 +61,13 @@ def observation(shared, context, request):
     energy = shared["states"][actor]["energy"]
     permits = a["regions"]["camp"]["deposits"]["pine"]["stock"]
     reserved = sum(t["reply"]["choice"] == "gather" for t in shared["pending"].values())
+    project = request.get("project")
 
     def score(key):
         drive = TASKS[key][0]
         value = drives[drive] + context["drives"].get(drive, 0) + 40 * (key in interests)
+        if project and key == work:
+            value += 320  # Prefer useful work in rule mode; still reconsider a failed route.
         if key == "rest":
             value += 300 if not energy else -80
         if recent and recent[-1].key == key:
@@ -81,7 +84,13 @@ def observation(shared, context, request):
         options.remove("petition")
     if not options:
         raise ValueError("Need a fresh observation")
-    choices = tuple(Choice(k, TASKS[k][1]) for k in sorted(options, key=score, reverse=True))
+    work = next((key for key in ("build", "deliver", "stock", "gather", "petition") if key in options), None)
+    labels = {k: TASKS[k][1] for k in options}
+    if project:
+        name = project["name"].replace("-", " ")
+        block = "hay bale" if project["material"] == "wheat" else "oak plank"
+        labels["build"] = f"Place a {block} for the {name}"
+    choices = tuple(Choice(k, labels[k]) for k in sorted(options, key=score, reverse=True))
     task = (f"{p['ambition']}. Shared planks: {request['stock']}. {a['season']}. "
             f"Personal drives: {drives}. Millbrook goal: {context['goal'] or profile['goal']}. "
             f"Millbrook memories: {context['memories'] or context['recent']}. "
@@ -89,6 +98,10 @@ def observation(shared, context, request):
             f"Local memories: {[m['text'] for m in p['mind']['memories'][-3:]]}. "
             f"Local partners: {[(k, b['trust']) for k, b in p['bonds'].items()]}. "
             + missions.context(a, actor) + social.context(p, [{"type": "intent"}]))
+    if project:
+        task = (f"Shared priority: finish the {name}. {project['remaining']} of {project['total']} blocks "
+                f"left; each needs {project['perBlock']} {project['material'].replace('_', ' ')}, "
+                f"{project['available']} ready. Favor construction or getting its supplies when possible. " + task)
     if offer and "gather" in options:
         task += f" A permit costs {offer['cost']} of your {p['gold']} gold. Other choices decline."
     note = whispers.pending(shared, actor)
@@ -135,7 +148,11 @@ def record(shared, roster, event, decree=None):
     p, state = a["people"][actor], shared["states"][actor]
     p["ambition"] = roster[actor]["ambition"]
     missions.enroll(a, actor, roster[actor])
-    text = f"{key} {result} at ({event['x']}, {event['z']}); {event['stock']} shared planks"
+    text = f"{key} {result} at ({event['x']}, {event['z']})"
+    project = shared["pending"].get(actor, {}).get("request", {}).get("project")
+    if project and key in ("build", "deliver", "stock", "gather"):
+        text += f" for the {project['name'].replace('-', ' ')}"
+    text += f"; {event['stock']} shared planks"
     p.setdefault("recent", []).append(event)
     del p["recent"][:-3]
     if result == "success":
@@ -169,7 +186,8 @@ def record(shared, roster, event, decree=None):
             social.record(a, actor, {"type": "craft"}, turn)
         if key == "stock":
             a["supplier"] = actor
-        if key == "build" and (peer := a.get("supplier")) and peer != actor:
+        if (key == "build" and (not project or project["material"] == "oak_planks")
+                and (peer := a.get("supplier")) and peer != actor):
             social.remember(p, peer, turn, "Used shared supplies", 4, 2)
             social.remember(a["people"][peer], actor, turn, "Built from our supplies", 4, 2)
         if key == "rest":
@@ -185,6 +203,8 @@ def record(shared, roster, event, decree=None):
     plan = shared["pending"].get(actor, {}).get("goal")
     if not plan or plan["steps"] != ["minecraft:" + key]:
         plan = goal(p, key)  # a locally verified rules fallback
+    if project and key == "build":
+        plan["title"] = f"Build the {project['name'].replace('-', ' ')}"
     plan.update(progress=int(result == "success"), id=turn)
     p["mind"]["goals"].append(plan)
     del p["mind"]["goals"][:-10]

@@ -5,6 +5,7 @@ from contextlib import closing
 from copy import deepcopy
 import json
 import logging
+import re
 from threading import Lock
 from time import time
 from uuid import UUID
@@ -54,6 +55,18 @@ def prepare(store, world, roster, pilot_cents):
 
 def validate(data, world, outcome):
     fields = {"decisionId", "choice", "source", "result"} if outcome else {"choices"}
+    # Optional during the rolling upgrade. Paper owns the ordered list and
+    # physical progress; never let the selector specify sites or quantities.
+    if not outcome and isinstance(data, dict) and "project" in data:
+        fields.add("project")
+        p = data["project"]
+        if (not isinstance(p, dict) or p.keys() != {"name", "material", "total", "remaining", "perBlock", "available"}
+                or not isinstance(p["name"], str) or not re.fullmatch("[a-z][a-z-]{0,39}", p["name"])
+                or p["material"] not in ("oak_planks", "wheat")
+                or any(type(p[k]) is not int for k in ("total", "remaining", "perBlock", "available"))
+                or not 1 <= p["remaining"] <= p["total"] <= 64 or not 0 <= p["available"] <= 64
+                or p["perBlock"] != (9 if p["material"] == "wheat" else 1)):
+            raise ValueError("Invalid project")
     if not outcome and isinstance(data, dict) and "periodSeconds" in data:
         fields.add("periodSeconds")
         if type(data["periodSeconds"]) is not int or not MIN_PERIOD <= data["periodSeconds"] <= 86400:
@@ -285,6 +298,8 @@ class Minecraft:
                     reason = "transport"
                 history.append({**event, "selectedAt": pending["selectedAt"], "options": pending["options"],
                                 "reason": reason, "confirmedAt": int(self.clock())})
+                if "project" in pending["request"]:
+                    history[-1]["projectAtSelection"] = pending["request"]["project"]
                 del history[:-8]
             current["pending"].pop(actor, None)
             current["completed"][actor] = event

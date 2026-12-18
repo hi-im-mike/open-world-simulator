@@ -142,6 +142,35 @@ class PaperTests(unittest.TestCase):
         self.assertEqual(self.env.data["atlas"]["season"], "Summer")
         self.assertEqual(self.env.data["atlas"]["regions"]["camp"]["deposits"]["pine"]["stock"], 5)
 
+    def test_project_priority_reaches_model_rules_and_confirmed_evidence(self):
+        self.want = "Place a hay bale"
+        project = dict(name="depot-haystack", material="wheat", perBlock=9, total=4, remaining=4, available=64)
+        request = dict(self.request("tasha", 1, "build"), project=project, stock=0)
+        decision = self.env.paper(request)
+        self.assertEqual((decision["choice"], decision["source"]), ("build", "foundry"))
+        self.assertIn("finish the depot haystack", self.views[-1]["task"])
+        self.assertIn("9 wheat, 64 ready", self.views[-1]["task"])
+        self.env = self.restart()
+        self.env.paper(dict(self.report(decision), stock=0), outcome=True)
+        self.assertEqual(self.env.controls()["evidence"]["tasha"][0]["projectAtSelection"], project)
+        goals = self.env.data["atlas"]["people"]["tasha"]["mind"]["goals"]
+        self.assertEqual(goals[-1]["title"], "Build the depot haystack")
+        self.env.controls({"action": "model-off"})
+        bridge = dict(name="bridge", material="oak_planks", perBlock=1, total=20, remaining=1, available=1)
+        rules = self.env.paper(dict(self.request("okafor", 1, "build"), project=bridge, stock=1))
+        self.assertEqual((rules["choice"], rules["source"]), ("build", "rules"))
+        self.assertEqual(len(self.views), 1)
+
+    def test_invalid_or_completed_project_never_spends(self):
+        project = dict(name="riverbank-bench", material="wheat", perBlock=9, total=3, remaining=3, available=28)
+        for invalid in (None, {}, dict(project, name="arbitrary text"), dict(project, remaining=0),
+                        dict(project, remaining=4), dict(project, available=True), dict(project, x=2),
+                        dict(project, perBlock=1), dict(project, material="diamond")):
+            with self.assertRaises(ValueError):
+                self.env.paper(dict(self.request(), project=invalid))
+        self.assertFalse(self.views)
+        self.assertFalse(self.env.data["nextCall"])
+
     def test_acceptance_counts_only_matched_successful_choices_in_window(self):
         for version in (1, 2):
             for actor in experience.ACTORS:
